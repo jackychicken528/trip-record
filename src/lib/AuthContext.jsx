@@ -36,11 +36,11 @@ export const AuthProvider = ({ children }) => {
 
   const checkUserAuth = async () => {
     try {
-      // Now check if the user is authenticated
       setIsLoadingAuth(true);
       const currentUser = await db.auth.me();
       setUser(currentUser);
       setIsAuthenticated(true);
+      setAuthError(null);
       setIsLoadingAuth(false);
       setAuthChecked(true);
     } catch (error) {
@@ -59,14 +59,49 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = (shouldRedirect = true) => {
-    db.auth.logout(shouldRedirect ? window.location.href : undefined);
-    setUser({ id: 'local-user', email: 'local@trip-record', role: 'admin' });
-    setIsAuthenticated(true);
+  const login = async (credentials) => {
+    try {
+      setIsLoadingAuth(true);
+      const currentUser = await db.auth.login(credentials);
+      setUser(currentUser);
+      setIsAuthenticated(true);
+      setAuthError(null);
+      setAuthChecked(true);
+      return currentUser;
+    } finally {
+      setIsLoadingAuth(false);
+    }
+  };
+
+  const register = async (credentials) => {
+    try {
+      setIsLoadingAuth(true);
+      const currentUser = await db.auth.register(credentials);
+      setUser(currentUser);
+      setIsAuthenticated(true);
+      setAuthError(null);
+      setAuthChecked(true);
+      return currentUser;
+    } finally {
+      setIsLoadingAuth(false);
+    }
+  };
+
+  const logout = async () => {
+    await db.auth.logout();
+    setUser(null);
+    setIsAuthenticated(false);
+    setAuthError({
+      type: 'auth_required',
+      message: 'Authentication required'
+    });
   };
 
   const navigateToLogin = () => {
-    setAuthError(null);
+    setAuthError({
+      type: 'auth_required',
+      message: 'Authentication required'
+    });
   };
 
   return (
@@ -78,6 +113,8 @@ export const AuthProvider = ({ children }) => {
       authError,
       appPublicSettings,
       authChecked,
+      login,
+      register,
       logout,
       navigateToLogin,
       checkUserAuth,

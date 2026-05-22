@@ -2,8 +2,9 @@ import db from '@/api/localDb';
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
-import { ArrowLeft, Check, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, LogOut, Plus, Trash2 } from 'lucide-react';
 import CategoryIcon from '../components/CategoryIcon';
+import { useAuth } from '@/lib/AuthContext';
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,7 @@ const CURRENCIES = ['JPY', 'TWD', 'HKD', 'USD', 'EUR', 'GBP', 'CNY', 'KRW', 'SGD
 import { toast } from "sonner";
 
 export default function Settings() {
+  const { user, logout } = useAuth();
   const [settings, setSettings] = useState(null);
   const [mapStyle, setMapStyle] = useState('dark');
   const [lineWidth, setLineWidth] = useState(3);
@@ -120,6 +122,19 @@ export default function Settings() {
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <h1 className="text-xl font-bold text-white">設定</h1>
+        </div>
+
+        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-sm font-medium text-white/70">帳戶</h2>
+              <p className="text-xs text-white/30 mt-0.5 truncate">{user?.email}</p>
+            </div>
+            <Button type="button" variant="ghost" onClick={logout} className="text-white/60 hover:text-white">
+              <LogOut className="w-4 h-4 mr-2" />
+              登出
+            </Button>
+          </div>
         </div>
 
         {/* Theme */}

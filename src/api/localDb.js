@@ -163,6 +163,7 @@ async function serverRequest(path, options = {}) {
   try {
     response = await fetch(`${SERVER_API_URL}${path}`, {
       ...options,
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         ...options.headers,
@@ -185,11 +186,13 @@ async function serverRequest(path, options = {}) {
 
   if (!response.ok) {
     const message = isJson ? await response.json() : await response.text();
-    throw new Error(
+    const error = new Error(
       typeof message === 'string'
         ? `Server storage request failed (${response.status}): ${message}`
         : message.error || `Server storage request failed (${response.status})`
     );
+    error.status = response.status;
+    throw error;
   }
 
   if (response.status === 204) return null;
@@ -458,6 +461,7 @@ async function uploadServerFile(file) {
   try {
     const response = await fetch(`${SERVER_API_URL}/uploads?fileName=${encodeURIComponent(file.name)}`, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': file.type || 'application/octet-stream',
       },
@@ -467,11 +471,13 @@ async function uploadServerFile(file) {
     const contentType = response.headers.get('content-type') || '';
     if (!response.ok) {
       const message = contentType.includes('application/json') ? await response.json() : await response.text();
-      throw new Error(
+      const error = new Error(
         typeof message === 'string'
           ? `Server file upload failed (${response.status}): ${message}`
           : message.error || `Server file upload failed (${response.status})`
       );
+      error.status = response.status;
+      throw error;
     }
 
     if (!contentType.includes('application/json')) {
@@ -501,16 +507,42 @@ const db = {
   storageMode: hasSupabaseConfig ? 'supabase' : shouldUseServerStorage ? 'server' : 'local',
   auth: {
     async isAuthenticated() {
+      if (!shouldUseServerStorage || hasSupabaseConfig) return true;
+      await serverRequest('/auth/me');
       return true;
     },
     async me() {
+      if (shouldUseServerStorage && !hasSupabaseConfig) {
+        return serverRequest('/auth/me');
+      }
       return {
         ...localUser,
         id: hasSupabaseConfig ? REMOTE_OWNER_ID : localUser.id,
         email: hasSupabaseConfig ? `${REMOTE_OWNER_ID}@trip-record` : localUser.email,
       };
     },
-    logout() {
+    async login({ email, password }) {
+      if (shouldUseServerStorage && !hasSupabaseConfig) {
+        return serverRequest('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        });
+      }
+      return localUser;
+    },
+    async register({ email, password, full_name }) {
+      if (shouldUseServerStorage && !hasSupabaseConfig) {
+        return serverRequest('/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({ email, password, full_name }),
+        });
+      }
+      return localUser;
+    },
+    async logout() {
+      if (shouldUseServerStorage && !hasSupabaseConfig) {
+        await serverRequest('/auth/logout', { method: 'POST' });
+      }
       return true;
     },
     redirectToLogin() {

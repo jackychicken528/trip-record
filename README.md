@@ -18,7 +18,31 @@ npm run preview
 
 ## Data Storage
 
-By default, trip records, settings, itinerary group details, PDFs, KML, and GeoJSON files are stored on the app server under `.server-data/`. This means Chrome, Safari, and the Codex browser all read the same data when they use the same running app server.
+By default, trip records, settings, itinerary group details, PDFs, KML, and GeoJSON files are stored on the app server under `.server-data/`. Users must create an account or log in; each browser sees only the logged-in user's data.
+
+The built-in JSON store has this shape:
+
+```json
+{
+  "User": [],
+  "Session": [],
+  "Trip": [],
+  "TripSettings": [],
+  "TripGroup": []
+}
+```
+
+`Trip`, `TripSettings`, and `TripGroup` records include `user_id`, and server routes filter records by the current HTTP-only session cookie. Passwords are stored as PBKDF2 hashes with per-user salts.
+
+Uploads are saved per user:
+
+```text
+.server-data/uploads/<user_id>/<uuid>-filename.pdf
+.server-data/uploads/<user_id>/<uuid>-route.kml
+.server-data/uploads/<user_id>/<uuid>-route.geojson
+```
+
+Trip records store URLs such as `/api/trip-record/files/<user_id>/<stored-file-name>`. The file endpoint checks the current session before serving the file.
 
 IndexedDB is now only a fallback when the server API is unavailable, or when `VITE_DISABLE_SERVER_STORAGE=true`.
 

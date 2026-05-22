@@ -2,7 +2,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup'];
+const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup'];
+const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES];
+const SESSION_COOKIE = 'trip_record_session';
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 function sendJson(res, status, data) {
   res.statusCode = status;
@@ -22,6 +25,11 @@ function readBody(req) {
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
+}
+
+async function readJsonBody(req) {
+  const body = (await readBody(req)).toString('utf8');
+  return body ? JSON.parse(body) : {};
 }
 
 function normalizeStore(data) {
@@ -44,6 +52,64 @@ function getMimeType(fileName) {
   if (ext === '.geojson' || ext === '.json') return 'application/geo+json';
   if (ext === '.xml') return 'application/xml';
   return 'application/octet-stream';
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  return Object.fromEntries(
+    header
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const [name, ...rest] = part.split('=');
+        return [name, decodeURIComponent(rest.join('='))];
+      })
+  );
+}
+
+function setSessionCookie(res, sessionId) {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=${encodeURIComponent(sessionId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}`
+  );
+}
+
+function clearSessionCookie(res) {
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+}
+
+function publicUser(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    full_name: user.full_name,
+    role: user.role || 'user',
+    created_date: user.created_date,
+    updated_date: user.updated_date,
+  };
+}
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  return new Promise((resolve, reject) => {
+    crypto.pbkdf2(String(password), salt, 120000, 32, 'sha256', (error, derivedKey) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve({ salt, password_hash: derivedKey.toString('hex') });
+    });
+  });
+}
+
+async function verifyPassword(password, user) {
+  const { password_hash } = await hashPassword(password, user.password_salt);
+  return crypto.timingSafeEqual(Buffer.from(password_hash, 'hex'), Buffer.from(user.password_hash, 'hex'));
 }
 
 export function tripRecordStoragePlugin() {
@@ -75,6 +141,115 @@ export function tripRecordStoragePlugin() {
     await fs.rename(tmpFile, dataFile);
   }
 
+  async function getCurrentUser(req, data) {
+    const sessionId = parseCookies(req)[SESSION_COOKIE];
+    if (!sessionId) return null;
+
+    const now = new Date();
+    const session = data.Session.find((item) => item.id === sessionId && new Date(item.expires_at) > now);
+    if (!session) return null;
+
+    return data.User.find((user) => user.id === session.user_id) || null;
+  }
+
+  async function requireUser(req, res, data) {
+    const user = await getCurrentUser(req, data);
+    if (!user) {
+      sendJson(res, 401, { error: 'Authentication required' });
+      return null;
+    }
+    return user;
+  }
+
+  async function createSession(data, user, res) {
+    const now = new Date();
+    const session = {
+      id: crypto.randomUUID(),
+      user_id: user.id,
+      created_date: now.toISOString(),
+      expires_at: new Date(now.getTime() + SESSION_MAX_AGE_SECONDS * 1000).toISOString(),
+    };
+    data.Session = data.Session.filter((item) => new Date(item.expires_at) > now);
+    data.Session.push(session);
+    setSessionCookie(res, session.id);
+  }
+
+  async function handleAuth(req, res, action, data) {
+    if (action === 'me' && req.method === 'GET') {
+      const user = await getCurrentUser(req, data);
+      if (!user) {
+        sendJson(res, 401, { error: 'Authentication required' });
+        return true;
+      }
+      sendJson(res, 200, publicUser(user));
+      return true;
+    }
+
+    if (action === 'register' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = normalizeEmail(body.email);
+      const password = String(body.password || '');
+      const fullName = String(body.full_name || '').trim() || email;
+
+      if (!email || !email.includes('@')) {
+        sendJson(res, 400, { error: 'Valid email is required' });
+        return true;
+      }
+      if (password.length < 6) {
+        sendJson(res, 400, { error: 'Password must be at least 6 characters' });
+        return true;
+      }
+      if (data.User.some((user) => user.email === email)) {
+        sendJson(res, 409, { error: 'User already exists' });
+        return true;
+      }
+
+      const now = new Date().toISOString();
+      const { salt, password_hash } = await hashPassword(password);
+      const user = {
+        id: crypto.randomUUID(),
+        email,
+        full_name: fullName,
+        role: data.User.length === 0 ? 'admin' : 'user',
+        password_salt: salt,
+        password_hash,
+        created_date: now,
+        updated_date: now,
+      };
+      data.User.push(user);
+      await createSession(data, user, res);
+      await writeData(data);
+      sendJson(res, 201, publicUser(user));
+      return true;
+    }
+
+    if (action === 'login' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = normalizeEmail(body.email);
+      const user = data.User.find((item) => item.email === email);
+      if (!user || !(await verifyPassword(body.password || '', user))) {
+        sendJson(res, 401, { error: 'Invalid email or password' });
+        return true;
+      }
+
+      await createSession(data, user, res);
+      await writeData(data);
+      sendJson(res, 200, publicUser(user));
+      return true;
+    }
+
+    if (action === 'logout' && req.method === 'POST') {
+      const sessionId = parseCookies(req)[SESSION_COOKIE];
+      data.Session = data.Session.filter((session) => session.id !== sessionId);
+      clearSessionCookie(res);
+      await writeData(data);
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    return false;
+  }
+
   async function handleApi(req, res, next) {
     const requestUrl = new URL(req.url, 'http://localhost');
     if (!requestUrl.pathname.startsWith('/api/trip-record')) {
@@ -88,16 +263,31 @@ export function tripRecordStoragePlugin() {
         .split('/')
         .filter(Boolean)
         .map(decodeURIComponent);
+      const data = await readData();
 
       if (parts[0] === 'health') {
         sendJson(res, 200, { ok: true, dataDir });
         return;
       }
 
-      if (parts[0] === 'files' && parts[1]) {
-        const fileName = safeSegment(parts[1]);
-        const filePath = path.join(uploadDir, fileName);
-        if (!filePath.startsWith(uploadDir)) {
+      if (parts[0] === 'auth' && await handleAuth(req, res, parts[1], data)) {
+        return;
+      }
+
+      const user = await requireUser(req, res, data);
+      if (!user) return;
+
+      if (parts[0] === 'files' && parts[1] && parts[2]) {
+        const userId = safeSegment(parts[1]);
+        if (userId !== user.id) {
+          sendJson(res, 403, { error: 'Forbidden' });
+          return;
+        }
+
+        const fileName = safeSegment(parts[2]);
+        const userUploadDir = path.join(uploadDir, user.id);
+        const filePath = path.join(userUploadDir, fileName);
+        if (!filePath.startsWith(userUploadDir)) {
           sendJson(res, 400, { error: 'Invalid file path' });
           return;
         }
@@ -105,7 +295,7 @@ export function tripRecordStoragePlugin() {
           const file = await fs.readFile(filePath);
           res.statusCode = 200;
           res.setHeader('Content-Type', getMimeType(fileName));
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
           res.end(file);
         } catch (error) {
           if (error.code === 'ENOENT') {
@@ -121,10 +311,11 @@ export function tripRecordStoragePlugin() {
         const body = await readBody(req);
         const originalName = safeSegment(requestUrl.searchParams.get('fileName'));
         const fileName = `${crypto.randomUUID()}-${originalName}`;
-        await ensureStorage();
-        await fs.writeFile(path.join(uploadDir, fileName), body);
+        const userUploadDir = path.join(uploadDir, user.id);
+        await fs.mkdir(userUploadDir, { recursive: true });
+        await fs.writeFile(path.join(userUploadDir, fileName), body);
         sendJson(res, 201, {
-          file_url: `/api/trip-record/files/${encodeURIComponent(fileName)}`,
+          file_url: `/api/trip-record/files/${encodeURIComponent(user.id)}/${encodeURIComponent(fileName)}`,
           file_name: originalName,
           file_type: req.headers['content-type'] || 'application/octet-stream',
         });
@@ -132,22 +323,22 @@ export function tripRecordStoragePlugin() {
       }
 
       const storeName = parts[0];
-      if (!STORE_NAMES.includes(storeName)) {
+      if (!ENTITY_STORE_NAMES.includes(storeName)) {
         sendJson(res, 404, { error: 'Unknown store' });
         return;
       }
 
       const id = parts[1];
-      const data = await readData();
       const records = data[storeName];
+      const userRecords = records.filter((item) => item.user_id === user.id);
 
       if (req.method === 'GET' && !id) {
-        sendJson(res, 200, records);
+        sendJson(res, 200, userRecords);
         return;
       }
 
       if (req.method === 'GET' && id) {
-        const record = records.find((item) => item.id === id);
+        const record = records.find((item) => item.id === id && item.user_id === user.id);
         if (!record) {
           sendJson(res, 404, { error: 'Record not found' });
           return;
@@ -158,13 +349,14 @@ export function tripRecordStoragePlugin() {
 
       if (req.method === 'POST' && !id) {
         const now = new Date().toISOString();
-        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const body = await readJsonBody(req);
         const record = {
           ...body,
           id: body.id || crypto.randomUUID(),
+          user_id: user.id,
           created_date: body.created_date || now,
           updated_date: now,
-          created_by: body.created_by || 'server@trip-record',
+          created_by: user.email,
         };
         records.push(record);
         await writeData(data);
@@ -173,19 +365,20 @@ export function tripRecordStoragePlugin() {
       }
 
       if (req.method === 'PATCH' && id) {
-        const index = records.findIndex((item) => item.id === id);
+        const index = records.findIndex((item) => item.id === id && item.user_id === user.id);
         if (index === -1) {
           sendJson(res, 404, { error: 'Record not found' });
           return;
         }
-        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const body = await readJsonBody(req);
         const existing = records[index];
         const record = {
           ...existing,
           ...body,
           id,
+          user_id: user.id,
           created_date: existing.created_date,
-          created_by: existing.created_by || 'server@trip-record',
+          created_by: existing.created_by || user.email,
           updated_date: new Date().toISOString(),
         };
         records[index] = record;
@@ -195,7 +388,7 @@ export function tripRecordStoragePlugin() {
       }
 
       if (req.method === 'DELETE' && id) {
-        data[storeName] = records.filter((item) => item.id !== id);
+        data[storeName] = records.filter((item) => !(item.id === id && item.user_id === user.id));
         await writeData(data);
         sendEmpty(res);
         return;
