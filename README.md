@@ -1,0 +1,47 @@
+# Trip Record
+
+A Vite + React app for recording trips, viewing routes on Leaflet maps, grouping itineraries, and importing/exporting trip data.
+
+## Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+## Production Build
+
+```bash
+npm run build
+npm run preview
+```
+
+## Data Storage
+
+By default, trip records, settings, itinerary group details, PDFs, KML, and GeoJSON files are stored on the app server under `.server-data/`. This means Chrome, Safari, and the Codex browser all read the same data when they use the same running app server.
+
+IndexedDB is now only a fallback when the server API is unavailable, or when `VITE_DISABLE_SERVER_STORAGE=true`.
+
+Use the CSV export/import dialog to move existing browser-local data into the server-backed app if you created records before server storage was enabled. Alternatively, set `VITE_MIGRATE_INDEXEDDB_TO_SERVER=true` temporarily to copy old IndexedDB records into the server store; keep it unset or false for a blank test environment.
+
+The built-in server storage is local to the machine running `npm run dev` or `npm run preview`. To share data across different computers, run the app on a reachable server or configure Supabase.
+
+To persist data after closing the browser or switching devices, configure Supabase:
+
+1. Create a Supabase project.
+2. Run `supabase/schema.sql` in the Supabase SQL editor.
+3. Optionally create a public Storage bucket named `trip-files` for uploaded PDF/KML/GeoJSON files.
+4. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_SUPABASE_OWNER_ID`.
+5. Restart `npm run dev`.
+
+When Supabase variables are present, the app uses Supabase. When they are absent, it uses the built-in server-side storage API.
+
+`VITE_SUPABASE_OWNER_ID` scopes which records the app reads and writes. Use the same value on each device to see the same data. This is not a full user account system; for a public multi-user deployment, add Supabase Auth and user-specific row-level security. If you use `VITE_SUPABASE_FILE_BUCKET`, make the bucket public only if reservation PDFs and route files are safe to open by URL.
+
+## Disabled In Local-Only Mode
+
+The following features previously required external hosted services and are disabled:
+
+- AI airport coordinate lookup in the trip form.
+- AI country detection in the dashboard.
+- Public share links and `/join?token=...` imports.

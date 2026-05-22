@@ -1,0 +1,186 @@
+import { useEffect, useState } from 'react';
+import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import { MAP_STYLES, getCategoryColor, parseKML } from '../lib/tripHelpers';
+import 'leaflet/dist/leaflet.css';
+
+function parseGeoJSON(text) {
+  const gj = JSON.parse(text);
+  const coords = [];
+  const features = gj.type === 'FeatureCollection' ? gj.features
+    : gj.type === 'Feature' ? [gj]
+    : [{ geometry: gj }];
+  features.forEach(f => {
+    const geo = f.geometry;
+    if (!geo) return;
+    if (geo.type === 'LineString') {
+      geo.coordinates.forEach(([lng, lat]) => coords.push([lat, lng]));
+    } else if (geo.type === 'MultiLineString') {
+      geo.coordinates.forEach(line => line.forEach(([lng, lat]) => coords.push([lat, lng])));
+    } else if (geo.type === 'Point') {
+      coords.push([geo.coordinates[1], geo.coordinates[0]]);
+    }
+  });
+  return coords;
+}
+
+function useTripCoords(trip) {
+  const [coords, setCoords] = useState(null);
+  useEffect(() => {
+    if (trip.kml_url) {
+      let cancelled = false;
+      fetch(trip.kml_url)
+        .then(r => r.text())
+        .then(text => {
+          if (cancelled) return;
+          const isGeoJson = trip.kml_url.toLowerCase().includes('.geojson') || text.trimStart().startsWith('{');
+          const parsed = isGeoJson ? parseGeoJSON(text) : parseKML(text);
+          if (parsed.length > 0) setCoords(parsed);
+        })
+        .catch(() => {});
+      return () => { cancelled = true; };
+    } else if (trip.departure_lat && trip.departure_lng && trip.arrival_lat && trip.arrival_lng) {
+      setCoords([
+        [trip.departure_lat, trip.departure_lng],
+        [trip.arrival_lat, trip.arrival_lng],
+      ]);
+    }
+  }, [trip.kml_url, trip.departure_lat, trip.departure_lng, trip.arrival_lat, trip.arrival_lng]);
+  return coords;
+}
+
+const SPECIAL_CATEGORIES = ['住宿', '觀光'];
+
+function SpecialMarker({ trip, settings }) {
+  const lat = parseFloat(trip.departure_lat);
+  const lng = parseFloat(trip.departure_lng);
+  const color = getCategoryColor(trip.category, settings);
+  const sz = settings?.special_icon_size || 28;
+  if (!lat || !lng) return null;
+
+  const isHotel = trip.category === '住宿';
+  const pane = isHotel ? 'hotelMarkers' : 'attractionMarkers';
+  const svgPath = isHotel
+    ? '<path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>'
+    : '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>';
+
+  const icon = L.divIcon({
+    html: `<div style="width:${sz}px;height:${sz}px;background:${color};border-radius:6px;border:2px solid rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.5)">
+      <svg viewBox="0 0 24 24" width="${Math.round(sz * 0.57)}" height="${Math.round(sz * 0.57)}" fill="white">${svgPath}</svg>
+    </div>`,
+    className: '',
+    iconSize: [sz, sz],
+    iconAnchor: [sz / 2, sz / 2],
+  });
+
+  return <Marker position={[lat, lng]} icon={icon} pane={pane} />;
+}
+
+// Creates custom Leaflet panes with explicit z-indexes
+function CreatePanes() {
+  const map = useMap();
+  useEffect(() => {
+    if (!map.getPane('tripLines')) {
+      const linesPane = map.createPane('tripLines');
+      linesPane.style.zIndex = 400;
+    }
+    if (!map.getPane('tripMarkers')) {
+      const markersPane = map.createPane('tripMarkers');
+      markersPane.style.zIndex = 650;
+    }
+    if (!map.getPane('attractionMarkers')) {
+      const ap = map.createPane('attractionMarkers');
+      ap.style.zIndex = 700;
+    }
+    if (!map.getPane('hotelMarkers')) {
+      const hp = map.createPane('hotelMarkers');
+      hp.style.zIndex = 750;
+    }
+  }, [map]);
+  return null;
+}
+
+function TripLine({ trip, settings }) {
+  const coords = useTripCoords(trip);
+  const color = getCategoryColor(trip.category, settings);
+  const lineWidth = settings?.line_width || 3;
+  const edgeWidth = settings?.line_edge_width ?? 1;
+  if (!coords || coords.length === 0) return null;
+  return (
+    <>
+      {edgeWidth > 0 && (
+        <Polyline positions={coords} pathOptions={{ color: '#000000', weight: lineWidth + edgeWidth * 2, opacity: 0.7 }} pane="tripLines" />
+      )}
+      <Polyline positions={coords} pathOptions={{ color, weight: lineWidth, opacity: 1 }} pane="tripLines" />
+    </>
+  );
+}
+
+function TripMarkers({ trip, settings }) {
+  const coords = useTripCoords(trip);
+  const pointSize = settings?.point_size || 5;
+  if (!coords || coords.length === 0) return null;
+  const start = coords[0];
+  const end = coords[coords.length - 1];
+  return (
+    <>
+      <CircleMarker center={start} radius={pointSize} pane="tripMarkers"
+        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }} />
+      <CircleMarker center={end} radius={pointSize} pane="tripMarkers"
+        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }} />
+    </>
+  );
+}
+
+function MapTileUpdater({ tileUrl }) {
+  return <TileLayer key={tileUrl} url={tileUrl} attribution="" />;
+}
+
+function FitBounds({ trips, focusedTrip }) {
+  const map = useMap();
+  useEffect(() => {
+    if (focusedTrip) return; // handled by FocusTrip
+    const points = [];
+    trips.forEach(t => {
+      if (t.departure_lat && t.departure_lng) points.push([t.departure_lat, t.departure_lng]);
+      if (t.arrival_lat && t.arrival_lng) points.push([t.arrival_lat, t.arrival_lng]);
+    });
+    if (points.length >= 2) map.fitBounds(points, { padding: [50, 50] });
+    else if (points.length === 1) map.setView(points[0], 6);
+  }, [trips, focusedTrip, map]);
+  return null;
+}
+
+function FocusTrip({ trip }) {
+  const map = useMap();
+  const coords = useTripCoords(trip);
+  useEffect(() => {
+    if (!trip) return;
+    if (coords && coords.length >= 2) {
+      map.fitBounds(coords, { padding: [60, 60] });
+    } else {
+      const pts = [];
+      if (trip.departure_lat && trip.departure_lng) pts.push([trip.departure_lat, trip.departure_lng]);
+      if (trip.arrival_lat && trip.arrival_lng) pts.push([trip.arrival_lat, trip.arrival_lng]);
+      if (pts.length >= 2) map.fitBounds(pts, { padding: [60, 60] });
+      else if (pts.length === 1) map.setView(pts[0], 12);
+    }
+  }, [trip, coords, map]);
+  return null;
+}
+
+export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTrip = null }) {
+  const tileUrl = MAP_STYLES[mapStyle] || MAP_STYLES.dark;
+  const displayTrips = focusedTrip ? trips.filter(t => t.id === focusedTrip.id) : trips;
+  return (
+    <MapContainer center={[30, 120]} zoom={4} className="w-full h-full" style={{ background: '#0f172a' }} zoomControl={false}>
+      <MapTileUpdater tileUrl={tileUrl} />
+      <CreatePanes />
+      <FitBounds trips={trips} focusedTrip={focusedTrip} />
+      {focusedTrip && <FocusTrip trip={focusedTrip} />}
+      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => <TripLine key={`line-${trip.id}`} trip={trip} settings={settings} />)}
+      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => <TripMarkers key={`markers-${trip.id}`} trip={trip} settings={settings} />)}
+      {displayTrips.filter(t => SPECIAL_CATEGORIES.includes(t.category)).map(trip => <SpecialMarker key={`special-${trip.id}`} trip={trip} settings={settings} />)}
+    </MapContainer>
+  );
+}

@@ -1,0 +1,288 @@
+import db from '@/api/localDb';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+
+import { BarChart3, Settings } from 'lucide-react';
+import TripList from '../components/TripList';
+import TripMap from '../components/TripMap';
+import TripForm from '../components/TripForm';
+import MapStylePicker from '../components/MapStylePicker';
+import MapFilter from '../components/MapFilter';
+import TextImportModal from '../components/TextImportModal';
+import DataPortalModal from '../components/DataPortalModal';
+import TripGroupModal from '../components/TripGroupModal';
+import { isFutureTrip, calcDurationMinutes } from '../lib/tripHelpers';
+import TripDetail from '../components/TripDetail';
+import { getTheme, setTheme } from '../lib/theme';
+
+export default function Home() {
+  const [trips, setTrips] = useState([]);
+  const [settings, setSettings] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [editTrip, setEditTrip] = useState(null);
+  const [detailTrip, setDetailTrip] = useState(null);
+  const [showForm, setShowForm] = useState(false);
+  const [panelWidth, setPanelWidth] = useState(400);
+  const dragging = useRef(false);
+  const startX = useRef(0);
+  const startW = useRef(0);
+  const settingsApplied = useRef(false);
+  const loadingData = useRef(false);
+  const [mapStyle, setMapStyle] = useState('dark');
+  const [showFuture, setShowFuture] = useState(true);
+  const [showMapOnMobile, setShowMapOnMobile] = useState(false);
+  const [showTextImport, setShowTextImport] = useState(false);
+  const [showDataPortal, setShowDataPortal] = useState(false);
+  const [activeGroupName, setActiveGroupName] = useState(null);
+  const [theme, setThemeState] = useState(getTheme);
+  const [hiddenCategories, setHiddenCategories] = useState(new Set());
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  useEffect(() => {
+    const handler = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handler);
+    return () => window.removeEventListener('resize', handler);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    if (loadingData.current) return;
+    loadingData.current = true;
+    try {
+      const [tripsData, settingsData] = await Promise.all([
+        db.entities.Trip.list('-date', 500),
+        db.entities.TripSettings.list('-created_date', 1),
+      ]);
+      let nextTrips = tripsData;
+      // Auto-calculate missing durations (sequential, max 10 per load to avoid rate limits)
+      const toUpdate = tripsData.filter(t =>
+        !t.duration_minutes && t.departure_time && t.arrival_time
+      ).slice(0, 10);
+      if (toUpdate.length > 0) {
+        for (const t of toUpdate) {
+          const mins = calcDurationMinutes(
+            t.departure_time, t.departure_tz_offset,
+            t.arrival_time, t.arrival_day_offset, t.arrival_tz_offset
+          );
+          if (mins) await db.entities.Trip.update(t.id, { duration_minutes: mins });
+        }
+        nextTrips = await db.entities.Trip.list('-date', 500);
+      }
+
+      setTrips(nextTrips);
+      setDetailTrip(prev => {
+        if (!prev) return prev;
+        return nextTrips.find(t => t.id === prev.id) || null;
+      });
+      setEditTrip(prev => {
+        if (!prev) return prev;
+        const synced = nextTrips.find(t => t.id === prev.id);
+        if (!synced) {
+          setShowForm(false);
+          return null;
+        }
+        return synced;
+      });
+
+      if (settingsData.length > 0) {
+        setSettings(settingsData[0]);
+        const s = settingsData[0];
+        // Apply saved theme once; repeated server syncs should not reset a user's temporary map picker choice.
+        if (!settingsApplied.current) {
+          settingsApplied.current = true;
+          if (s.theme) {
+            setTheme(s.theme);
+            setThemeState(s.theme);
+            setMapStyle(s.theme === 'light' ? 'plain' : (s.map_style || 'dark'));
+          } else if (s.map_style) {
+            setMapStyle(s.map_style);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Failed to sync trip data:', error);
+    } finally {
+      loadingData.current = false;
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+
+    const syncVisibleData = () => {
+      if (!document.hidden) loadData();
+    };
+    const interval = window.setInterval(syncVisibleData, 3000);
+    window.addEventListener('focus', syncVisibleData);
+    document.addEventListener('visibilitychange', syncVisibleData);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncVisibleData);
+      document.removeEventListener('visibilitychange', syncVisibleData);
+    };
+  }, [loadData]);
+
+  const handleMouseDown = useCallback((e) => {
+    dragging.current = true;
+    startX.current = e.clientX;
+    startW.current = panelWidth;
+    const onMove = (ev) => {
+      if (!dragging.current) return;
+      const delta = ev.clientX - startX.current;
+      setPanelWidth(Math.min(640, Math.max(280, startW.current + delta)));
+    };
+    const onUp = () => { dragging.current = false; window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [panelWidth]);
+
+  const handleSave = (savedDate) => {
+    setShowForm(false);
+    setEditTrip(null);
+    loadData();
+    // If a past trip was saved while viewing future list, switch to past
+    if (savedDate) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (new Date(savedDate) < today) setShowFuture(false);
+    }
+  };
+
+  const handleTripClick = (trip) => {
+    setDetailTrip(trip);
+  };
+
+  const handleAddTrip = () => {
+    setEditTrip(null);
+    setShowForm(true);
+  };
+
+  const allCategories = [...new Set(trips.map(t => t.category).filter(Boolean))];
+  const mapTrips = trips
+    .filter(t => showFuture ? isFutureTrip(t) : !isFutureTrip(t))
+    .filter(t => !hiddenCategories.has(t.category));
+
+  if (loading) {
+    return (
+      <div className="fixed inset-0 bg-app-bg flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-app-fg/20 border-t-blue-500 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 bg-app-bg flex">
+      {/* Map — always rendered so Leaflet can initialize correctly; panel covers it on mobile */}
+      <div className="absolute inset-0 z-0">
+        <TripMap trips={mapTrips} settings={settings} mapStyle={mapStyle} focusedTrip={detailTrip || editTrip} />
+      </div>
+
+      {/* Map controls top-right */}
+      <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
+        <MapStylePicker value={mapStyle} onChange={setMapStyle} />
+        <MapFilter categories={allCategories} hiddenCategories={hiddenCategories} onChange={setHiddenCategories} settings={settings} />
+
+        <Link to="/dashboard" className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow">
+          <BarChart3 className="w-4 h-4" />
+        </Link>
+        <Link to="/settings" className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow">
+          <Settings className="w-4 h-4" />
+        </Link>
+        <button onClick={() => setShowTextImport(true)}
+          className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="文字匯入">
+          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+        </button>
+        <button onClick={() => setShowDataPortal(true)}
+          className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="匯出/匯入">
+          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+        </button>
+      </div>
+
+      {/* Mobile toggle — always visible on mobile */}
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 md:hidden">
+        <div className="flex bg-slate-800 border border-white/10 rounded-full p-0.5">
+          <button onClick={() => setShowMapOnMobile(false)}
+            className={`text-xs px-4 py-1.5 rounded-full transition-colors ${!showMapOnMobile ? 'bg-blue-600 text-white' : 'text-white/50'}`}>列表</button>
+          <button onClick={() => setShowMapOnMobile(true)}
+            className={`text-xs px-4 py-1.5 rounded-full transition-colors ${showMapOnMobile ? 'bg-blue-600 text-white' : 'text-white/50'}`}>地圖</button>
+        </div>
+      </div>
+
+      {/* Trip list panel */}
+      <div
+        className={`
+          fixed bottom-0 left-0 right-0 z-20 bg-app-panel border-t border-app-fg/10 flex flex-col
+          md:static md:border-t-0 md:border-r md:z-10 md:flex-shrink-0
+          ${showMapOnMobile ? 'hidden md:flex' : 'flex'}
+        `}
+        style={isMobile ? { height: '55vh' } : { width: '100%', maxWidth: panelWidth + 'px' }}
+      >
+        {/* Resize handle */}
+        <div
+          onMouseDown={handleMouseDown}
+          className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-20 hidden md:flex items-center justify-center group"
+        >
+          <div className="w-0.5 h-12 bg-app-fg/10 group-hover:bg-blue-500/60 rounded-full transition-colors" />
+        </div>
+        <div className={`flex-1 overflow-hidden flex flex-col ${showForm || detailTrip ? 'hidden' : 'flex'}`}>
+          <TripList
+            trips={trips}
+            settings={settings}
+            onTripClick={handleTripClick}
+            onAddTrip={handleAddTrip}
+            showFuture={showFuture}
+            onToggle={setShowFuture}
+            onDeleted={loadData}
+            onGroupClick={setActiveGroupName}
+          />
+        </div>
+
+        {/* Inline trip detail */}
+        {detailTrip && !showForm && (
+          <div className="flex-1 overflow-hidden flex flex-col">
+            <TripDetail
+              trip={detailTrip}
+              settings={settings}
+              onClose={() => setDetailTrip(null)}
+              onEdit={(t) => { setDetailTrip(null); setEditTrip(t); setShowForm(true); }}
+              onDelete={() => { setDetailTrip(null); loadData(); }}
+              inline
+            />
+          </div>
+        )}
+
+        {/* Inline edit/add form */}
+        {showForm && (
+          <div className="flex-1 overflow-hidden flex flex-col">
+            <TripForm
+              trip={editTrip}
+              settings={settings}
+              trips={trips}
+              onClose={() => { setShowForm(false); setEditTrip(null); }}
+              onSave={handleSave}
+              inline
+            />
+          </div>
+        )}
+      </div>
+
+      {showTextImport && (
+        <TextImportModal onClose={() => setShowTextImport(false)} onImported={() => { setShowTextImport(false); loadData(); }} />
+      )}
+
+      {showDataPortal && (
+        <DataPortalModal onClose={() => setShowDataPortal(false)} onImported={() => { loadData(); }} />
+      )}
+
+      {activeGroupName && (
+        <TripGroupModal
+          groupName={activeGroupName}
+          trips={trips}
+          settings={settings}
+          onClose={() => setActiveGroupName(null)}
+        />
+      )}
+    </div>
+  );
+}

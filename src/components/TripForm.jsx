@@ -1,0 +1,479 @@
+import db from '@/api/localDb';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { X, Upload, Trash2 } from 'lucide-react';
+
+import { getCategories, calcDurationMinutes, formatDuration } from '../lib/tripHelpers';
+
+const SPECIAL_CATEGORIES = ['住宿', '觀光'];
+
+export default function TripForm({ trip, settings, trips = [], onClose, onSave, inline = false }) {
+  const categories = getCategories(settings);
+
+  const [form, setForm] = useState({
+    trip_name: '',
+    date: '', category: categories[0]?.name || '普通', service_name: '',
+    departure_station: '', departure_time: '', departure_tz_offset: '',
+    arrival_station: '', arrival_time: '', arrival_day_offset: '', arrival_tz_offset: '',
+    seat_class: '', car_number: '', row_number: '', seat_number: '',
+    route: '', vehicle_model: '', distance_km: '', fare: '', notes: '',
+    booking_pdf_url: '', kml_url: '',
+    departure_lat: '', departure_lng: '', arrival_lat: '', arrival_lng: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [uploadingKml, setUploadingKml] = useState(false);
+  const [autoReusedFrom, setAutoReusedFrom] = useState(null);
+
+  const isSpecial = SPECIAL_CATEGORIES.includes(form.category);
+  const isAccommodation = form.category === '住宿';
+  const isAttraction = form.category === '觀光';
+
+  // Find existing trips with same route that have a KML
+  const similarKmlTrips = trips.filter(t => {
+    if (!t.kml_url || t.id === trip?.id) return false;
+    const dep = form.departure_station?.trim().toLowerCase();
+    const arr = form.arrival_station?.trim().toLowerCase();
+    if (!dep || !arr) return false;
+    const tDep = t.departure_station?.trim().toLowerCase();
+    const tArr = t.arrival_station?.trim().toLowerCase();
+    return (tDep === dep && tArr === arr) || (tDep === arr && tArr === dep);
+  });
+
+  // Auto-reuse KML when stations match and no KML set yet
+  useEffect(() => {
+    if (!isSpecial && !form.kml_url && similarKmlTrips.length > 0) {
+      set('kml_url', similarKmlTrips[0].kml_url);
+      setAutoReusedFrom(similarKmlTrips[0]);
+    }
+  }, [form.departure_station, form.arrival_station]);
+
+  // Auto-fill coords from existing trips with the same station name
+  useEffect(() => {
+    if (isSpecial || !form.departure_station?.trim()) return;
+    const depStation = form.departure_station.trim().toLowerCase();
+    const match = trips.find(t =>
+      t.id !== trip?.id &&
+      t.departure_station?.trim().toLowerCase() === depStation &&
+      t.departure_lat && t.departure_lng
+    ) || trips.find(t =>
+      t.id !== trip?.id &&
+      t.arrival_station?.trim().toLowerCase() === depStation &&
+      t.arrival_lat && t.arrival_lng
+    );
+    if (match) {
+      const lat = match.departure_station?.trim().toLowerCase() === depStation ? match.departure_lat : match.arrival_lat;
+      const lng = match.departure_station?.trim().toLowerCase() === depStation ? match.departure_lng : match.arrival_lng;
+      if (!form.departure_lat) set('departure_lat', lat);
+      if (!form.departure_lng) set('departure_lng', lng);
+    }
+  }, [form.departure_station]);
+
+  useEffect(() => {
+    if (isSpecial || !form.arrival_station?.trim()) return;
+    const arrStation = form.arrival_station.trim().toLowerCase();
+    const match = trips.find(t =>
+      t.id !== trip?.id &&
+      t.arrival_station?.trim().toLowerCase() === arrStation &&
+      t.arrival_lat && t.arrival_lng
+    ) || trips.find(t =>
+      t.id !== trip?.id &&
+      t.departure_station?.trim().toLowerCase() === arrStation &&
+      t.departure_lat && t.departure_lng
+    );
+    if (match) {
+      const lat = match.arrival_station?.trim().toLowerCase() === arrStation ? match.arrival_lat : match.departure_lat;
+      const lng = match.arrival_station?.trim().toLowerCase() === arrStation ? match.arrival_lng : match.departure_lng;
+      if (!form.arrival_lat) set('arrival_lat', lat);
+      if (!form.arrival_lng) set('arrival_lng', lng);
+    }
+  }, [form.arrival_station]);
+
+  const autoFillCoords = useCallback(async () => {
+    window.alert('本地版已停用 AI 機場座標查詢。請手動填入座標，或重用已有行程的座標。');
+  }, []);
+
+  useEffect(() => {
+    if (trip) {
+      const data = { ...trip };
+      ['id', 'created_date', 'updated_date', 'created_by', 'duration_minutes'].forEach(k => delete data[k]);
+      Object.keys(data).forEach(k => { if (data[k] === null || data[k] === undefined) data[k] = ''; });
+      setForm(data);
+    }
+  }, [trip]);
+
+  const set = (key, val) => {
+    setForm(prev => ({ ...prev, [key]: val }));
+    if (errors[key]) setErrors(prev => ({ ...prev, [key]: null }));
+  };
+
+  const computedDuration = useMemo(() => {
+    const mins = calcDurationMinutes(
+      form.departure_time, form.departure_tz_offset,
+      form.arrival_time, form.arrival_day_offset, form.arrival_tz_offset
+    );
+    return formatDuration(mins);
+  }, [form.departure_time, form.departure_tz_offset, form.arrival_time, form.arrival_day_offset, form.arrival_tz_offset]);
+
+  const validate = () => {
+    const errs = {};
+    if (!form.date) errs.date = '請填入日期';
+    if (!form.category) errs.category = '請選擇類型';
+    if (!form.service_name?.trim()) errs.service_name = isSpecial ? '請填入名稱' : '請填入航班/列車名稱';
+    if (!isSpecial) {
+      if (!form.departure_station?.trim()) errs.departure_station = '請填入出發站';
+      if (!form.arrival_station?.trim()) errs.arrival_station = '請填入到達站';
+    }
+    return errs;
+  };
+
+  const handleFileUpload = async (e, type) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const setLoading = type === 'pdf' ? setUploadingPdf : setUploadingKml;
+    setLoading(true);
+    const { file_url } = await db.integrations.Core.UploadFile({ file });
+    set(type === 'pdf' ? 'booking_pdf_url' : 'kml_url', file_url);
+    if (type === 'kml') setAutoReusedFrom(null);
+    setLoading(false);
+  };
+
+  const handleSubmit = async () => {
+    const errs = validate();
+    if (Object.keys(errs).length > 0) {
+      setErrors(errs);
+      return;
+    }
+    setSaving(true);
+    try {
+      const data = { ...form };
+      // For special categories, set departure/arrival station to service_name to satisfy entity requirements
+      if (isSpecial) {
+        data.departure_station = form.service_name;
+        data.arrival_station = form.service_name;
+      }
+      const durationMins = calcDurationMinutes(
+        data.departure_time, data.departure_tz_offset,
+        data.arrival_time, data.arrival_day_offset, data.arrival_tz_offset
+      );
+      if (durationMins) data.duration_minutes = durationMins;
+
+      const numericFields = ['distance_km', 'departure_lat', 'departure_lng', 'arrival_lat', 'arrival_lng',
+        'departure_tz_offset', 'arrival_tz_offset', 'arrival_day_offset'];
+      numericFields.forEach(k => {
+        if (data[k] !== '' && data[k] !== null && data[k] !== undefined) {
+          data[k] = parseFloat(data[k]);
+          if (isNaN(data[k])) delete data[k];
+        } else {
+          delete data[k];
+        }
+      });
+      Object.keys(data).forEach(k => { if (data[k] === '') delete data[k]; });
+
+      if (trip?.id) {
+        await db.entities.Trip.update(trip.id, data);
+      } else {
+        await db.entities.Trip.create(data);
+      }
+      onSave(data.date);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const isDark = !document.documentElement.classList.contains('theme-light');
+  const inputCls = isDark
+    ? 'bg-white/5 border-white/10 text-white placeholder:text-white/20 h-9 text-sm'
+    : 'bg-black/5 border-black/10 text-slate-900 placeholder:text-slate-400 h-9 text-sm';
+  const inputErrCls = isDark
+    ? 'bg-red-500/10 border-red-500/50 text-white placeholder:text-white/20 h-9 text-sm'
+    : 'bg-red-50 border-red-400 text-slate-900 placeholder:text-slate-400 h-9 text-sm';
+  const labelCls = isDark ? 'text-white/50 text-xs' : 'text-slate-500 text-xs';
+
+  const field = (label, key, type = 'text', placeholder = '') => (
+    <div>
+      <Label className={labelCls}>{label}</Label>
+      <Input
+        type={type}
+        value={form[key] ?? ''}
+        onChange={e => set(key, e.target.value)}
+        placeholder={placeholder}
+        className={errors[key] ? inputErrCls : inputCls}
+      />
+      {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
+    </div>
+  );
+
+  const containerCls = inline
+    ? 'flex flex-col h-full'
+    : 'fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4';
+  const panelCls = inline
+    ? 'flex flex-col h-full bg-app-panel'
+    : 'bg-slate-900 border border-white/10 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto';
+
+  return (
+    <div className={containerCls} onClick={!inline ? (e => e.target === e.currentTarget && onClose()) : undefined}>
+      <div className={panelCls}>
+        <div className="flex items-center justify-between p-4 border-b border-app-fg/10 sticky top-0 bg-app-panel z-10">
+          <h2 className="text-lg font-bold text-app-fg">{trip?.id ? '編輯行程' : '新增行程'}</h2>
+          <button onClick={onClose} className="text-app-fg/40 hover:text-app-fg transition-colors p-3 -mr-2 rounded-xl touch-manipulation min-h-[44px] min-w-[44px] flex items-center justify-center">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-4 overflow-y-auto flex-1">
+          {/* Trip Name */}
+          <div>
+            <Label className={labelCls}>行程名稱（選填，用於分組）</Label>
+            <Input
+              value={form.trip_name || ''}
+              onChange={e => set('trip_name', e.target.value)}
+              placeholder="例：2025 日本春遊"
+              className={inputCls}
+            />
+          </div>
+
+          {/* Date + Category — always shown */}
+          <div className="grid grid-cols-2 gap-3">
+            {field('日期', 'date', 'date')}
+            <div>
+              <Label className={labelCls}>類型</Label>
+              <Select value={form.category} onValueChange={v => { set('category', v); }}>
+                <SelectTrigger className={(errors.category ? inputErrCls : inputCls) + ' flex items-center'}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {categories.map(c => <SelectItem key={c.name} value={c.name}>{c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              {errors.category && <p className="text-red-400 text-[11px] mt-0.5">{errors.category}</p>}
+            </div>
+          </div>
+
+          {/* Name field — label changes by category */}
+          <div>
+            <Label className={labelCls}>
+              {isAccommodation ? '住宿名稱' : isAttraction ? '景點名稱' : '航空名/列車名'}
+            </Label>
+            <Input
+              value={form.service_name || ''}
+              onChange={e => set('service_name', e.target.value)}
+              placeholder={isAccommodation ? '例：東京新宿 APA 飯店' : isAttraction ? '例：淺草寺' : '例：樂桃航空 MM68 大阪関西行'}
+              className={errors.service_name ? inputErrCls : inputCls}
+            />
+            {errors.service_name && <p className="text-red-400 text-[11px] mt-0.5">{errors.service_name}</p>}
+          </div>
+
+          {/* Special category fields (住宿 / 觀光) */}
+          {isSpecial && (
+            <>
+              {isAttraction && (
+                <div>
+                  <Label className={labelCls + ' mb-1 block'}>參觀時間</Label>
+                  <Input value={form.departure_time || ''} onChange={e => set('departure_time', e.target.value)}
+                    placeholder="HH:MM" className={inputCls} />
+                </div>
+              )}
+              {field(isAccommodation ? '房型' : '票種', 'seat_class', 'text', isAccommodation ? '豪華雙人房' : '成人票')}
+              {field('費用', 'fare', 'text', isAccommodation ? '¥12,000/晚' : '¥500')}
+              <div>
+                <Label className={labelCls}>備注</Label>
+                <Textarea value={form.notes || ''} onChange={e => set('notes', e.target.value)}
+                  className={`${inputCls} min-h-[56px]`}
+                  placeholder={isAccommodation ? '早餐含、退房12:00' : '需提前購票'} />
+              </div>
+              <div className="border-t border-app-fg/10 pt-4 space-y-3">
+                <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標（用於地圖）</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  {field('緯度', 'departure_lat', 'number', '35.714')}
+                  {field('經度', 'departure_lng', 'number', '139.796')}
+                </div>
+              </div>
+              <div className="border-t border-app-fg/10 pt-4 space-y-3">
+                <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">附件</h3>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-app-fg/40 w-20">訂位確認書</span>
+                  {form.booking_pdf_url ? (
+                    <div className="flex items-center gap-2 flex-1">
+                      <span className="text-xs text-green-400 flex-1">已上傳</span>
+                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => set('booking_pdf_url', '')}><Trash2 className="w-3 h-3" /></Button>
+                    </div>
+                  ) : (
+                    <label className="cursor-pointer">
+                      <input type="file" accept=".pdf" className="hidden" onChange={e => handleFileUpload(e, 'pdf')} />
+                      <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-3 py-1.5 rounded-lg border border-app-fg/10">
+                        {uploadingPdf ? '上傳中...' : <><Upload className="w-3 h-3" /> 上傳 PDF</>}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Transit-only fields */}
+          {!isSpecial && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className={labelCls}>出發站</Label>
+                  <Input value={form.departure_station || ''} onChange={e => set('departure_station', e.target.value)}
+                    placeholder="HKG 香港" className={errors.departure_station ? inputErrCls : inputCls} />
+                  {errors.departure_station && <p className="text-red-400 text-[11px] mt-0.5">{errors.departure_station}</p>}
+                </div>
+                <div>
+                  <Label className={labelCls}>到達站</Label>
+                  <Input value={form.arrival_station || ''} onChange={e => set('arrival_station', e.target.value)}
+                    placeholder="KIX 大阪関西" className={errors.arrival_station ? inputErrCls : inputCls} />
+                  {errors.arrival_station && <p className="text-red-400 text-[11px] mt-0.5">{errors.arrival_station}</p>}
+                </div>
+              </div>
+
+              <div>
+                <Label className={labelCls + ' mb-1 block'}>出發時間</Label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input value={form.departure_time || ''} onChange={e => set('departure_time', e.target.value)}
+                    placeholder="HH:MM" className={inputCls} />
+                  <Input type="number" value={form.departure_tz_offset ?? ''} onChange={e => set('departure_tz_offset', e.target.value)}
+                    placeholder="時區 (如 8)" className={inputCls} />
+                </div>
+              </div>
+
+              <div>
+                <Label className={labelCls + ' mb-1 block'}>到達時間</Label>
+                <div className="grid grid-cols-3 gap-3">
+                  <Input value={form.arrival_time || ''} onChange={e => set('arrival_time', e.target.value)}
+                    placeholder="HH:MM" className={inputCls} />
+                  <Input type="number" value={form.arrival_day_offset ?? ''} onChange={e => set('arrival_day_offset', e.target.value)}
+                    placeholder="日偏移 (如 1)" className={inputCls} />
+                  <Input type="number" value={form.arrival_tz_offset ?? ''} onChange={e => set('arrival_tz_offset', e.target.value)}
+                    placeholder="時區 (如 9)" className={inputCls} />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 px-3 py-2 bg-app-fg/5 rounded-lg border border-app-fg/10">
+                <span className="text-xs text-app-fg/40">計算乘車時間：</span>
+                <span className={`text-sm font-mono font-medium ${computedDuration ? 'text-green-400' : 'text-app-fg/20'}`}>
+                  {computedDuration || '— 請填入時間'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-3">
+                {field('座席等級', 'seat_class', 'text', '經濟艙')}
+                {field('車廂', 'car_number', 'text', '9')}
+                {field('行', 'row_number', 'text', 'E')}
+                {field('席', 'seat_number', 'text', '/')}
+              </div>
+
+              {field('經由線路', 'route', 'text', '[JR] 関西空港線')}
+
+              <div className="grid grid-cols-2 gap-3">
+                {field('車型/機型', 'vehicle_model', 'text', 'A320')}
+                {field('里程 (km)', 'distance_km', 'number', '2477.0')}
+              </div>
+
+              {field('票價', 'fare', 'text', 'HKD 1,287.8')}
+
+              <div>
+                <Label className={labelCls}>備注</Label>
+                <Textarea value={form.notes || ''} onChange={e => set('notes', e.target.value)}
+                  className={`${inputCls} min-h-[56px]`}
+                  placeholder="延遲30分鐘" />
+              </div>
+
+              <div className="border-t border-app-fg/10 pt-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標（用於地圖）</h3>
+                  <button
+                    type="button"
+                    onClick={autoFillCoords}
+                    disabled
+                    className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title="本地版已停用 AI 機場座標查詢"
+                  >
+                    AI 座標查詢已停用
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {field('出發緯度', 'departure_lat', 'number', '22.308')}
+                  {field('出發經度', 'departure_lng', 'number', '113.918')}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {field('到達緯度', 'arrival_lat', 'number', '34.434')}
+                  {field('到達經度', 'arrival_lng', 'number', '135.244')}
+                </div>
+              </div>
+
+              <div className="border-t border-app-fg/10 pt-4 space-y-3">
+                <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">附件</h3>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-app-fg/40 w-20">訂位確認書</span>
+                  {form.booking_pdf_url ? (
+                    <div className="flex items-center gap-2 flex-1">
+                      <span className="text-xs text-green-400 flex-1">已上傳</span>
+                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => set('booking_pdf_url', '')}><Trash2 className="w-3 h-3" /></Button>
+                    </div>
+                  ) : (
+                    <label className="cursor-pointer">
+                      <input type="file" accept=".pdf" className="hidden" onChange={e => handleFileUpload(e, 'pdf')} />
+                      <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-3 py-1.5 rounded-lg border border-app-fg/10">
+                        {uploadingPdf ? '上傳中...' : <><Upload className="w-3 h-3" /> 上傳 PDF</>}
+                      </span>
+                    </label>
+                  )}
+                </div>
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-app-fg/40 w-20">KML 路線</span>
+                    {form.kml_url ? (
+                      <div className="flex items-center gap-2 flex-1">
+                        <span className="text-xs text-green-400 flex-1">
+                          {autoReusedFrom ? '自動重用' : '已上傳'}
+                        </span>
+                        <label className="cursor-pointer">
+                          <input type="file" accept=".kml,.geojson" className="hidden" onChange={e => handleFileUpload(e, 'kml')} />
+                          <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-2 py-1 rounded-lg border border-app-fg/10">
+                            {uploadingKml ? '上傳中...' : <><Upload className="w-3 h-3" /> 更換</>}
+                          </span>
+                        </label>
+                        <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => { set('kml_url', ''); setAutoReusedFrom(null); }}><Trash2 className="w-3 h-3" /></Button>
+                      </div>
+                    ) : (
+                      <label className="cursor-pointer">
+                        <input type="file" accept=".kml,.geojson" className="hidden" onChange={e => handleFileUpload(e, 'kml')} />
+                        <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-3 py-1.5 rounded-lg border border-app-fg/10">
+                          {uploadingKml ? '上傳中...' : <><Upload className="w-3 h-3" /> 上傳 KML/GeoJSON</>}
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                  {autoReusedFrom && (
+                    <div className="ml-0 flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 rounded-lg px-3 py-2">
+                      <span className="text-[10px] text-blue-400/70 uppercase tracking-wider flex-shrink-0">重用來源</span>
+                      <div className="flex-1 min-w-0">
+                        <span className="text-xs text-blue-300 font-medium">{autoReusedFrom.departure_station} → {autoReusedFrom.arrival_station}</span>
+                        <span className="text-[10px] text-blue-400/60 ml-2">{autoReusedFrom.date}{autoReusedFrom.service_name ? ` · ${autoReusedFrom.service_name}` : ''}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="flex gap-3 p-4 border-t border-app-fg/10 sticky bottom-0 bg-app-panel">
+          <Button variant="ghost" onClick={onClose} className="flex-1 text-app-fg/60">取消</Button>
+          <Button onClick={handleSubmit} disabled={saving} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white">
+            {saving ? '儲存中...' : '儲存'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

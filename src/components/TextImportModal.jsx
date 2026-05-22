@@ -1,0 +1,138 @@
+import db from '@/api/localDb';
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+
+function parseTrip(line) {
+  // Tab-separated format:
+  // date  category  service_name  dep_station  dep_time  →  arr_station  arr_time  duration  seat_class
+  // car_number  車  row_number  行  seat_number  席  route  vehicle_model  distance_km  accum_km  fare  notes...
+  const parts = line.split('\t');
+  if (parts.length < 8) return null;
+
+  const trip = {};
+  trip.date = parts[0]?.trim();
+  trip.category = parts[1]?.trim();
+  trip.service_name = parts[2]?.trim();
+  trip.departure_station = parts[3]?.trim();
+  trip.departure_time = parts[4]?.trim();
+  // parts[5] is →, skip
+  trip.arrival_station = parts[6]?.trim();
+  trip.arrival_time = parts[7]?.trim();
+  // parts[8] is duration, skip (auto-calc)
+
+  let i = 9;
+  trip.seat_class = parts[i]?.trim(); i++;
+
+  // car_number 車 row_number 行 seat_number 席
+  if (parts[i] !== undefined && parts[i + 1] === '車') { trip.car_number = parts[i]?.trim(); i += 2; }
+  if (parts[i] !== undefined && parts[i + 1] === '行') { trip.row_number = parts[i]?.trim(); i += 2; }
+  if (parts[i] !== undefined && parts[i + 1] === '席') { trip.seat_number = parts[i]?.trim(); i += 2; }
+
+  trip.route = parts[i]?.trim(); i++;
+  trip.vehicle_model = parts[i]?.trim(); i++;
+
+  // distance_km: "862.5 km"
+  const distStr = parts[i]?.trim(); i++;
+  if (distStr) trip.distance_km = parseFloat(distStr.replace(' km', '').replace(',', '')) || undefined;
+
+  // accumulated km — skip
+  i++;
+
+  // fare
+  trip.fare = parts[i]?.trim(); i++;
+
+  // notes: join remaining
+  const notes = parts.slice(i).map(s => s.trim()).filter(Boolean).join(' / ');
+  if (notes) trip.notes = notes;
+
+  // Clean empty strings
+  Object.keys(trip).forEach(k => { if (trip[k] === '' || trip[k] === undefined) delete trip[k]; });
+
+  return trip;
+}
+
+export default function TextImportModal({ onClose, onImported }) {
+  const [text, setText] = useState('');
+  const [preview, setPreview] = useState([]);
+  const [importing, setImporting] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const handleParse = () => {
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    const parsed = lines.map(parseTrip).filter(Boolean);
+    setPreview(parsed);
+  };
+
+  const handleImport = async () => {
+    if (preview.length === 0) return;
+    setImporting(true);
+    for (const trip of preview) {
+      await db.entities.Trip.create(trip);
+    }
+    setImporting(false);
+    setDone(true);
+    onImported();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="bg-slate-900 border border-white/10 rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto flex flex-col">
+        <div className="flex items-center justify-between p-4 border-b border-white/10">
+          <h2 className="text-lg font-bold text-white">文字匯入行程</h2>
+          <button onClick={onClose} className="text-white/40 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+
+        {done ? (
+          <div className="p-6 text-center">
+            <p className="text-green-400 text-sm font-medium">成功匯入 {preview.length} 筆行程！</p>
+            <Button onClick={onClose} className="mt-4 bg-blue-600 hover:bg-blue-500 text-white">關閉</Button>
+          </div>
+        ) : (
+          <div className="p-4 space-y-4 flex flex-col flex-1">
+            <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆），格式如：<br/>
+              <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發時間 → 到達站 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價 備注</code>
+            </p>
+            <textarea
+              value={text}
+              onChange={e => { setText(e.target.value); setPreview([]); }}
+              placeholder="貼上行程文字..."
+              className="w-full h-32 bg-white/5 border border-white/10 rounded-lg p-3 text-xs text-white placeholder:text-white/20 resize-none focus:outline-none focus:border-white/20"
+            />
+
+            {preview.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs text-white/50">預覽（{preview.length} 筆）：</p>
+                <div className="space-y-1 max-h-48 overflow-y-auto">
+                  {preview.map((t, i) => (
+                    <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-xs text-white/70">
+                      <span className="text-white font-medium">{t.date}</span>
+                      <span className="mx-1 text-white/30">|</span>
+                      <span>{t.category}</span>
+                      <span className="mx-1 text-white/30">|</span>
+                      <span>{t.departure_station} → {t.arrival_station}</span>
+                      {t.service_name && <span className="ml-1 text-white/40">({t.service_name})</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-3 mt-auto">
+              <Button variant="ghost" onClick={onClose} className="flex-1 text-white/60">取消</Button>
+              {preview.length === 0 ? (
+                <Button onClick={handleParse} disabled={!text.trim()} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white">
+                  解析預覽
+                </Button>
+              ) : (
+                <Button onClick={handleImport} disabled={importing} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white">
+                  {importing ? '匯入中...' : `匯入 ${preview.length} 筆`}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

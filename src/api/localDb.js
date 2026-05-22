@@ -1,0 +1,540 @@
+const DB_NAME = 'trip-record-local';
+const DB_VERSION = 1;
+const STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup'];
+const REMOTE_TABLE = import.meta.env.VITE_SUPABASE_TABLE || 'trip_record_records';
+const REMOTE_OWNER_ID = import.meta.env.VITE_SUPABASE_OWNER_ID || 'default';
+const REMOTE_FILE_BUCKET = import.meta.env.VITE_SUPABASE_FILE_BUCKET || '';
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const SERVER_API_URL = (import.meta.env.VITE_TRIP_RECORD_API_URL || '/api/trip-record').replace(/\/$/, '');
+const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+const shouldUseServerStorage = import.meta.env.VITE_DISABLE_SERVER_STORAGE !== 'true';
+const shouldMigrateIndexedDbToServer = import.meta.env.VITE_MIGRATE_INDEXEDDB_TO_SERVER === 'true';
+
+const localUser = {
+  id: 'local-user',
+  email: 'local@trip-record',
+  full_name: 'Local User',
+  role: 'admin',
+};
+
+let dbPromise;
+
+function openDatabase() {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is not available in this environment.'));
+  }
+
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        STORE_NAMES.forEach((storeName) => {
+          if (!database.objectStoreNames.contains(storeName)) {
+            database.createObjectStore(storeName, { keyPath: 'id' });
+          }
+        });
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  return dbPromise;
+}
+
+async function withStore(storeName, mode, callback) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(storeName, mode);
+    const store = transaction.objectStore(storeName);
+    const result = callback(store);
+
+    transaction.oncomplete = () => resolve(result);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+function getRequestResult(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function normalizeLimit(limit) {
+  const parsed = Number(limit);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function sortRecords(records, sortBy) {
+  if (!sortBy) return records;
+
+  const descending = sortBy.startsWith('-');
+  const key = descending ? sortBy.slice(1) : sortBy;
+
+  return [...records].sort((a, b) => {
+    const av = a?.[key] ?? '';
+    const bv = b?.[key] ?? '';
+    const result = String(av).localeCompare(String(bv), undefined, { numeric: true });
+    return descending ? -result : result;
+  });
+}
+
+function makeLocalEntity(storeName) {
+  return {
+    async list(sortBy, limit) {
+      const records = await withStore(storeName, 'readonly', (store) => getRequestResult(store.getAll()));
+      return sortRecords(records, sortBy).slice(0, normalizeLimit(limit));
+    },
+
+    async filter(criteria = {}, sortBy, limit) {
+      const records = await this.list(sortBy);
+      const filtered = records.filter((record) =>
+        Object.entries(criteria).every(([key, value]) => record?.[key] === value)
+      );
+      return filtered.slice(0, normalizeLimit(limit));
+    },
+
+    async get(id) {
+      if (!id) return null;
+      return withStore(storeName, 'readonly', (store) => getRequestResult(store.get(id)));
+    },
+
+    async create(data) {
+      const now = new Date().toISOString();
+      const record = {
+        ...data,
+        id: crypto.randomUUID(),
+        created_date: now,
+        updated_date: now,
+        created_by: localUser.email,
+      };
+
+      await withStore(storeName, 'readwrite', (store) => store.put(record));
+      return record;
+    },
+
+    async update(id, data) {
+      const existing = await this.get(id);
+      if (!existing) throw new Error(`${storeName} record not found: ${id}`);
+
+      const record = {
+        ...existing,
+        ...data,
+        id,
+        updated_date: new Date().toISOString(),
+        created_date: existing.created_date,
+        created_by: existing.created_by || localUser.email,
+      };
+
+      await withStore(storeName, 'readwrite', (store) => store.put(record));
+      return record;
+    },
+
+    async delete(id) {
+      await withStore(storeName, 'readwrite', (store) => store.delete(id));
+      return { id };
+    },
+  };
+}
+
+let serverMigrationPromise;
+
+function isMissingServer(error) {
+  return error?.canFallbackToLocal === true;
+}
+
+async function withLocalFallback(operation, fallback) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (isMissingServer(error)) return fallback();
+    throw error;
+  }
+}
+
+async function serverRequest(path, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${SERVER_API_URL}${path}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...options.headers,
+      },
+    });
+  } catch (error) {
+    error.canFallbackToLocal = true;
+    throw error;
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+
+  if (response.status === 404 && options.allowMissing) return null;
+  if (response.status === 404 && !isJson) {
+    const error = new Error('Server storage API is not available.');
+    error.canFallbackToLocal = true;
+    throw error;
+  }
+
+  if (!response.ok) {
+    const message = isJson ? await response.json() : await response.text();
+    throw new Error(
+      typeof message === 'string'
+        ? `Server storage request failed (${response.status}): ${message}`
+        : message.error || `Server storage request failed (${response.status})`
+    );
+  }
+
+  if (response.status === 204) return null;
+  if (!isJson) {
+    const error = new Error('Server storage API returned a non-JSON response.');
+    error.canFallbackToLocal = true;
+    throw error;
+  }
+  return response.json();
+}
+
+async function migrateLocalDataToServer() {
+  for (const storeName of STORE_NAMES) {
+    const localRecords = await makeLocalEntity(storeName).list();
+    if (localRecords.length === 0) continue;
+
+    const serverRecords = await serverRequest(`/${encodeURIComponent(storeName)}`);
+    const serverIds = new Set(serverRecords.map((record) => record.id));
+    const missingRecords = localRecords.filter((record) => record.id && !serverIds.has(record.id));
+
+    for (const record of missingRecords) {
+      await serverRequest(`/${encodeURIComponent(storeName)}`, {
+        method: 'POST',
+        body: JSON.stringify(record),
+      });
+    }
+  }
+}
+
+async function ensureLocalDataMigrated() {
+  if (!shouldUseServerStorage || hasSupabaseConfig || !shouldMigrateIndexedDbToServer) return;
+
+  if (!serverMigrationPromise) {
+    serverMigrationPromise = migrateLocalDataToServer().catch((error) => {
+      if (isMissingServer(error)) return;
+      throw error;
+    });
+  }
+
+  return serverMigrationPromise;
+}
+
+function makeServerEntity(storeName) {
+  const localEntity = makeLocalEntity(storeName);
+  const storePath = `/${encodeURIComponent(storeName)}`;
+
+  return {
+    async list(sortBy, limit) {
+      return withLocalFallback(
+        async () => {
+          await ensureLocalDataMigrated();
+          const records = await serverRequest(storePath);
+          return sortRecords(records, sortBy).slice(0, normalizeLimit(limit));
+        },
+        () => localEntity.list(sortBy, limit)
+      );
+    },
+
+    async filter(criteria = {}, sortBy, limit) {
+      const records = await this.list(sortBy);
+      const filtered = records.filter((record) =>
+        Object.entries(criteria).every(([key, value]) => record?.[key] === value)
+      );
+      return filtered.slice(0, normalizeLimit(limit));
+    },
+
+    async get(id) {
+      if (!id) return null;
+      return withLocalFallback(
+        async () => {
+          await ensureLocalDataMigrated();
+          return serverRequest(`${storePath}/${encodeURIComponent(id)}`, { allowMissing: true });
+        },
+        () => localEntity.get(id)
+      );
+    },
+
+    async create(data) {
+      return withLocalFallback(
+        async () => serverRequest(storePath, {
+          method: 'POST',
+          body: JSON.stringify(data),
+        }),
+        () => localEntity.create(data)
+      );
+    },
+
+    async update(id, data) {
+      return withLocalFallback(
+        async () => {
+          await ensureLocalDataMigrated();
+          return serverRequest(`${storePath}/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(data),
+          });
+        },
+        () => localEntity.update(id, data)
+      );
+    },
+
+    async delete(id) {
+      return withLocalFallback(
+        async () => {
+          await ensureLocalDataMigrated();
+          return serverRequest(`${storePath}/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => ({ id }));
+        },
+        () => localEntity.delete(id)
+      );
+    },
+  };
+}
+
+async function remoteRequest(path, options = {}) {
+  const response = await fetch(`${SUPABASE_URL}${path}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      'Content-Type': 'application/json',
+      'x-trip-record-owner': REMOTE_OWNER_ID,
+      ...options.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`Remote database request failed (${response.status}): ${message}`);
+  }
+
+  if (response.status === 204) return null;
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
+function remoteQuery(storeName, extra = '') {
+  const owner = encodeURIComponent(REMOTE_OWNER_ID);
+  const store = encodeURIComponent(storeName);
+  return `/rest/v1/${REMOTE_TABLE}?owner_id=eq.${owner}&store_name=eq.${store}${extra}`;
+}
+
+function makeRemoteRow(storeName, record) {
+  return {
+    owner_id: REMOTE_OWNER_ID,
+    store_name: storeName,
+    record_id: record.id,
+    data: record,
+  };
+}
+
+function rowToRecord(row) {
+  return row?.data;
+}
+
+function makeRemoteEntity(storeName) {
+  return {
+    async list(sortBy, limit) {
+      const rows = await remoteRequest(`${remoteQuery(storeName)}&select=data`);
+      const records = rows.map(rowToRecord).filter(Boolean);
+      return sortRecords(records, sortBy).slice(0, normalizeLimit(limit));
+    },
+
+    async filter(criteria = {}, sortBy, limit) {
+      const records = await this.list(sortBy);
+      const filtered = records.filter((record) =>
+        Object.entries(criteria).every(([key, value]) => record?.[key] === value)
+      );
+      return filtered.slice(0, normalizeLimit(limit));
+    },
+
+    async get(id) {
+      if (!id) return null;
+      const rows = await remoteRequest(
+        `${remoteQuery(storeName)}&record_id=eq.${encodeURIComponent(id)}&select=data&limit=1`
+      );
+      return rowToRecord(rows[0]) || null;
+    },
+
+    async create(data) {
+      const now = new Date().toISOString();
+      const record = {
+        ...data,
+        id: data.id || crypto.randomUUID(),
+        created_date: data.created_date || now,
+        updated_date: now,
+        created_by: data.created_by || localUser.email,
+      };
+
+      await remoteRequest(`/rest/v1/${REMOTE_TABLE}`, {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(makeRemoteRow(storeName, record)),
+      });
+      return record;
+    },
+
+    async update(id, data) {
+      const existing = await this.get(id);
+      if (!existing) throw new Error(`${storeName} record not found: ${id}`);
+
+      const record = {
+        ...existing,
+        ...data,
+        id,
+        updated_date: new Date().toISOString(),
+        created_date: existing.created_date,
+        created_by: existing.created_by || localUser.email,
+      };
+
+      await remoteRequest(
+        `${remoteQuery(storeName)}&record_id=eq.${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify({ data: record }),
+        }
+      );
+      return record;
+    },
+
+    async delete(id) {
+      await remoteRequest(
+        `${remoteQuery(storeName)}&record_id=eq.${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      );
+      return { id };
+    },
+  };
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function uploadRemoteFile(file) {
+  if (!hasSupabaseConfig || !REMOTE_FILE_BUCKET) {
+    return fileToDataUrl(file);
+  }
+
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `${REMOTE_OWNER_ID}/${crypto.randomUUID()}-${safeName}`;
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/${REMOTE_FILE_BUCKET}/${path}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      'Content-Type': file.type || 'application/octet-stream',
+      'x-upsert': 'true',
+    },
+    body: file,
+  });
+
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`Remote file upload failed (${response.status}): ${message}`);
+  }
+
+  return `${SUPABASE_URL}/storage/v1/object/public/${REMOTE_FILE_BUCKET}/${path}`;
+}
+
+async function uploadServerFile(file) {
+  try {
+    const response = await fetch(`${SERVER_API_URL}/uploads?fileName=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+      },
+      body: file,
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok) {
+      const message = contentType.includes('application/json') ? await response.json() : await response.text();
+      throw new Error(
+        typeof message === 'string'
+          ? `Server file upload failed (${response.status}): ${message}`
+          : message.error || `Server file upload failed (${response.status})`
+      );
+    }
+
+    if (!contentType.includes('application/json')) {
+      const error = new Error('Server upload API is not available.');
+      error.canFallbackToLocal = true;
+      throw error;
+    }
+
+    return response.json();
+  } catch (error) {
+    if (isMissingServer(error) || error instanceof TypeError) {
+      const file_url = await fileToDataUrl(file);
+      return { file_url, file_name: file.name, file_type: file.type };
+    }
+    throw error;
+  }
+}
+
+const makeEntity = hasSupabaseConfig
+  ? makeRemoteEntity
+  : shouldUseServerStorage
+    ? makeServerEntity
+    : makeLocalEntity;
+const entities = Object.fromEntries(STORE_NAMES.map((storeName) => [storeName, makeEntity(storeName)]));
+
+const db = {
+  storageMode: hasSupabaseConfig ? 'supabase' : shouldUseServerStorage ? 'server' : 'local',
+  auth: {
+    async isAuthenticated() {
+      return true;
+    },
+    async me() {
+      return {
+        ...localUser,
+        id: hasSupabaseConfig ? REMOTE_OWNER_ID : localUser.id,
+        email: hasSupabaseConfig ? `${REMOTE_OWNER_ID}@trip-record` : localUser.email,
+      };
+    },
+    logout() {
+      return true;
+    },
+    redirectToLogin() {
+      return true;
+    },
+  },
+  entities,
+  integrations: {
+    Core: {
+      async UploadFile({ file }) {
+        if (!file) return { file_url: '' };
+        if (hasSupabaseConfig) {
+          const file_url = await uploadRemoteFile(file);
+          return { file_url, file_name: file.name, file_type: file.type };
+        }
+        if (shouldUseServerStorage) {
+          return uploadServerFile(file);
+        }
+        const file_url = await fileToDataUrl(file);
+        return { file_url, file_name: file.name, file_type: file.type };
+      },
+    },
+  },
+};
+
+export { db };
+export default db;

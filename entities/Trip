@@ -1,0 +1,134 @@
+{
+  "name": "Trip",
+  "type": "object",
+  "rls": {
+    "create": true,
+    "read": {
+      "created_by": "{{user.email}}"
+    },
+    "update": {
+      "created_by": "{{user.email}}"
+    },
+    "delete": {
+      "created_by": "{{user.email}}"
+    }
+  },
+  "properties": {
+    "trip_name": {
+      "type": "string",
+      "title": "\u884c\u7a0b\u540d\u7a31"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "title": "\u65e5\u671f"
+    },
+    "category": {
+      "type": "string",
+      "title": "\u9805\u76ee"
+    },
+    "service_name": {
+      "type": "string",
+      "title": "\u822a\u7a7a\u540d/\u5217\u8eca\u540d"
+    },
+    "departure_station": {
+      "type": "string",
+      "title": "\u51fa\u767c\u7ad9"
+    },
+    "departure_time": {
+      "type": "string",
+      "title": "\u51fa\u767c\u6642\u9593 (HH:MM)"
+    },
+    "departure_tz_offset": {
+      "type": "number",
+      "title": "\u51fa\u767c\u6642\u5340 (UTC\u00b1)"
+    },
+    "arrival_station": {
+      "type": "string",
+      "title": "\u5230\u9054\u7ad9"
+    },
+    "arrival_time": {
+      "type": "string",
+      "title": "\u5230\u9054\u6642\u9593 (HH:MM)"
+    },
+    "arrival_day_offset": {
+      "type": "number",
+      "title": "\u5230\u9054\u65e5\u504f\u79fb (+1 = \u7fcc\u65e5)"
+    },
+    "arrival_tz_offset": {
+      "type": "number",
+      "title": "\u5230\u9054\u6642\u5340 (UTC\u00b1)"
+    },
+    "duration_minutes": {
+      "type": "number",
+      "title": "\u4e58\u8eca\u6642\u9593\uff08\u5206\u9418\uff09"
+    },
+    "seat_class": {
+      "type": "string",
+      "title": "\u5ea7\u5e2d\u7b49\u7d1a"
+    },
+    "car_number": {
+      "type": "string",
+      "title": "\u8eca\u5ec2\u865f"
+    },
+    "row_number": {
+      "type": "string",
+      "title": "\u884c\u865f"
+    },
+    "seat_number": {
+      "type": "string",
+      "title": "\u5e2d\u865f"
+    },
+    "route": {
+      "type": "string",
+      "title": "\u7d93\u7531\u7dda\u8def"
+    },
+    "vehicle_model": {
+      "type": "string",
+      "title": "\u8eca\u578b/\u6a5f\u578b"
+    },
+    "distance_km": {
+      "type": "number",
+      "title": "\u91cc\u7a0b (km)"
+    },
+    "fare": {
+      "type": "string",
+      "title": "\u7968\u50f9"
+    },
+    "notes": {
+      "type": "string",
+      "title": "\u5099\u6ce8"
+    },
+    "booking_pdf_url": {
+      "type": "string",
+      "title": "\u8a02\u4f4d\u78ba\u8a8d\u66f8"
+    },
+    "kml_url": {
+      "type": "string",
+      "title": "KML \u8def\u7dda\u6a94\u6848"
+    },
+    "departure_lat": {
+      "type": "number",
+      "title": "\u51fa\u767c\u7ad9\u7def\u5ea6"
+    },
+    "departure_lng": {
+      "type": "number",
+      "title": "\u51fa\u767c\u7ad9\u7d93\u5ea6"
+    },
+    "arrival_lat": {
+      "type": "number",
+      "title": "\u5230\u9054\u7ad9\u7def\u5ea6"
+    },
+    "arrival_lng": {
+      "type": "number",
+      "title": "\u5230\u9054\u7ad9\u7d93\u5ea6"
+    }
+  },
+  "required": [
+    "date",
+    "category",
+    "service_name",
+    "departure_station",
+    "arrival_station"
+  ]
+}

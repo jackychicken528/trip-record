@@ -1,0 +1,100 @@
+{
+  "name": "TripGroup",
+  "type": "object",
+  "rls": {
+    "create": true,
+    "read": {
+      "created_by": "{{user.email}}"
+    },
+    "update": {
+      "created_by": "{{user.email}}"
+    },
+    "delete": {
+      "created_by": "{{user.email}}"
+    }
+  },
+  "properties": {
+    "name": {
+      "type": "string",
+      "title": "\u884c\u7a0b\u540d\u7a31"
+    },
+    "travellers": {
+      "type": "array",
+      "title": "\u65c5\u5ba2",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "name_en": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "passport": {
+            "type": "string"
+          },
+          "passport_expiry": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "frequent_flyer": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "luggage": {
+      "type": "array",
+      "title": "\u884c\u674e",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "number"
+          },
+          "packed": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "todos": {
+      "type": "array",
+      "title": "\u5f85\u8fa6\u4e8b\u9805",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

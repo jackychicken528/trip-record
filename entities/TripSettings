@@ -1,0 +1,80 @@
+{
+  "name": "TripSettings",
+  "type": "object",
+  "rls": {
+    "create": true,
+    "read": {
+      "created_by": "{{user.email}}"
+    },
+    "update": {
+      "created_by": "{{user.email}}"
+    },
+    "delete": {
+      "created_by": "{{user.email}}"
+    }
+  },
+  "properties": {
+    "theme": {
+      "type": "string",
+      "title": "\u4e3b\u984c",
+      "default": "dark"
+    },
+    "map_style": {
+      "type": "string",
+      "title": "\u5730\u5716\u98a8\u683c",
+      "default": "dark"
+    },
+    "line_width": {
+      "type": "number",
+      "title": "\u8def\u7dda\u5bec\u5ea6",
+      "default": 3
+    },
+    "line_edge_width": {
+      "type": "number",
+      "title": "\u8def\u7dda\u908a\u7de3\u5bec\u5ea6",
+      "default": 1
+    },
+    "point_size": {
+      "type": "number",
+      "title": "\u7ad9\u9ede\u5927\u5c0f",
+      "default": 5
+    },
+    "special_icon_size": {
+      "type": "number",
+      "title": "\u4f4f\u5bbf/\u89c0\u5149\u5716\u793a\u5927\u5c0f",
+      "default": 28
+    },
+    "base_currency": {
+      "type": "string",
+      "title": "\u57fa\u6e96\u8ca8\u5e63",
+      "default": "JPY"
+    },
+    "advance_mode": {
+      "type": "boolean",
+      "title": "\u9032\u968e\u6a21\u5f0f",
+      "default": false
+    },
+    "categories": {
+      "type": "array",
+      "title": "\u4ea4\u901a\u985e\u578b",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "is_default": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "required": []
+}
