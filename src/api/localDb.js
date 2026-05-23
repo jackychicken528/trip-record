@@ -1,6 +1,6 @@
 const DB_NAME = 'trip-record-local';
-const DB_VERSION = 1;
-const STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup'];
+const DB_VERSION = 2;
+const STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription'];
 const REMOTE_TABLE = import.meta.env.VITE_SUPABASE_TABLE || 'trip_record_records';
 const REMOTE_OWNER_ID = import.meta.env.VITE_SUPABASE_OWNER_ID || 'default';
 const REMOTE_FILE_BUCKET = import.meta.env.VITE_SUPABASE_FILE_BUCKET || '';
@@ -346,6 +346,38 @@ function rowToRecord(row) {
   return row?.data;
 }
 
+function makeShareToken() {
+  return crypto.randomUUID().replace(/-/g, '');
+}
+
+function sanitizeSharedRecord(record) {
+  if (!record) return record;
+  const { user_id, created_by, ...publicRecord } = record;
+  return publicRecord;
+}
+
+function normalizePublicSharePayload(payload) {
+  if (!payload?.share) return null;
+  const share = payload.share;
+  const token = share.token || payload.token;
+  const groupName = share.group_name || payload.group_name;
+
+  return {
+    token,
+    share: {
+      token,
+      group_name: groupName,
+      include_details: share.include_details !== false,
+      enabled: share.enabled !== false,
+      created_date: share.created_date,
+      updated_date: share.updated_date,
+      owner_name: share.owner_name || share.created_by || '',
+    },
+    trips: (payload.trips || []).map(sanitizeSharedRecord),
+    group: sanitizeSharedRecord(payload.group) || null,
+  };
+}
+
 function makeRemoteEntity(storeName) {
   return {
     async list(sortBy, limit) {
@@ -503,6 +535,108 @@ const makeEntity = hasSupabaseConfig
     : makeLocalEntity;
 const entities = Object.fromEntries(STORE_NAMES.map((storeName) => [storeName, makeEntity(storeName)]));
 
+async function fetchSupabasePublicShare(token) {
+  const payload = await remoteRequest('/rest/v1/rpc/trip_record_public_share', {
+    method: 'POST',
+    body: JSON.stringify({ share_token: token }),
+  });
+  return normalizePublicSharePayload(payload);
+}
+
+async function fetchLocalPublicShare(token) {
+  const matches = await entities.TripShare.filter({ token }, '-created_date', 1);
+  const share = matches.find((item) => item.enabled !== false);
+  if (!share) return null;
+
+  const [trips, groups] = await Promise.all([
+    entities.Trip.filter({ trip_name: share.group_name }, 'date', 5000),
+    share.include_details === false
+      ? Promise.resolve([])
+      : entities.TripGroup.filter({ name: share.group_name }, '-created_date', 1),
+  ]);
+
+  return normalizePublicSharePayload({
+    share,
+    trips,
+    group: groups[0] || null,
+  });
+}
+
+const shares = {
+  async createOrReuseGroupShare(groupName) {
+    const cleanGroupName = String(groupName || '').trim();
+    if (!cleanGroupName) throw new Error('Group name is required to create a share link.');
+
+    const existing = await entities.TripShare.filter({ group_name: cleanGroupName }, '-created_date', 20);
+    const active = existing.find((share) => share.enabled !== false);
+    if (active) return active;
+
+    return entities.TripShare.create({
+      token: makeShareToken(),
+      group_name: cleanGroupName,
+      enabled: true,
+      include_details: true,
+    });
+  },
+
+  async fetchPublicShare(token) {
+    const cleanToken = String(token || '').trim();
+    if (!cleanToken) return null;
+
+    if (hasSupabaseConfig) {
+      return fetchSupabasePublicShare(cleanToken);
+    }
+
+    if (shouldUseServerStorage) {
+      return withLocalFallback(
+        async () => normalizePublicSharePayload(
+          await serverRequest(`/public-shares/${encodeURIComponent(cleanToken)}`)
+        ),
+        () => fetchLocalPublicShare(cleanToken)
+      );
+    }
+
+    return fetchLocalPublicShare(cleanToken);
+  },
+
+  async joinShare(token) {
+    const payload = await this.fetchPublicShare(token);
+    if (!payload) throw new Error('找不到分享連結或連結已停用');
+
+    const existing = await entities.TripShareSubscription.filter({ token: payload.token }, '-created_date', 1);
+    const data = {
+      token: payload.token,
+      group_name: payload.share.group_name,
+      owner_name: payload.share.owner_name || '',
+      enabled: true,
+      joined_date: new Date().toISOString(),
+    };
+
+    if (existing[0]?.id) {
+      return entities.TripShareSubscription.update(existing[0].id, data);
+    }
+    return entities.TripShareSubscription.create(data);
+  },
+
+  async listSubscriptions() {
+    const subscriptions = await entities.TripShareSubscription.list('-created_date', 100);
+    return subscriptions.filter((subscription) => subscription.enabled !== false);
+  },
+
+  async listJoinedSharePayloads() {
+    const subscriptions = await this.listSubscriptions();
+    const payloads = await Promise.all(subscriptions.map(async (subscription) => {
+      try {
+        return await this.fetchPublicShare(subscription.token);
+      } catch (error) {
+        console.warn('Failed to load shared trip subscription:', error);
+        return null;
+      }
+    }));
+    return payloads.filter(Boolean);
+  },
+};
+
 const db = {
   storageMode: hasSupabaseConfig ? 'supabase' : shouldUseServerStorage ? 'server' : 'local',
   auth: {
@@ -550,6 +684,7 @@ const db = {
     },
   },
   entities,
+  shares,
   integrations: {
     Core: {
       async UploadFile({ file }) {

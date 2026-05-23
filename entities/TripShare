@@ -1,0 +1,28 @@
+{
+  "name": "TripShare",
+  "type": "object",
+  "properties": {
+    "token": {
+      "type": "string",
+      "title": "分享 Token"
+    },
+    "group_name": {
+      "type": "string",
+      "title": "行程名稱"
+    },
+    "enabled": {
+      "type": "boolean",
+      "title": "啟用",
+      "default": true
+    },
+    "include_details": {
+      "type": "boolean",
+      "title": "包含旅客/行李/待辦",
+      "default": true
+    }
+  },
+  "required": [
+    "token",
+    "group_name"
+  ]
+}

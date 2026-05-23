@@ -62,10 +62,12 @@ When Supabase variables are present, the app uses Supabase. When they are absent
 
 `VITE_SUPABASE_OWNER_ID` scopes which records the app reads and writes. Use the same value on each device to see the same data. This is not a full user account system; for a public multi-user deployment, add Supabase Auth and user-specific row-level security. If you use `VITE_SUPABASE_FILE_BUCKET`, make the bucket public only if reservation PDFs and route files are safe to open by URL.
 
-## Disabled In Local-Only Mode
+## Local Deterministic Features
 
-The following features previously required external hosted services and are disabled:
+The app avoids AI and hosted Base44 services. These features are implemented with local/server/Supabase storage and offline lookup data:
 
-- AI airport coordinate lookup in the trip form.
-- AI country detection in the dashboard.
-- Public share links and `/join?token=...` imports.
+- Airport coordinate lookup in the trip form uses bundled airport reference data.
+- Dashboard country detection uses deterministic airport/station and nearby-coordinate matching.
+- Public `/join?token=...` links create synced, read-only subscriptions to a grouped itinerary.
+
+Share tokens are bearer secrets: anyone with the token can read the shared grouped itinerary. IndexedDB-only sharing works only in the same browser profile; cross-user syncing needs the built-in server API on a reachable host or Supabase with `supabase/schema.sql` applied.

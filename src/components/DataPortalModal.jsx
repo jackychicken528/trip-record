@@ -2,6 +2,7 @@ import db from '@/api/localDb';
 import { useState } from 'react';
 import { X, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { fillAirportCoordinatesForTrip, isFlightTrip } from '../lib/locationLookup';
 
 const FIELDS = [
   'date','category','service_name','departure_station','departure_time','departure_tz_offset',
@@ -67,13 +68,23 @@ export default function DataPortalModal({ onClose, onImported }) {
     const text = await file.text();
     const trips = parseCSV(text);
     let count = 0;
+    let coordinateCount = 0;
     for (const trip of trips) {
       const { id, created_date, updated_date, created_by, ...rest } = trip;
-      await db.entities.Trip.create(rest);
+      const filled = fillAirportCoordinatesForTrip(rest);
+      if (isFlightTrip(rest) && (
+        filled.departure_lat !== rest.departure_lat ||
+        filled.departure_lng !== rest.departure_lng ||
+        filled.arrival_lat !== rest.arrival_lat ||
+        filled.arrival_lng !== rest.arrival_lng
+      )) {
+        coordinateCount++;
+      }
+      await db.entities.Trip.create(filled);
       count++;
     }
     setImporting(false);
-    setImportMsg(`成功匯入 ${count} 筆行程`);
+    setImportMsg(`成功匯入 ${count} 筆行程${coordinateCount ? `，已補上 ${coordinateCount} 筆航空座標` : ''}`);
     onImported();
   };
 

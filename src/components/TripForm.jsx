@@ -5,9 +5,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { X, Upload, Trash2 } from 'lucide-react';
+import { Search, X, Upload, Trash2 } from 'lucide-react';
 
 import { getCategories, calcDurationMinutes, formatDuration } from '../lib/tripHelpers';
+import { lookupStationCoordinates } from '../lib/locationLookup';
 
 const SPECIAL_CATEGORIES = ['住宿', '觀光'];
 
@@ -29,6 +30,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingKml, setUploadingKml] = useState(false);
   const [autoReusedFrom, setAutoReusedFrom] = useState(null);
+  const [coordLookupMsg, setCoordLookupMsg] = useState('');
 
   const isSpecial = SPECIAL_CATEGORIES.includes(form.category);
   const isAccommodation = form.category === '住宿';
@@ -53,50 +55,45 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     }
   }, [form.departure_station, form.arrival_station]);
 
-  // Auto-fill coords from existing trips with the same station name
-  useEffect(() => {
-    if (isSpecial || !form.departure_station?.trim()) return;
-    const depStation = form.departure_station.trim().toLowerCase();
-    const match = trips.find(t =>
-      t.id !== trip?.id &&
-      t.departure_station?.trim().toLowerCase() === depStation &&
-      t.departure_lat && t.departure_lng
-    ) || trips.find(t =>
-      t.id !== trip?.id &&
-      t.arrival_station?.trim().toLowerCase() === depStation &&
-      t.arrival_lat && t.arrival_lng
-    );
-    if (match) {
-      const lat = match.departure_station?.trim().toLowerCase() === depStation ? match.departure_lat : match.arrival_lat;
-      const lng = match.departure_station?.trim().toLowerCase() === depStation ? match.departure_lng : match.arrival_lng;
-      if (!form.departure_lat) set('departure_lat', lat);
-      if (!form.departure_lng) set('departure_lng', lng);
-    }
-  }, [form.departure_station]);
-
-  useEffect(() => {
-    if (isSpecial || !form.arrival_station?.trim()) return;
-    const arrStation = form.arrival_station.trim().toLowerCase();
-    const match = trips.find(t =>
-      t.id !== trip?.id &&
-      t.arrival_station?.trim().toLowerCase() === arrStation &&
-      t.arrival_lat && t.arrival_lng
-    ) || trips.find(t =>
-      t.id !== trip?.id &&
-      t.departure_station?.trim().toLowerCase() === arrStation &&
-      t.departure_lat && t.departure_lng
-    );
-    if (match) {
-      const lat = match.arrival_station?.trim().toLowerCase() === arrStation ? match.arrival_lat : match.departure_lat;
-      const lng = match.arrival_station?.trim().toLowerCase() === arrStation ? match.arrival_lng : match.departure_lng;
-      if (!form.arrival_lat) set('arrival_lat', lat);
-      if (!form.arrival_lng) set('arrival_lng', lng);
-    }
-  }, [form.arrival_station]);
-
   const autoFillCoords = useCallback(async () => {
-    window.alert('本地版已停用 AI 機場座標查詢。請手動填入座標，或重用已有行程的座標。');
-  }, []);
+    const dep = lookupStationCoordinates(form.departure_station);
+    const arr = lookupStationCoordinates(form.arrival_station);
+    const updates = {};
+    const filled = [];
+    const skipped = [];
+
+    if (dep) {
+      if (!form.departure_lat) updates.departure_lat = String(dep.lat);
+      if (!form.departure_lng) updates.departure_lng = String(dep.lng);
+      filled.push(`出發：${dep.airport.iata}`);
+    } else if (form.departure_station?.trim()) {
+      skipped.push('出發站');
+    }
+
+    if (arr) {
+      if (!form.arrival_lat) updates.arrival_lat = String(arr.lat);
+      if (!form.arrival_lng) updates.arrival_lng = String(arr.lng);
+      filled.push(`到達：${arr.airport.iata}`);
+    } else if (form.arrival_station?.trim()) {
+      skipped.push('到達站');
+    }
+
+    if (Object.keys(updates).length > 0) {
+      setForm(prev => ({ ...prev, ...updates }));
+    }
+
+    if (filled.length === 0 && skipped.length === 0) {
+      setCoordLookupMsg('請先填入出發站或到達站。');
+    } else if (filled.length === 0) {
+      setCoordLookupMsg(`找不到 ${skipped.join('、')} 的離線機場資料，請手動填入座標。`);
+    } else if (skipped.length > 0) {
+      setCoordLookupMsg(`已填入 ${filled.join('、')}；${skipped.join('、')} 未匹配。`);
+    } else if (Object.keys(updates).length === 0) {
+      setCoordLookupMsg(`已找到 ${filled.join('、')}；現有座標已保留。`);
+    } else {
+      setCoordLookupMsg(`已填入 ${filled.join('、')} 的座標。`);
+    }
+  }, [form.departure_station, form.arrival_station, form.departure_lat, form.departure_lng, form.arrival_lat, form.arrival_lng]);
 
   useEffect(() => {
     if (trip) {
@@ -110,6 +107,9 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   const set = (key, val) => {
     setForm(prev => ({ ...prev, [key]: val }));
     if (errors[key]) setErrors(prev => ({ ...prev, [key]: null }));
+    if (['departure_station', 'arrival_station', 'departure_lat', 'departure_lng', 'arrival_lat', 'arrival_lng'].includes(key)) {
+      setCoordLookupMsg('');
+    }
   };
 
   const computedDuration = useMemo(() => {
@@ -392,13 +392,15 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                   <button
                     type="button"
                     onClick={autoFillCoords}
-                    disabled
-                    className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    title="本地版已停用 AI 機場座標查詢"
+                    className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-lg transition-colors"
+                    title="使用離線機場資料查詢座標"
                   >
-                    AI 座標查詢已停用
+                    <Search className="w-3 h-3" /> 查詢座標
                   </button>
                 </div>
+                {coordLookupMsg && (
+                  <p className="text-[11px] text-app-fg/40">{coordLookupMsg}</p>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   {field('出發緯度', 'departure_lat', 'number', '22.308')}
                   {field('出發經度', 'departure_lng', 'number', '113.918')}

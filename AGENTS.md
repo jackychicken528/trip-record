@@ -9,7 +9,7 @@ This is a Vite + React 18 single-page app for recording trips. The UI is mostly 
 - A map-first trip list at `/`, with future/past tabs, category filtering, trip details, and inline add/edit forms.
 - Trip data entry for transport legs plus special categories `住宿` and `觀光`.
 - KML/GeoJSON route rendering on Leaflet maps.
-- Grouped itineraries with travellers, luggage, todos, PDF viewing, and disabled public share controls.
+- Grouped itineraries with travellers, luggage, todos, PDF viewing, and synced read-only public share links.
 - CSV and tab-separated text import/export plus a Recharts dashboard.
 
 The app no longer uses Base44 SDK calls. Data access goes through `src/api/localDb.js`, which chooses between built-in server storage, optional Supabase storage, and browser IndexedDB fallback.
@@ -59,12 +59,12 @@ This repo has `package-lock.json` and `node_modules` in the current workspace. D
 - `supabase/schema.sql` contains the optional Supabase table, trigger, and RLS policies.
 - `.env.example` documents server, migration, and Supabase environment variables.
 - `src/pages/Home.jsx` is the main map/list/edit experience.
-- `src/pages/Dashboard.jsx` computes stats and charts from trips. AI country detection is disabled.
+- `src/pages/Dashboard.jsx` computes stats and charts from trips. Country detection uses offline airport/station matching.
 - `src/pages/Settings.jsx` edits theme, map style, category colors/icons, route styling, base currency, and advanced mode.
-- `src/pages/JoinTrip.jsx` displays a disabled-share notice in local/server mode.
-- `src/components/TripForm.jsx` owns trip create/edit, local/server/Supabase file upload, duration calculation, coordinate reuse, and KML reuse. AI coordinate lookup is disabled.
+- `src/pages/JoinTrip.jsx` loads `/join?token=...` shares and stores read-only share subscriptions.
+- `src/components/TripForm.jsx` owns trip create/edit, local/server/Supabase file upload, duration calculation, coordinate reuse, KML reuse, and offline airport coordinate lookup.
 - `src/components/TripMap.jsx` renders Leaflet tiles, lines, markers, and special-category markers.
-- `src/components/TripGroupModal.jsx` manages grouped itinerary details, travellers, luggage, todos, PDF preview, and disabled share controls.
+- `src/components/TripGroupModal.jsx` manages grouped itinerary details, travellers, luggage, todos, PDF preview, and synced share controls.
 - `src/components/DataPortalModal.jsx` handles CSV export/import.
 - `src/components/TextImportModal.jsx` parses tab-separated trip text.
 - `src/lib/tripHelpers.js` contains categories, map tile URLs, date/duration helpers, and KML parsing.
@@ -79,6 +79,9 @@ Generated/runtime directories such as `dist/`, `.server-data/`, `node_modules/`,
 - `db.entities.Trip`
 - `db.entities.TripSettings`
 - `db.entities.TripGroup`
+- `db.entities.TripShare`
+- `db.entities.TripShareSubscription`
+- `db.shares.createOrReuseGroupShare`, `fetchPublicShare`, `joinShare`, and subscription helpers
 - `db.integrations.Core.UploadFile`
 - `db.auth.me`, `logout`, and related auth stubs
 
@@ -93,7 +96,7 @@ Built-in server storage:
 - API base defaults to `/api/trip-record`.
 - Records and uploads are stored under `.server-data/` by default.
 - Set `TRIP_RECORD_DATA_DIR` to move server-side storage.
-- `server/tripRecordStoragePlugin.js` supports `Trip`, `TripSettings`, `TripGroup`, file uploads, file serving, and `/health`.
+- `server/tripRecordStoragePlugin.js` supports `Trip`, `TripSettings`, `TripGroup`, `TripShare`, `TripShareSubscription`, file uploads, file serving, public share reads, and `/health`.
 - `VITE_MIGRATE_INDEXEDDB_TO_SERVER=true` copies old browser IndexedDB records into the server store; leave it false unless migration is intentional.
 
 Supabase storage:
@@ -111,8 +114,10 @@ The active stores are:
 - `Trip`: core trip records. Required fields are effectively `date`, `category`, `service_name`, `departure_station`, and `arrival_station`.
 - `TripSettings`: user settings for theme, map style, line/point sizing, base currency, advanced mode, and categories.
 - `TripGroup`: per-trip-name group metadata for travellers, luggage, and todos.
+- `TripShare`: bearer-token share records for owner-editable grouped itineraries.
+- `TripShareSubscription`: read-only subscriptions that merge shared trips into the local list/map.
 
-`TripShare` is no longer an active store in local/server mode. Public share links and `/join?token=...` imports are disabled; use CSV export/import or shared server/Supabase storage instead.
+Share tokens are bearer secrets: anyone with the token can read the shared grouped itinerary. IndexedDB-only sharing works only in the same browser profile; cross-user syncing needs the built-in server API on a reachable host or Supabase with `supabase/schema.sql` applied.
 
 ## Data Access Patterns
 
@@ -123,15 +128,11 @@ The active stores are:
 - Trip group membership is implicit: `Trip.trip_name` equals the selected group name.
 - Imported records are created as new records. IDs and metadata are dropped by import flows.
 
-## Disabled Features
+## Local Deterministic Features
 
-These were removed or intentionally disabled because they depended on hosted/external services:
-
-- AI airport coordinate lookup in `TripForm.jsx`.
-- AI country detection in `Dashboard.jsx`.
-- Public share-link generation/import in `TripGroupModal.jsx` and `JoinTrip.jsx`.
-
-If you re-enable any of these, update this file, the README, environment docs, and the preview workflow notes.
+- Airport coordinate lookup in `TripForm.jsx` uses bundled reference data in `src/lib/airportData.js` through `src/lib/locationLookup.js`.
+- Country detection in `Dashboard.jsx` uses airport/station matches and nearby known airport coordinates; unmatched station names remain unknown.
+- Public share-link generation/import in `TripGroupModal.jsx` and `JoinTrip.jsx` uses synced, owner-editable/read-only-recipient shares without AI or Base44 services.
 
 ## Routing and Auth
 
@@ -209,7 +210,7 @@ When changing sharing/groups:
 
 1. Check `TripGroupModal.jsx`.
 2. Check `JoinTrip.jsx`.
-3. Keep public share controls disabled unless intentionally restoring hosted sharing.
+3. Keep shared trips read-only for recipients unless intentionally changing the sharing model.
 4. Run `npm run build`, then `npm run preview`, and provide the preview URL.
 
 ## Verification

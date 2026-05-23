@@ -61,6 +61,11 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
             style={{ backgroundColor: color + '25', color }}>
             {trip.category}
           </span>
+          {trip._shared && (
+            <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/25">
+              共享
+            </span>
+          )}
           <span className={`text-[11px] ${textSecondary}`}>
             {isPast ? `${absDays} 天前` : absDays === 0 ? '今天' : `${absDays} 天後`}
           </span>
@@ -145,15 +150,21 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
           </button>
         )}
         <div className="flex-1" />
-        <button onClick={handleDelete} disabled={deleting}
-          className="flex items-center gap-1.5 text-xs text-red-500 hover:text-red-400 bg-red-500/10 hover:bg-red-500/20 px-3 py-2 rounded-xl transition-colors disabled:opacity-50">
-          <Trash2 className="w-3.5 h-3.5" /> {deleting ? '刪除中…' : '刪除'}
-        </button>
-        <button onClick={() => onEdit(trip)}
-          className="flex items-center gap-1.5 text-xs text-white font-medium px-4 py-2 rounded-xl transition-colors"
-          style={{ backgroundColor: color }}>
-          <Edit2 className="w-3.5 h-3.5" /> 編輯
-        </button>
+        {trip._shared ? (
+          <span className={`text-xs ${textSecondary}`}>共享行程為唯讀</span>
+        ) : (
+          <>
+            <button onClick={handleDelete} disabled={deleting}
+              className="flex items-center gap-1.5 text-xs text-red-500 hover:text-red-400 bg-red-500/10 hover:bg-red-500/20 px-3 py-2 rounded-xl transition-colors disabled:opacity-50">
+              <Trash2 className="w-3.5 h-3.5" /> {deleting ? '刪除中…' : '刪除'}
+            </button>
+            <button onClick={() => onEdit(trip)}
+              className="flex items-center gap-1.5 text-xs text-white font-medium px-4 py-2 rounded-xl transition-colors"
+              style={{ backgroundColor: color }}>
+              <Edit2 className="w-3.5 h-3.5" /> 編輯
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

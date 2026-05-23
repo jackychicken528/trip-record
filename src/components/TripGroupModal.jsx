@@ -36,6 +36,8 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
   const [tab, setTab] = useState('itinerary');
   const [group, setGroup] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [shareMsg, setShareMsg] = useState('');
 
   const [travellers, setTravellers] = useState([]);
   const [luggage, setLuggage] = useState([]);
@@ -68,6 +70,10 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       if (aIsAccom !== bIsAccom) return aIsAccom - bIsAccom;
       return (a.departure_time || '99:99').localeCompare(b.departure_time || '99:99');
     });
+  const sharedTrip = groupTrips.find(t => t._shared);
+  const isShared = Boolean(sharedTrip);
+  const sharedGroup = sharedTrip?._sharedGroup || null;
+  const displayGroupName = sharedTrip?._groupLabel || groupName;
 
   const dates = groupTrips.map(t => t.date).sort();
   const startDate = dates[0];
@@ -75,6 +81,14 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
   const totalDays = startDate && endDate ? getDurationDays(startDate, endDate) : 0;
 
   useEffect(() => {
+    if (isShared) {
+      setGroup(sharedGroup);
+      setTravellers(sharedGroup?.travellers || []);
+      setLuggage(sharedGroup?.luggage || []);
+      setTodos(sharedGroup?.todos || []);
+      return;
+    }
+
     db.entities.TripGroup.filter({ name: groupName }, '-created_date', 1).then(data => {
       if (data.length > 0) {
         const g = data[0];
@@ -84,9 +98,10 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
         setTodos(g.todos || []);
       }
     });
-  }, [groupName]);
+  }, [groupName, isShared, sharedGroup]);
 
   const save = async (updates) => {
+    if (isShared) return;
     setSaving(true);
     const data = { name: groupName, ...updates };
     if (group?.id) {
@@ -97,6 +112,21 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       setGroup(created);
     }
     setSaving(false);
+  };
+
+  const handleShare = async () => {
+    setSharing(true);
+    setShareMsg('');
+    try {
+      const share = await db.shares.createOrReuseGroupShare(groupName);
+      const url = new URL(`/join?token=${share.token}`, window.location.origin).toString();
+      await navigator.clipboard?.writeText(url);
+      setShareMsg(navigator.clipboard ? '分享連結已複製' : url);
+    } catch (error) {
+      setShareMsg(error.message || '建立分享連結失敗');
+    } finally {
+      setSharing(false);
+    }
   };
 
   const addTraveller = async () => {
@@ -200,7 +230,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
         {/* Header */}
         <div className={`flex items-start justify-between px-5 pt-4 pb-3 border-b ${border} flex-shrink-0`}>
           <div>
-            <h2 className={`text-base font-bold ${textPrimary}`}>{groupName}</h2>
+            <h2 className={`text-base font-bold ${textPrimary}`}>{displayGroupName}</h2>
             {startDate && (
               <div className={`flex items-center gap-3 mt-1 text-xs ${textSecondary}`}>
                 <span>{startDate} → {endDate}</span>
@@ -208,14 +238,27 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                 <span>{totalDays} 天</span>
                 <span>·</span>
                 <span>{groupTrips.length} 個行程項目</span>
+                {isShared && (
+                  <>
+                    <span>·</span>
+                    <span>共享唯讀</span>
+                  </>
+                )}
               </div>
             )}
+            {shareMsg && <p className="text-xs text-blue-400 mt-1">{shareMsg}</p>}
           </div>
           <div className="flex items-center gap-2 mt-0.5">
-            <button disabled title="本地版已停用公開分享連結"
-              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary} hover:text-blue-400 hover:border-blue-500/50 transition-colors disabled:opacity-50`}>
-              <Share2 className="w-3 h-3" /> 分享已停用
-            </button>
+            {isShared ? (
+              <span className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary}`}>
+                共享行程
+              </span>
+            ) : (
+              <button onClick={handleShare} disabled={sharing} title="建立可同步的唯讀分享連結"
+                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary} hover:text-blue-400 hover:border-blue-500/50 transition-colors disabled:opacity-50`}>
+                <Share2 className="w-3 h-3" /> {sharing ? '建立中...' : '分享'}
+              </button>
+            )}
             <button onClick={onClose} className={`${textSecondary} p-1`}><X className="w-5 h-5" /></button>
           </div>
         </div>
@@ -346,8 +389,10 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                     </div>
                     <div className="flex items-center gap-3">
                       {t.passport && <span className={`text-xs font-mono ${textSecondary}`}>{t.passport}</span>}
-                      <button onClick={e => { e.stopPropagation(); removeTraveller(i); }}
-                        className="text-red-400/60 hover:text-red-400 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                      {!isShared && (
+                        <button onClick={e => { e.stopPropagation(); removeTraveller(i); }}
+                          className="text-red-400/60 hover:text-red-400 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
+                      )}
                     </div>
                   </button>
                   {expandedTraveller === i && (
@@ -392,10 +437,12 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                               </div>
                             ))}
                           </div>
-                          <button onClick={e => { e.stopPropagation(); setEditingTraveller(i); setEditForm({...t}); }}
-                            className={`mt-3 inline-flex items-center gap-1 text-xs ${textSecondary} hover:text-blue-400 transition-colors`}>
-                            <Edit2 className="w-3 h-3" /> 編輯資料
-                          </button>
+                          {!isShared && (
+                            <button onClick={e => { e.stopPropagation(); setEditingTraveller(i); setEditForm({...t}); }}
+                              className={`mt-3 inline-flex items-center gap-1 text-xs ${textSecondary} hover:text-blue-400 transition-colors`}>
+                              <Edit2 className="w-3 h-3" /> 編輯資料
+                            </button>
+                          )}
                         </>
                       )}
                     </div>
@@ -403,7 +450,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                 </div>
               ))}
 
-              {showAddTraveller ? (
+              {!isShared && (showAddTraveller ? (
                 <div className={`border ${border} rounded-xl p-4 space-y-3`}>
                   <div className="flex items-center justify-between">
                     <p className={`text-xs font-semibold ${textSecondary} uppercase tracking-wider`}>新增旅客</p>
@@ -436,7 +483,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                   className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed ${border} ${textSecondary} transition-colors text-sm`}>
                   <Plus className="w-4 h-4" /> 新增旅客
                 </button>
-              )}
+              ))}
             </div>
           )}
 
@@ -448,16 +495,17 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
               )}
               {luggage.map((l, i) => (
                 <div key={i} className={`flex items-center gap-3 px-3 py-2 rounded-xl ${cellBg} border ${border}`}>
-                  <button onClick={() => toggleLuggage(i)}
+                  <button onClick={() => !isShared && toggleLuggage(i)}
+                    disabled={isShared}
                     className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 transition-colors ${l.packed ? 'bg-green-500 border-green-500' : isLight ? 'border-slate-300' : 'border-white/20'}`}>
                     {l.packed && <Check className="w-3 h-3 text-white" />}
                   </button>
                   <span className={`flex-1 text-sm ${l.packed ? `line-through ${textSecondary}` : textPrimary}`}>{l.item}</span>
                   {l.qty > 1 && <span className={`text-xs px-1.5 py-0.5 rounded ${cellBg} border ${border} ${textSecondary} flex-shrink-0`}>×{l.qty}</span>}
-                  <button onClick={() => removeLuggage(i)} className="text-red-400/60 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                  {!isShared && <button onClick={() => removeLuggage(i)} className="text-red-400/60 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>}
                 </div>
               ))}
-              {showAddLuggage ? (
+              {!isShared && (showAddLuggage ? (
                 <div className={`border ${border} rounded-xl p-3 space-y-2`}>
                   <div className="flex items-center justify-between">
                     <p className={`text-xs font-semibold ${textSecondary} uppercase tracking-wider`}>新增物品</p>
@@ -480,7 +528,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                   className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed ${border} ${textSecondary} transition-colors text-sm`}>
                   <Plus className="w-4 h-4" /> 新增物品
                 </button>
-              )}
+              ))}
             </div>
           )}
 
@@ -492,15 +540,16 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
               )}
               {todos.map((t, i) => (
                 <div key={i} className={`flex items-center gap-3 px-3 py-2 rounded-xl ${cellBg} border ${border}`}>
-                  <button onClick={() => toggleTodo(i)}
+                  <button onClick={() => !isShared && toggleTodo(i)}
+                    disabled={isShared}
                     className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 transition-colors ${t.done ? 'bg-blue-500 border-blue-500' : isLight ? 'border-slate-300' : 'border-white/20'}`}>
                     {t.done && <Check className="w-3 h-3 text-white" />}
                   </button>
                   <span className={`flex-1 text-sm ${t.done ? `line-through ${textSecondary}` : textPrimary}`}>{t.task}</span>
-                  <button onClick={() => removeTodo(i)} className="text-red-400/60 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                  {!isShared && <button onClick={() => removeTodo(i)} className="text-red-400/60 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>}
                 </div>
               ))}
-              {showAddTodo ? (
+              {!isShared && (showAddTodo ? (
                 <div className={`border ${border} rounded-xl p-3 space-y-2`}>
                   <div className="flex items-center justify-between">
                     <p className={`text-xs font-semibold ${textSecondary} uppercase tracking-wider`}>新增待辦</p>
@@ -518,7 +567,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                   className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed ${border} ${textSecondary} transition-colors text-sm`}>
                   <Plus className="w-4 h-4" /> 新增待辦
                 </button>
-              )}
+              ))}
             </div>
           )}
         </div>

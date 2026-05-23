@@ -15,6 +15,25 @@ import { isFutureTrip, calcDurationMinutes } from '../lib/tripHelpers';
 import TripDetail from '../components/TripDetail';
 import { getTheme, setTheme } from '../lib/theme';
 
+function makeSharedTrips(payloads) {
+  return payloads.flatMap((payload) => {
+    const groupLabel = payload.share?.group_name || '共享行程';
+    const virtualGroupName = `shared:${payload.token}:${groupLabel}`;
+    return (payload.trips || []).map((trip) => ({
+      ...trip,
+      id: `shared-${payload.token}-${trip.id}`,
+      _shared: true,
+      _shareToken: payload.token,
+      _sourceId: trip.id,
+      _groupKey: virtualGroupName,
+      _groupLabel: groupLabel,
+      _shareOwner: payload.share?.owner_name || '',
+      _sharedGroup: payload.group || null,
+      trip_name: virtualGroupName,
+    }));
+  });
+}
+
 export default function Home() {
   const [trips, setTrips] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -52,7 +71,8 @@ export default function Home() {
         db.entities.Trip.list('-date', 500),
         db.entities.TripSettings.list('-created_date', 1),
       ]);
-      let nextTrips = tripsData;
+      const sharePayloads = await db.shares.listJoinedSharePayloads();
+      let ownedTrips = tripsData;
       // Auto-calculate missing durations (sequential, max 10 per load to avoid rate limits)
       const toUpdate = tripsData.filter(t =>
         !t.duration_minutes && t.departure_time && t.arrival_time
@@ -62,11 +82,12 @@ export default function Home() {
           const mins = calcDurationMinutes(
             t.departure_time, t.departure_tz_offset,
             t.arrival_time, t.arrival_day_offset, t.arrival_tz_offset
-          );
+        );
           if (mins) await db.entities.Trip.update(t.id, { duration_minutes: mins });
         }
-        nextTrips = await db.entities.Trip.list('-date', 500);
+        ownedTrips = await db.entities.Trip.list('-date', 500);
       }
+      const nextTrips = [...ownedTrips, ...makeSharedTrips(sharePayloads)];
 
       setTrips(nextTrips);
       setDetailTrip(prev => {

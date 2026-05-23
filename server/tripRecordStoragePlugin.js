@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup'];
+const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription'];
 const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES];
 const SESSION_COOKIE = 'trip_record_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
@@ -89,6 +89,23 @@ function publicUser(user) {
     created_date: user.created_date,
     updated_date: user.updated_date,
   };
+}
+
+function publicRecord(record) {
+  if (!record) return record;
+  const { user_id, created_by, ...safeRecord } = record;
+  return safeRecord;
+}
+
+function rewriteSharedFileUrls(record, token) {
+  const rewritten = { ...record };
+  ['booking_pdf_url', 'kml_url'].forEach((key) => {
+    const value = rewritten[key];
+    if (typeof value === 'string' && value.startsWith('/api/trip-record/files/')) {
+      rewritten[key] = value.replace('/api/trip-record/files/', `/api/trip-record/public-shares/${encodeURIComponent(token)}/files/`);
+    }
+  });
+  return rewritten;
 }
 
 function normalizeEmail(email) {
@@ -271,6 +288,79 @@ export function tripRecordStoragePlugin() {
       }
 
       if (parts[0] === 'auth' && await handleAuth(req, res, parts[1], data)) {
+        return;
+      }
+
+      if (parts[0] === 'public-shares' && parts[1] && parts[2] === 'files' && parts[3] && parts[4] && req.method === 'GET') {
+        const token = parts[1];
+        const share = data.TripShare.find((item) => item.token === token && item.enabled !== false);
+        if (!share) {
+          sendJson(res, 404, { error: 'Share link not found' });
+          return;
+        }
+
+        const userId = safeSegment(parts[3]);
+        if (userId !== share.user_id) {
+          sendJson(res, 403, { error: 'Forbidden' });
+          return;
+        }
+
+        const fileName = safeSegment(parts[4]);
+        const userUploadDir = path.join(uploadDir, share.user_id);
+        const filePath = path.join(userUploadDir, fileName);
+        if (!filePath.startsWith(userUploadDir)) {
+          sendJson(res, 400, { error: 'Invalid file path' });
+          return;
+        }
+        try {
+          const file = await fs.readFile(filePath);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', getMimeType(fileName));
+          res.setHeader('Cache-Control', 'private, max-age=3600');
+          res.end(file);
+        } catch (error) {
+          if (error.code === 'ENOENT') {
+            sendJson(res, 404, { error: 'File not found' });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+
+      if (parts[0] === 'public-shares' && parts[1] && req.method === 'GET') {
+        const token = parts[1];
+        const share = data.TripShare.find((item) => item.token === token && item.enabled !== false);
+        if (!share) {
+          sendJson(res, 404, { error: 'Share link not found' });
+          return;
+        }
+
+        const owner = data.User.find((user) => user.id === share.user_id);
+        const trips = data.Trip
+          .filter((item) => item.user_id === share.user_id && item.trip_name === share.group_name)
+          .sort((a, b) => {
+            const dc = String(a.date || '').localeCompare(String(b.date || ''));
+            if (dc !== 0) return dc;
+            return String(a.departure_time || '99:99').localeCompare(String(b.departure_time || '99:99'));
+          });
+        const group = share.include_details === false
+          ? null
+          : data.TripGroup.find((item) => item.user_id === share.user_id && item.name === share.group_name) || null;
+
+        sendJson(res, 200, {
+          share: {
+            token: share.token,
+            group_name: share.group_name,
+            enabled: share.enabled !== false,
+            include_details: share.include_details !== false,
+            created_date: share.created_date,
+            updated_date: share.updated_date,
+            owner_name: owner?.full_name || owner?.email || share.created_by || '',
+          },
+          trips: trips.map((trip) => rewriteSharedFileUrls(publicRecord(trip), token)),
+          group: publicRecord(group),
+        });
         return;
       }
 

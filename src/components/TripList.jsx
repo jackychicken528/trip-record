@@ -42,9 +42,12 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
   const futureTrips = applyFilters(allFuture).sort((a, b) => sortByDateAndTime(a, b, true));
   const pastTrips = applyFilters(allPast).sort((a, b) => sortByDateAndTime(a, b, false));
   const displayTrips = showFuture ? futureTrips : pastTrips;
+  const selectableDisplayTrips = displayTrips.filter(t => !t._shared);
   const hasActiveFilters = filters.hiddenCategories.size > 0 || filters.dateFrom || filters.dateTo;
 
   const toggleSelect = (id) => {
+    const trip = trips.find(t => t.id === id);
+    if (trip?._shared) return;
     setSelected(prev => {
       const next = new Set(prev);
       next.has(id) ? next.delete(id) : next.add(id);
@@ -53,14 +56,17 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
   };
 
   const toggleSelectAll = () => {
-    if (selected.size === displayTrips.length) setSelected(new Set());
-    else setSelected(new Set(displayTrips.map(t => t.id)));
+    if (selected.size === selectableDisplayTrips.length) setSelected(new Set());
+    else setSelected(new Set(selectableDisplayTrips.map(t => t.id)));
   };
 
   const handleDeleteSelected = async () => {
     if (!window.confirm(`確定刪除 ${selected.size} 筆行程？`)) return;
     setDeleting(true);
-    for (const id of selected) await db.entities.Trip.delete(id);
+    for (const id of selected) {
+      const trip = trips.find(t => t.id === id);
+      if (!trip?._shared) await db.entities.Trip.delete(id);
+    }
     setSelected(new Set());
     setSelectMode(false);
     setDeleting(false);
@@ -78,7 +84,7 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
             {selectMode ? (
               <>
                 <button onClick={toggleSelectAll} className="text-xs text-app-fg/50 hover:text-app-fg/80 transition-colors">
-                  {selected.size === displayTrips.length ? '取消全選' : '全選'}
+                  {selectableDisplayTrips.length > 0 && selected.size === selectableDisplayTrips.length ? '取消全選' : '全選'}
                 </button>
                 {selected.size > 0 && (
                   <button onClick={handleDeleteSelected} disabled={deleting}
@@ -177,7 +183,7 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
                 const { trip } = item;
                 return (
                   <div key={trip.id} className="flex items-center">
-                    {selectMode && (
+                    {selectMode && !trip._shared && (
                       <button onClick={() => toggleSelect(trip.id)} className="pl-3 text-app-fg/40 hover:text-app-fg/70 flex-shrink-0">
                         {selected.has(trip.id) ? <CheckSquare className="w-4 h-4 text-blue-400" /> : <Square className="w-4 h-4" />}
                       </button>
@@ -192,7 +198,7 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
           ) : (
             displayTrips.map(trip => (
               <div key={trip.id} className="flex items-center">
-                {selectMode && (
+                {selectMode && !trip._shared && (
                   <button onClick={() => toggleSelect(trip.id)} className="pl-3 text-app-fg/40 hover:text-app-fg/70 flex-shrink-0">
                     {selected.has(trip.id) ? <CheckSquare className="w-4 h-4 text-blue-400" /> : <Square className="w-4 h-4" />}
                   </button>

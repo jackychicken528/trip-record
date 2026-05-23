@@ -67,3 +67,65 @@ on public.trip_record_records
 for delete
 to anon
 using (owner_id = public.trip_record_request_owner_id());
+
+create or replace function public.trip_record_public_share(share_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  share_row public.trip_record_records%rowtype;
+  owner_label text;
+  trip_rows jsonb;
+  group_row jsonb;
+begin
+  select *
+  into share_row
+  from public.trip_record_records
+  where store_name = 'TripShare'
+    and data ->> 'token' = share_token
+    and coalesce((data ->> 'enabled')::boolean, true) = true
+  limit 1;
+
+  if not found then
+    return null;
+  end if;
+
+  owner_label := coalesce(share_row.data ->> 'created_by', '');
+
+  select coalesce(jsonb_agg(data - 'user_id' - 'created_by' order by data ->> 'date', data ->> 'departure_time'), '[]'::jsonb)
+  into trip_rows
+  from public.trip_record_records
+  where owner_id = share_row.owner_id
+    and store_name = 'Trip'
+    and data ->> 'trip_name' = share_row.data ->> 'group_name';
+
+  if coalesce((share_row.data ->> 'include_details')::boolean, true) then
+    select data - 'user_id' - 'created_by'
+    into group_row
+    from public.trip_record_records
+    where owner_id = share_row.owner_id
+      and store_name = 'TripGroup'
+      and data ->> 'name' = share_row.data ->> 'group_name'
+    order by created_at desc
+    limit 1;
+  else
+    group_row := null;
+  end if;
+
+  return jsonb_build_object(
+    'share', jsonb_build_object(
+      'token', share_row.data ->> 'token',
+      'group_name', share_row.data ->> 'group_name',
+      'enabled', coalesce((share_row.data ->> 'enabled')::boolean, true),
+      'include_details', coalesce((share_row.data ->> 'include_details')::boolean, true),
+      'created_date', share_row.data ->> 'created_date',
+      'updated_date', share_row.data ->> 'updated_date',
+      'owner_name', owner_label
+    ),
+    'trips', trip_rows,
+    'group', group_row
+  );
+end;
+$$;

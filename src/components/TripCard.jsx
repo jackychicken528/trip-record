@@ -44,6 +44,11 @@ export default function TripCard({ trip, settings, onClick }) {
                 ? <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-green-500/20 text-green-400 border border-green-500/30 flex-shrink-0">KML ✓</span>
                 : <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30 flex-shrink-0">KML ✗</span>
             )}
+            {trip._shared && (
+              <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 flex-shrink-0">
+                共享
+              </span>
+            )}
             <span className="text-[11px] text-app-fg/60 whitespace-nowrap">
               {trip.date}
             </span>

@@ -1,0 +1,31 @@
+{
+  "name": "TripShareSubscription",
+  "type": "object",
+  "properties": {
+    "token": {
+      "type": "string",
+      "title": "分享 Token"
+    },
+    "group_name": {
+      "type": "string",
+      "title": "行程名稱"
+    },
+    "owner_name": {
+      "type": "string",
+      "title": "分享者"
+    },
+    "enabled": {
+      "type": "boolean",
+      "title": "啟用",
+      "default": true
+    },
+    "joined_date": {
+      "type": "string",
+      "title": "加入時間"
+    }
+  },
+  "required": [
+    "token",
+    "group_name"
+  ]
+}

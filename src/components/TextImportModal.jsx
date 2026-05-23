@@ -2,6 +2,7 @@ import db from '@/api/localDb';
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { fillAirportCoordinatesForTrip } from '../lib/locationLookup';
 
 function parseTrip(line) {
   // Tab-separated format:
@@ -60,7 +61,7 @@ export default function TextImportModal({ onClose, onImported }) {
 
   const handleParse = () => {
     const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-    const parsed = lines.map(parseTrip).filter(Boolean);
+    const parsed = lines.map(parseTrip).filter(Boolean).map(fillAirportCoordinatesForTrip);
     setPreview(parsed);
   };
 

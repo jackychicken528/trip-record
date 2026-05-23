@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Globe, Plane, Clock, Map } from 'lucide-react';
 import { getCategoryColor, formatDuration } from '../lib/tripHelpers';
+import { detectTripCountries, getAirportCount } from '../lib/locationLookup';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, AreaChart, Area
@@ -29,7 +30,6 @@ export default function Dashboard() {
   const [trips, setTrips] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
-  const countryData = null;
 
   useEffect(() => {
     const load = async () => {
@@ -105,21 +105,20 @@ export default function Dashboard() {
   const yearlyData = Object.values(years).sort((a, b) => a.year.localeCompare(b.year))
     .map(y => ({ ...y, km: Math.round(y.km), hours: Math.round(y.hours) }));
 
-  // Country stats
+  // Country stats use local airport/country lookup only.
   let visitedCountries = new Set();
   let continentMap = {};
-  if (countryData) {
-    trips.forEach(t => {
-      [t.departure_station, t.arrival_station].forEach(s => {
-        if (s && countryData[s]) {
-          visitedCountries.add(countryData[s]);
-          const cont = getContinent(countryData[s]);
-          if (!continentMap[cont]) continentMap[cont] = new Set();
-          continentMap[cont].add(countryData[s]);
-        }
-      });
+  const unknownStations = new Set();
+  trips.forEach(t => {
+    const detected = detectTripCountries(t);
+    detected.countries.forEach(countryCode => {
+      visitedCountries.add(countryCode);
+      const cont = getContinent(countryCode);
+      if (!continentMap[cont]) continentMap[cont] = new Set();
+      continentMap[cont].add(countryCode);
     });
-  }
+    detected.unknownStations.forEach(station => unknownStations.add(station));
+  });
   const totalCountries = Object.values(CONTINENTS).flat().length;
   const continentData = Object.entries(CONTINENTS).map(([cont, codes]) => ({
     continent: cont,
@@ -154,7 +153,7 @@ export default function Dashboard() {
           {statCard(<Plane className="w-5 h-5" />, '總行程數', totalTrips, `${categoryData.length} 種類型`, 'text-blue-500')}
           {statCard(<Map className="w-5 h-5" />, '總里程', `${Math.round(totalKm).toLocaleString()} km`, `平均 ${totalTrips > 0 ? Math.round(totalKm / totalTrips) : 0} km/次`, 'text-purple-500')}
           {statCard(<Clock className="w-5 h-5" />, '總乘車時間', formatDuration(totalMinutes), `平均 ${formatDuration(totalTrips > 0 ? Math.round(totalMinutes / totalTrips) : 0)}/次`, 'text-green-500')}
-          {statCard(<Globe className="w-5 h-5" />, '已到訪國家', countryData ? `${visitedCountries.size}` : '—', countryData ? `共 ${totalCountries} 個國家` : '點擊下方偵測', 'text-orange-500')}
+          {statCard(<Globe className="w-5 h-5" />, '已到訪國家', `${visitedCountries.size}`, `離線機場資料 ${getAirportCount()} 筆`, 'text-orange-500')}
         </div>
 
         {/* Category + Duration */}
@@ -269,53 +268,53 @@ export default function Dashboard() {
             <h2 className="text-sm font-medium text-app-fg/70">到訪國家（大洲分析）</h2>
           </div>
 
-          {!countryData && (
-            <p className="text-xs text-app-fg/30 text-center py-8">
-              本地版已停用 AI 國家偵測。此功能原本需要外部 AI 服務。
-            </p>
-          )}
-
-          {countryData && (
-            <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-                <div className="bg-app-fg/5 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-orange-400">{visitedCountries.size}</p>
-                  <p className="text-xs text-app-fg/40 mt-1">已到訪國家</p>
-                </div>
-                <div className="bg-app-fg/5 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-app-fg">{totalCountries}</p>
-                  <p className="text-xs text-app-fg/40 mt-1">全球國家總數</p>
-                </div>
-                <div className="bg-app-fg/5 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-green-400">{Math.round(visitedCountries.size / totalCountries * 100)}%</p>
-                  <p className="text-xs text-app-fg/40 mt-1">覆蓋率</p>
-                </div>
-                <div className="bg-app-fg/5 rounded-xl p-3 text-center">
-                  <p className="text-2xl font-bold text-blue-400">{Object.keys(continentMap).length}</p>
-                  <p className="text-xs text-app-fg/40 mt-1">大洲數</p>
-                </div>
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <div className="bg-app-fg/5 rounded-xl p-3 text-center">
+                <p className="text-2xl font-bold text-orange-400">{visitedCountries.size}</p>
+                <p className="text-xs text-app-fg/40 mt-1">已到訪國家</p>
               </div>
+              <div className="bg-app-fg/5 rounded-xl p-3 text-center">
+                <p className="text-2xl font-bold text-app-fg">{totalCountries}</p>
+                <p className="text-xs text-app-fg/40 mt-1">全球國家總數</p>
+              </div>
+              <div className="bg-app-fg/5 rounded-xl p-3 text-center">
+                <p className="text-2xl font-bold text-green-400">{Math.round(visitedCountries.size / totalCountries * 100)}%</p>
+                <p className="text-xs text-app-fg/40 mt-1">覆蓋率</p>
+              </div>
+              <div className="bg-app-fg/5 rounded-xl p-3 text-center">
+                <p className="text-2xl font-bold text-blue-400">{Object.keys(continentMap).length}</p>
+                <p className="text-xs text-app-fg/40 mt-1">大洲數</p>
+              </div>
+            </div>
 
-              <div className="space-y-3">
-                {Object.entries(CONTINENTS).map(([cont, codes]) => {
-                  const visited = continentMap[cont]?.size || 0;
-                  if (visited === 0) return null;
-                  const pct = Math.round(visited / codes.length * 100);
-                  const colors = { Asia: '#3b82f6', Europe: '#10b981', 'North America': '#f59e0b', 'South America': '#22c55e', Africa: '#f97316', Oceania: '#a855f7', Other: '#6b7280' };
-                  const color = colors[cont] || '#6b7280';
-                  return (
-                    <div key={cont} className="flex items-center gap-3">
-                      <span className="text-xs text-app-fg/60 w-28 flex-shrink-0">{cont}</span>
-                      <div className="flex-1 bg-app-fg/5 rounded-full h-2">
-                        <div className="h-2 rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: color }} />
-                      </div>
-                      <span className="text-xs text-app-fg/50 w-16 text-right flex-shrink-0">{visited}/{codes.length} 國</span>
+            <div className="space-y-3">
+              {Object.entries(CONTINENTS).map(([cont, codes]) => {
+                const visited = continentMap[cont]?.size || 0;
+                if (visited === 0) return null;
+                const pct = Math.round(visited / codes.length * 100);
+                const colors = { Asia: '#3b82f6', Europe: '#10b981', 'North America': '#f59e0b', 'South America': '#22c55e', Africa: '#f97316', Oceania: '#a855f7', Other: '#6b7280' };
+                const color = colors[cont] || '#6b7280';
+                return (
+                  <div key={cont} className="flex items-center gap-3">
+                    <span className="text-xs text-app-fg/60 w-28 flex-shrink-0">{cont}</span>
+                    <div className="flex-1 bg-app-fg/5 rounded-full h-2">
+                      <div className="h-2 rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: color }} />
                     </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
+                    <span className="text-xs text-app-fg/50 w-16 text-right flex-shrink-0">{visited}/{codes.length} 國</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {unknownStations.size > 0 && (
+              <p className="text-xs text-app-fg/30 mt-4">
+                未能以離線資料辨識 {unknownStations.size} 個站點：
+                {[...unknownStations].slice(0, 6).join('、')}
+                {unknownStations.size > 6 ? '…' : ''}
+              </p>
+            )}
+          </>
         </div>
       </div>
     </div>
