@@ -8,6 +8,7 @@ import CategoryIcon from './CategoryIcon';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import PdfPreview from './PdfPreview';
 
 const TABS = [
   { key: 'itinerary', label: '行程' },
@@ -583,7 +584,9 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
             <span className="text-white/70 text-sm">訂位確認書</span>
             <button onClick={() => setPdfUrl(null)} className="text-white/50 hover:text-white p-1"><X className="w-5 h-5" /></button>
           </div>
-          <iframe src={pdfUrl} className="flex-1 w-full" title="訂位確認書" />
+          <div className="flex-1 overflow-hidden">
+            <PdfPreview url={pdfUrl} />
+          </div>
         </div>
       </div>
     )}

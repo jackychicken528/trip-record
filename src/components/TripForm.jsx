@@ -26,10 +26,13 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     seat_class: '', car_number: '', row_number: '', seat_number: '',
     route: '', vehicle_model: '', distance_km: '', fare_currency: '', fare: '', notes: '',
     booking_pdf_url: '', kml_url: '',
+    booking_pdf_file_name: '', booking_pdf_stored_file_name: '',
+    kml_file_name: '', kml_stored_file_name: '',
     departure_lat: '', departure_lng: '', arrival_lat: '', arrival_lng: '',
   });
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
+  const [uploadError, setUploadError] = useState('');
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingKml, setUploadingKml] = useState(false);
   const [autoReusedFrom, setAutoReusedFrom] = useState(null);
@@ -112,7 +115,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       Object.keys(data).forEach(k => { if (data[k] === null || data[k] === undefined) data[k] = ''; });
       setForm(data);
     }
-  }, [trip]);
+  }, [trip?.id]);
 
   const set = (key, val) => {
     setForm(prev => ({ ...prev, [key]: val }));
@@ -149,11 +152,60 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     const file = e.target.files?.[0];
     if (!file) return;
     const setLoading = type === 'pdf' ? setUploadingPdf : setUploadingKml;
+    const urlKey = type === 'pdf' ? 'booking_pdf_url' : 'kml_url';
+    const originalNameKey = type === 'pdf' ? 'booking_pdf_file_name' : 'kml_file_name';
+    const storedNameKey = type === 'pdf' ? 'booking_pdf_stored_file_name' : 'kml_stored_file_name';
+
+    setUploadError('');
     setLoading(true);
-    const { file_url } = await db.integrations.Core.UploadFile({ file });
-    set(type === 'pdf' ? 'booking_pdf_url' : 'kml_url', file_url);
-    if (type === 'kml') setAutoReusedFrom(null);
-    setLoading(false);
+    try {
+      const upload = await db.integrations.Core.UploadFile({ file });
+      setForm(prev => ({
+        ...prev,
+        [urlKey]: upload.file_url || '',
+        [originalNameKey]: upload.file_name || file.name,
+        [storedNameKey]: upload.stored_file_name || '',
+      }));
+      if (type === 'kml') setAutoReusedFrom(null);
+    } catch (error) {
+      console.error('File upload failed:', error);
+      setUploadError(error.message || '上傳失敗，請稍後再試');
+    } finally {
+      setLoading(false);
+      e.target.value = '';
+    }
+  };
+
+  const clearUpload = (type) => {
+    if (type === 'pdf') {
+      setForm(prev => ({
+        ...prev,
+        booking_pdf_url: '',
+        booking_pdf_file_name: '',
+        booking_pdf_stored_file_name: '',
+      }));
+      return;
+    }
+    setForm(prev => ({
+      ...prev,
+      kml_url: '',
+      kml_file_name: '',
+      kml_stored_file_name: '',
+    }));
+    setAutoReusedFrom(null);
+  };
+
+  const uploadName = (type) => {
+    const name = type === 'pdf' ? form.booking_pdf_file_name : form.kml_file_name;
+    if (name) return name;
+    const url = type === 'pdf' ? form.booking_pdf_url : form.kml_url;
+    if (!url) return '';
+    const fallbackName = String(url).split('/').pop() || '';
+    try {
+      return decodeURIComponent(fallbackName);
+    } catch {
+      return fallbackName;
+    }
   };
 
   const handleSubmit = async () => {
@@ -362,12 +414,13 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
               </div>
               <div className="border-t border-app-fg/10 pt-4 space-y-3">
                 <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">附件</h3>
+                {uploadError && <p className="text-red-400 text-[11px]">{uploadError}</p>}
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-app-fg/40 w-20">訂位確認書</span>
                   {form.booking_pdf_url ? (
-                    <div className="flex items-center gap-2 flex-1">
-                      <span className="text-xs text-green-400 flex-1">已上傳</span>
-                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => set('booking_pdf_url', '')}><Trash2 className="w-3 h-3" /></Button>
+                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                      <span className="text-xs text-green-400 flex-1 truncate" title={uploadName('pdf')}>已上傳{uploadName('pdf') ? `：${uploadName('pdf')}` : ''}</span>
+                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => clearUpload('pdf')}><Trash2 className="w-3 h-3" /></Button>
                     </div>
                   ) : (
                     <label className="cursor-pointer">
@@ -484,12 +537,13 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
 
               <div className="border-t border-app-fg/10 pt-4 space-y-3">
                 <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">附件</h3>
+                {uploadError && <p className="text-red-400 text-[11px]">{uploadError}</p>}
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-app-fg/40 w-20">訂位確認書</span>
                   {form.booking_pdf_url ? (
-                    <div className="flex items-center gap-2 flex-1">
-                      <span className="text-xs text-green-400 flex-1">已上傳</span>
-                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => set('booking_pdf_url', '')}><Trash2 className="w-3 h-3" /></Button>
+                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                      <span className="text-xs text-green-400 flex-1 truncate" title={uploadName('pdf')}>已上傳{uploadName('pdf') ? `：${uploadName('pdf')}` : ''}</span>
+                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => clearUpload('pdf')}><Trash2 className="w-3 h-3" /></Button>
                     </div>
                   ) : (
                     <label className="cursor-pointer">
@@ -504,9 +558,9 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                   <div className="flex items-center gap-3">
                     <span className="text-xs text-app-fg/40 w-20">KML 路線</span>
                     {form.kml_url ? (
-                      <div className="flex items-center gap-2 flex-1">
-                        <span className="text-xs text-green-400 flex-1">
-                          {autoReusedFrom ? '自動重用' : '已上傳'}
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                        <span className="text-xs text-green-400 flex-1 truncate" title={uploadName('kml')}>
+                          {autoReusedFrom ? '自動重用' : `已上傳${uploadName('kml') ? `：${uploadName('kml')}` : ''}`}
                         </span>
                         <label className="cursor-pointer">
                           <input type="file" accept=".kml,.geojson" className="hidden" onChange={e => handleFileUpload(e, 'kml')} />
@@ -514,7 +568,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                             {uploadingKml ? '上傳中...' : <><Upload className="w-3 h-3" /> 更換</>}
                           </span>
                         </label>
-                        <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => { set('kml_url', ''); setAutoReusedFrom(null); }}><Trash2 className="w-3 h-3" /></Button>
+                        <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => clearUpload('kml')}><Trash2 className="w-3 h-3" /></Button>
                       </div>
                     ) : (
                       <label className="cursor-pointer">

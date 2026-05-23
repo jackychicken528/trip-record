@@ -521,8 +521,9 @@ async function uploadServerFile(file) {
     return response.json();
   } catch (error) {
     if (isMissingServer(error) || error instanceof TypeError) {
-      const file_url = await fileToDataUrl(file);
-      return { file_url, file_name: file.name, file_type: file.type };
+      const uploadError = new Error('Server upload API is not available. The file was not saved on the server.');
+      uploadError.canFallbackToLocal = false;
+      throw uploadError;
     }
     throw error;
   }
@@ -691,13 +692,13 @@ const db = {
         if (!file) return { file_url: '' };
         if (hasSupabaseConfig) {
           const file_url = await uploadRemoteFile(file);
-          return { file_url, file_name: file.name, file_type: file.type };
+          return { file_url, file_name: file.name, stored_file_name: '', file_type: file.type };
         }
         if (shouldUseServerStorage) {
           return uploadServerFile(file);
         }
         const file_url = await fileToDataUrl(file);
-        return { file_url, file_name: file.name, file_type: file.type };
+        return { file_url, file_name: file.name, stored_file_name: '', file_type: file.type };
       },
     },
   },

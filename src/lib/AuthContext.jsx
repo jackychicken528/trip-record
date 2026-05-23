@@ -1,7 +1,7 @@
 import db from '@/api/localDb';
 import React, { createContext, useState, useContext, useEffect } from 'react';
 
-const AuthContext = createContext();
+const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -60,31 +60,21 @@ export const AuthProvider = ({ children }) => {
   };
 
   const login = async (credentials) => {
-    try {
-      setIsLoadingAuth(true);
-      const currentUser = await db.auth.login(credentials);
-      setUser(currentUser);
-      setIsAuthenticated(true);
-      setAuthError(null);
-      setAuthChecked(true);
-      return currentUser;
-    } finally {
-      setIsLoadingAuth(false);
-    }
+    const currentUser = await db.auth.login(credentials);
+    setUser(currentUser);
+    setIsAuthenticated(true);
+    setAuthError(null);
+    setAuthChecked(true);
+    return currentUser;
   };
 
   const register = async (credentials) => {
-    try {
-      setIsLoadingAuth(true);
-      const currentUser = await db.auth.register(credentials);
-      setUser(currentUser);
-      setIsAuthenticated(true);
-      setAuthError(null);
-      setAuthChecked(true);
-      return currentUser;
-    } finally {
-      setIsLoadingAuth(false);
-    }
+    const currentUser = await db.auth.register(credentials);
+    setUser(currentUser);
+    setIsAuthenticated(true);
+    setAuthError(null);
+    setAuthChecked(true);
+    return currentUser;
   };
 
   const logout = async () => {

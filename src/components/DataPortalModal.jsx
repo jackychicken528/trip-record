@@ -12,7 +12,8 @@ const FIELDS = [
   'date','category','service_name','departure_station','departure_country','departure_time','departure_tz_offset',
   'arrival_station','arrival_country','arrival_time','arrival_day_offset','arrival_tz_offset','duration_minutes',
   'seat_class','car_number','row_number','seat_number','route','vehicle_model','distance_km',
-  'fare_currency','fare','notes','booking_pdf_url','kml_url','departure_lat','departure_lng','arrival_lat','arrival_lng',
+  'fare_currency','fare','notes','booking_pdf_url','booking_pdf_file_name','booking_pdf_stored_file_name',
+  'kml_url','kml_file_name','kml_stored_file_name','departure_lat','departure_lng','arrival_lat','arrival_lng',
 ];
 
 function tripsToCSV(trips) {

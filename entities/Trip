@@ -115,9 +115,25 @@
       "type": "string",
       "title": "\u8a02\u4f4d\u78ba\u8a8d\u66f8"
     },
+    "booking_pdf_file_name": {
+      "type": "string",
+      "title": "\u8a02\u4f4d\u78ba\u8a8d\u66f8\u539f\u59cb\u6a94\u540d"
+    },
+    "booking_pdf_stored_file_name": {
+      "type": "string",
+      "title": "\u8a02\u4f4d\u78ba\u8a8d\u66f8\u4f3a\u670d\u5668\u6a94\u540d"
+    },
     "kml_url": {
       "type": "string",
       "title": "KML \u8def\u7dda\u6a94\u6848"
+    },
+    "kml_file_name": {
+      "type": "string",
+      "title": "KML/GeoJSON \u539f\u59cb\u6a94\u540d"
+    },
+    "kml_stored_file_name": {
+      "type": "string",
+      "title": "KML/GeoJSON \u4f3a\u670d\u5668\u6a94\u540d"
     },
     "departure_lat": {
       "type": "number",

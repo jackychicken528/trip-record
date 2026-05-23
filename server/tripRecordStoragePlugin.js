@@ -54,6 +54,10 @@ function getMimeType(fileName) {
   return 'application/octet-stream';
 }
 
+function isSupportedUploadFile(fileName) {
+  return ['.pdf', '.kml', '.geojson', '.json'].includes(path.extname(fileName).toLowerCase());
+}
+
 function parseCookies(req) {
   const header = req.headers.cookie || '';
   return Object.fromEntries(
@@ -112,6 +116,51 @@ function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
+function parseFirstJsonObject(text) {
+  let depth = 0;
+  let inString = false;
+  let isEscaped = false;
+  let started = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+
+    if (!started) {
+      if (/\s/.test(char)) continue;
+      if (char !== '{') return null;
+      started = true;
+      depth = 1;
+      continue;
+    }
+
+    if (isEscaped) {
+      isEscaped = false;
+      continue;
+    }
+
+    if (char === '\\' && inString) {
+      isEscaped = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+
+    if (inString) continue;
+
+    if (char === '{') depth += 1;
+    if (char === '}') depth -= 1;
+
+    if (depth === 0) {
+      return JSON.parse(text.slice(0, index + 1));
+    }
+  }
+
+  return null;
+}
+
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return new Promise((resolve, reject) => {
     crypto.pbkdf2(String(password), salt, 120000, 32, 'sha256', (error, derivedKey) => {
@@ -135,6 +184,7 @@ export function tripRecordStoragePlugin() {
     : path.resolve(process.cwd(), '.server-data');
   const dataFile = path.join(dataDir, 'trip-record.json');
   const uploadDir = path.join(dataDir, 'uploads');
+  let writeQueue = Promise.resolve();
 
   async function ensureStorage() {
     await fs.mkdir(uploadDir, { recursive: true });
@@ -146,16 +196,36 @@ export function tripRecordStoragePlugin() {
       const text = await fs.readFile(dataFile, 'utf8');
       return normalizeStore(JSON.parse(text));
     } catch (error) {
+      if (error instanceof SyntaxError) {
+        const text = await fs.readFile(dataFile, 'utf8');
+        const recovered = parseFirstJsonObject(text);
+        if (!recovered) throw error;
+
+        await fs.writeFile(`${dataFile}.corrupt-${Date.now()}`, text);
+        await writeData(recovered);
+        return normalizeStore(recovered);
+      }
       if (error.code !== 'ENOENT') throw error;
       return normalizeStore({});
     }
   }
 
   async function writeData(data) {
-    await ensureStorage();
-    const tmpFile = `${dataFile}.tmp`;
-    await fs.writeFile(tmpFile, JSON.stringify(normalizeStore(data), null, 2));
-    await fs.rename(tmpFile, dataFile);
+    const previousWrite = writeQueue;
+    let releaseWrite;
+    writeQueue = new Promise((resolve) => {
+      releaseWrite = resolve;
+    });
+
+    await previousWrite;
+    try {
+      await ensureStorage();
+      const tmpFile = `${dataFile}.${crypto.randomUUID()}.tmp`;
+      await fs.writeFile(tmpFile, JSON.stringify(normalizeStore(data), null, 2));
+      await fs.rename(tmpFile, dataFile);
+    } finally {
+      releaseWrite();
+    }
   }
 
   async function getCurrentUser(req, data) {
@@ -189,6 +259,71 @@ export function tripRecordStoragePlugin() {
     data.Session = data.Session.filter((item) => new Date(item.expires_at) > now);
     data.Session.push(session);
     setSessionCookie(res, session.id);
+  }
+
+  async function sendUploadedFile(req, res, userIdValue, fileNameValue, cacheControl = 'public, max-age=31536000, immutable') {
+    const userId = safeSegment(userIdValue);
+    const fileName = safeSegment(fileNameValue);
+    const userUploadDir = path.resolve(uploadDir, userId);
+    const filePath = path.resolve(userUploadDir, fileName);
+
+    if (!filePath.startsWith(`${userUploadDir}${path.sep}`)) {
+      sendJson(res, 400, { error: 'Invalid file path' });
+      return;
+    }
+
+    try {
+      const file = await fs.readFile(filePath);
+      const mimeType = getMimeType(fileName);
+      const range = req.headers.range;
+      const rangeMatch = /^bytes=(\d*)-(\d*)$/.exec(range || '');
+
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Cache-Control', cacheControl);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Disposition', `inline; filename="${fileName.replace(/"/g, '_')}"`);
+
+      if (rangeMatch) {
+        const isSuffixRange = !rangeMatch[1] && rangeMatch[2];
+        const suffixLength = isSuffixRange ? Number(rangeMatch[2]) : 0;
+        const requestedStart = isSuffixRange ? file.length - suffixLength : Number(rangeMatch[1] || 0);
+        const requestedEnd = isSuffixRange ? file.length - 1 : Number(rangeMatch[2] || file.length - 1);
+        const start = Math.max(0, requestedStart);
+        const end = Math.min(file.length - 1, requestedEnd);
+
+        if (start > end || start >= file.length) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${file.length}`);
+          res.end();
+          return;
+        }
+
+        const chunk = file.subarray(start, end + 1);
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${file.length}`);
+        res.setHeader('Content-Length', String(chunk.length));
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        res.end(chunk);
+        return;
+      }
+
+      res.statusCode = 200;
+      res.setHeader('Content-Length', String(file.length));
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(file);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        sendJson(res, 404, { error: 'File not found' });
+        return;
+      }
+      throw error;
+    }
   }
 
   async function handleAuth(req, res, action, data) {
@@ -291,7 +426,12 @@ export function tripRecordStoragePlugin() {
         return;
       }
 
-      if (parts[0] === 'public-shares' && parts[1] && parts[2] === 'files' && parts[3] && parts[4] && req.method === 'GET') {
+      if (parts[0] === 'files' && parts[1] && parts[2] && ['GET', 'HEAD'].includes(req.method)) {
+        await sendUploadedFile(req, res, parts[1], parts[2]);
+        return;
+      }
+
+      if (parts[0] === 'public-shares' && parts[1] && parts[2] === 'files' && parts[3] && parts[4] && ['GET', 'HEAD'].includes(req.method)) {
         const token = parts[1];
         const share = data.TripShare.find((item) => item.token === token && item.enabled !== false);
         if (!share) {
@@ -305,26 +445,7 @@ export function tripRecordStoragePlugin() {
           return;
         }
 
-        const fileName = safeSegment(parts[4]);
-        const userUploadDir = path.join(uploadDir, share.user_id);
-        const filePath = path.join(userUploadDir, fileName);
-        if (!filePath.startsWith(userUploadDir)) {
-          sendJson(res, 400, { error: 'Invalid file path' });
-          return;
-        }
-        try {
-          const file = await fs.readFile(filePath);
-          res.statusCode = 200;
-          res.setHeader('Content-Type', getMimeType(fileName));
-          res.setHeader('Cache-Control', 'private, max-age=3600');
-          res.end(file);
-        } catch (error) {
-          if (error.code === 'ENOENT') {
-            sendJson(res, 404, { error: 'File not found' });
-            return;
-          }
-          throw error;
-        }
+        await sendUploadedFile(req, res, share.user_id, parts[4], 'public, max-age=3600');
         return;
       }
 
@@ -367,39 +488,13 @@ export function tripRecordStoragePlugin() {
       const user = await requireUser(req, res, data);
       if (!user) return;
 
-      if (parts[0] === 'files' && parts[1] && parts[2]) {
-        const userId = safeSegment(parts[1]);
-        if (userId !== user.id) {
-          sendJson(res, 403, { error: 'Forbidden' });
-          return;
-        }
-
-        const fileName = safeSegment(parts[2]);
-        const userUploadDir = path.join(uploadDir, user.id);
-        const filePath = path.join(userUploadDir, fileName);
-        if (!filePath.startsWith(userUploadDir)) {
-          sendJson(res, 400, { error: 'Invalid file path' });
-          return;
-        }
-        try {
-          const file = await fs.readFile(filePath);
-          res.statusCode = 200;
-          res.setHeader('Content-Type', getMimeType(fileName));
-          res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-          res.end(file);
-        } catch (error) {
-          if (error.code === 'ENOENT') {
-            sendJson(res, 404, { error: 'File not found' });
-            return;
-          }
-          throw error;
-        }
-        return;
-      }
-
       if (parts[0] === 'uploads' && req.method === 'POST') {
         const body = await readBody(req);
         const originalName = safeSegment(requestUrl.searchParams.get('fileName'));
+        if (!isSupportedUploadFile(originalName)) {
+          sendJson(res, 400, { error: 'Only PDF, KML, and GeoJSON uploads are supported' });
+          return;
+        }
         const fileName = `${crypto.randomUUID()}-${originalName}`;
         const userUploadDir = path.join(uploadDir, user.id);
         await fs.mkdir(userUploadDir, { recursive: true });
@@ -407,6 +502,8 @@ export function tripRecordStoragePlugin() {
         sendJson(res, 201, {
           file_url: `/api/trip-record/files/${encodeURIComponent(user.id)}/${encodeURIComponent(fileName)}`,
           file_name: originalName,
+          stored_file_name: fileName,
+          stored_file_path: `uploads/${user.id}/${fileName}`,
           file_type: req.headers['content-type'] || 'application/octet-stream',
         });
         return;

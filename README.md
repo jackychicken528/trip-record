@@ -42,7 +42,7 @@ Uploads are saved per user:
 .server-data/uploads/<user_id>/<uuid>-route.geojson
 ```
 
-Trip records store URLs such as `/api/trip-record/files/<user_id>/<stored-file-name>`. The file endpoint checks the current session before serving the file.
+Trip records store URLs such as `/api/trip-record/files/<user_id>/<stored-file-name>` plus the original and stored filenames, for example `booking_pdf_file_name`, `booking_pdf_stored_file_name`, `kml_file_name`, and `kml_stored_file_name`. Uploaded file URLs are public-by-URL so every user who can see a trip record can load its PDF, KML, or GeoJSON from the server.
 
 IndexedDB is now only a fallback when the server API is unavailable, or when `VITE_DISABLE_SERVER_STORAGE=true`.
 

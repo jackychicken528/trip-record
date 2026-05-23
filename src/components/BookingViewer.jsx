@@ -1,4 +1,5 @@
 import { X, ExternalLink } from 'lucide-react';
+import PdfPreview from './PdfPreview';
 
 export default function BookingViewer({ url, onClose }) {
   return (
@@ -21,11 +22,7 @@ export default function BookingViewer({ url, onClose }) {
           </div>
         </div>
         <div className="flex-1 overflow-hidden">
-          <iframe
-            src={url}
-            className="w-full h-full border-0"
-            title="Booking PDF"
-          />
+          <PdfPreview url={url} />
         </div>
       </div>
     </div>
