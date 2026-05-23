@@ -49,13 +49,14 @@ export default function Home() {
   const loadingData = useRef(false);
   const [mapStyle, setMapStyle] = useState('dark');
   const [showFuture, setShowFuture] = useState(true);
-  const [showMapOnMobile, setShowMapOnMobile] = useState(false);
   const [showTextImport, setShowTextImport] = useState(false);
   const [showDataPortal, setShowDataPortal] = useState(false);
   const [activeGroupName, setActiveGroupName] = useState(null);
   const [theme, setThemeState] = useState(getTheme);
   const [hiddenCategories, setHiddenCategories] = useState(new Set());
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const [mobilePanelMode, setMobilePanelMode] = useState('half');
+  const mobilePanelDrag = useRef({ active: false, startY: 0, startHeight: 0 });
 
   useEffect(() => {
     const handler = () => setIsMobile(window.innerWidth < 768);
@@ -158,6 +159,49 @@ export default function Home() {
     window.addEventListener('mouseup', onUp);
   }, [panelWidth]);
 
+  const mobilePanelHeight = {
+    full: '100dvh',
+    half: '55dvh',
+    hidden: '18px',
+  }[mobilePanelMode];
+
+  const handleMobilePanelPointerDown = useCallback((e) => {
+    if (!isMobile) return;
+    const heightMap = {
+      full: window.innerHeight,
+      half: window.innerHeight * 0.55,
+      hidden: 18,
+    };
+    mobilePanelDrag.current = {
+      active: true,
+      startY: e.clientY,
+      startHeight: heightMap[mobilePanelMode],
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }, [isMobile, mobilePanelMode]);
+
+  const resolveMobilePanelMode = useCallback((height) => {
+    const fullCutoff = window.innerHeight * 0.72;
+    const hiddenCutoff = window.innerHeight * 0.28;
+    if (height >= fullCutoff) return 'full';
+    if (height <= hiddenCutoff) return 'hidden';
+    return 'half';
+  }, []);
+
+  const handleMobilePanelPointerMove = useCallback((e) => {
+    if (!mobilePanelDrag.current.active) return;
+    const { startY, startHeight } = mobilePanelDrag.current;
+    setMobilePanelMode(resolveMobilePanelMode(startHeight + (startY - e.clientY)));
+  }, [resolveMobilePanelMode]);
+
+  const handleMobilePanelPointerUp = useCallback((e) => {
+    if (!mobilePanelDrag.current.active) return;
+    const { startY, startHeight } = mobilePanelDrag.current;
+    mobilePanelDrag.current.active = false;
+    const nextHeight = startHeight + (startY - e.clientY);
+    setMobilePanelMode(resolveMobilePanelMode(nextHeight));
+  }, [resolveMobilePanelMode]);
+
   const handleSave = (savedDate) => {
     setShowForm(false);
     setEditTrip(null);
@@ -220,33 +264,33 @@ export default function Home() {
         </button>
       </div>
 
-      {/* Mobile toggle — always visible on mobile */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 md:hidden">
-        <div className="flex bg-slate-800 border border-white/10 rounded-full p-0.5">
-          <button onClick={() => setShowMapOnMobile(false)}
-            className={`text-xs px-4 py-1.5 rounded-full transition-colors ${!showMapOnMobile ? 'bg-blue-600 text-white' : 'text-white/50'}`}>列表</button>
-          <button onClick={() => setShowMapOnMobile(true)}
-            className={`text-xs px-4 py-1.5 rounded-full transition-colors ${showMapOnMobile ? 'bg-blue-600 text-white' : 'text-white/50'}`}>地圖</button>
-        </div>
-      </div>
-
       {/* Trip list panel */}
       <div
         className={`
           fixed bottom-0 left-0 right-0 z-20 bg-app-panel border-t border-app-fg/10 flex flex-col
-          md:static md:border-t-0 md:border-r md:z-10 md:flex-shrink-0
-          ${showMapOnMobile ? 'hidden md:flex' : 'flex'}
+          md:relative md:border-t-0 md:border-r md:z-10 md:flex-shrink-0
         `}
-        style={isMobile ? { height: '55vh' } : { width: '100%', maxWidth: panelWidth + 'px' }}
+        style={isMobile ? { height: mobilePanelHeight } : { width: '100%', maxWidth: panelWidth + 'px' }}
       >
+        <div
+          onPointerDown={handleMobilePanelPointerDown}
+          onPointerMove={handleMobilePanelPointerMove}
+          onPointerUp={handleMobilePanelPointerUp}
+          onPointerCancel={handleMobilePanelPointerUp}
+          className="h-[18px] flex-shrink-0 cursor-row-resize touch-none items-center justify-center md:hidden flex"
+          title="拖曳調整列表高度"
+        >
+          <div className="h-1 w-12 rounded-full bg-app-fg/25" />
+        </div>
         {/* Resize handle */}
         <div
           onMouseDown={handleMouseDown}
-          className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-20 hidden md:flex items-center justify-center group"
+          className="absolute -right-2 top-0 bottom-0 w-4 cursor-col-resize z-30 hidden md:flex items-center justify-center group"
+          title="拖曳調整列表寬度"
         >
-          <div className="w-0.5 h-12 bg-app-fg/10 group-hover:bg-blue-500/60 rounded-full transition-colors" />
+          <div className="w-1 h-14 bg-app-fg/15 group-hover:bg-blue-500/70 rounded-full transition-colors" />
         </div>
-        <div className={`flex-1 overflow-hidden flex flex-col ${showForm || detailTrip ? 'hidden' : 'flex'}`}>
+        <div className={`flex-1 overflow-hidden flex-col ${mobilePanelMode === 'hidden' || showForm || detailTrip ? 'hidden' : 'flex'}`}>
           <TripList
             trips={trips}
             settings={settings}
@@ -260,7 +304,7 @@ export default function Home() {
         </div>
 
         {/* Inline trip detail */}
-        {detailTrip && !showForm && (
+        {mobilePanelMode !== 'hidden' && detailTrip && !showForm && (
           <div className="flex-1 overflow-hidden flex flex-col">
             <TripDetail
               trip={detailTrip}
@@ -274,7 +318,7 @@ export default function Home() {
         )}
 
         {/* Inline edit/add form */}
-        {showForm && (
+        {mobilePanelMode !== 'hidden' && showForm && (
           <div className="flex-1 overflow-hidden flex flex-col">
             <TripForm
               trip={editTrip}
@@ -289,11 +333,11 @@ export default function Home() {
       </div>
 
       {showTextImport && (
-        <TextImportModal onClose={() => setShowTextImport(false)} onImported={() => { setShowTextImport(false); loadData(); }} />
+        <TextImportModal existingTrips={trips} onClose={() => setShowTextImport(false)} onImported={() => { setShowTextImport(false); loadData(); }} />
       )}
 
       {showDataPortal && (
-        <DataPortalModal onClose={() => setShowDataPortal(false)} onImported={() => { loadData(); }} />
+        <DataPortalModal existingTrips={trips} onClose={() => setShowDataPortal(false)} onImported={() => { loadData(); }} />
       )}
 
       {activeGroupName && (

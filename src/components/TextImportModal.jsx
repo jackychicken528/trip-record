@@ -3,26 +3,44 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fillAirportCoordinatesForTrip } from '../lib/locationLookup';
+import { normalizeCountryCode } from '../lib/countryCodes';
+import { findDuplicateTrips } from '../lib/importDuplicate';
 
 function parseTrip(line) {
   // Tab-separated format:
-  // date  category  service_name  dep_station  dep_time  →  arr_station  arr_time  duration  seat_class
+  // date  category  service_name  dep_station  dep_country  dep_time  →  arr_station  arr_country  arr_time  duration  seat_class
   // car_number  車  row_number  行  seat_number  席  route  vehicle_model  distance_km  accum_km  fare  notes...
   const parts = line.split('\t');
   if (parts.length < 8) return null;
 
   const trip = {};
-  trip.date = parts[0]?.trim();
-  trip.category = parts[1]?.trim();
-  trip.service_name = parts[2]?.trim();
-  trip.departure_station = parts[3]?.trim();
-  trip.departure_time = parts[4]?.trim();
-  // parts[5] is →, skip
-  trip.arrival_station = parts[6]?.trim();
-  trip.arrival_time = parts[7]?.trim();
-  // parts[8] is duration, skip (auto-calc)
+  let i = 0;
+  trip.date = parts[i]?.trim(); i++;
+  trip.category = parts[i]?.trim(); i++;
+  trip.service_name = parts[i]?.trim(); i++;
+  trip.departure_station = parts[i]?.trim(); i++;
 
-  let i = 9;
+  const departureCountry = normalizeCountryCode(parts[i]);
+  if (departureCountry) {
+    trip.departure_country = departureCountry;
+    i++;
+  }
+
+  trip.departure_time = parts[i]?.trim(); i++;
+  if (parts[i]?.trim() === '→') i++;
+
+  trip.arrival_station = parts[i]?.trim(); i++;
+
+  const arrivalCountry = normalizeCountryCode(parts[i]);
+  if (arrivalCountry) {
+    trip.arrival_country = arrivalCountry;
+    i++;
+  }
+
+  trip.arrival_time = parts[i]?.trim(); i++;
+  // duration is skipped because the app recalculates it.
+  i++;
+
   trip.seat_class = parts[i]?.trim(); i++;
 
   // car_number 車 row_number 行 seat_number 席
@@ -53,16 +71,22 @@ function parseTrip(line) {
   return trip;
 }
 
-export default function TextImportModal({ onClose, onImported }) {
+export default function TextImportModal({ existingTrips = [], onClose, onImported }) {
   const [text, setText] = useState('');
   const [preview, setPreview] = useState([]);
+  const [duplicatePreview, setDuplicatePreview] = useState([]);
   const [importing, setImporting] = useState(false);
   const [done, setDone] = useState(false);
 
-  const handleParse = () => {
+  const handleParse = async () => {
+    setImporting(true);
     const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
     const parsed = lines.map(parseTrip).filter(Boolean).map(fillAirportCoordinatesForTrip);
-    setPreview(parsed);
+    const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date', 5000);
+    const { unique, duplicates } = findDuplicateTrips(parsed, baselineTrips);
+    setPreview(unique);
+    setDuplicatePreview(duplicates);
+    setImporting(false);
   };
 
   const handleImport = async () => {
@@ -91,12 +115,12 @@ export default function TextImportModal({ onClose, onImported }) {
           </div>
         ) : (
           <div className="p-4 space-y-4 flex flex-col flex-1">
-            <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆），格式如：<br/>
-              <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發時間 → 到達站 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價 備注</code>
+            <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆）。建議在站名後加入 2 字母國家代碼，舊格式仍可使用：<br/>
+              <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發國家 出發時間 → 到達站 到達國家 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價 備注</code>
             </p>
             <textarea
               value={text}
-              onChange={e => { setText(e.target.value); setPreview([]); }}
+              onChange={e => { setText(e.target.value); setPreview([]); setDuplicatePreview([]); }}
               placeholder="貼上行程文字..."
               className="w-full h-32 bg-white/5 border border-white/10 rounded-lg p-3 text-xs text-white placeholder:text-white/20 resize-none focus:outline-none focus:border-white/20"
             />
@@ -119,11 +143,21 @@ export default function TextImportModal({ onClose, onImported }) {
               </div>
             )}
 
+            {duplicatePreview.length > 0 && (
+              <div className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2">
+                <p className="text-xs text-amber-200">
+                  已略過 {duplicatePreview.length} 筆重複行程：
+                  {duplicatePreview.slice(0, 3).map(t => `${t.date || ''} ${t.service_name || ''}`.trim()).filter(Boolean).join('、')}
+                  {duplicatePreview.length > 3 ? '…' : ''}
+                </p>
+              </div>
+            )}
+
             <div className="flex gap-3 mt-auto">
               <Button variant="ghost" onClick={onClose} className="flex-1 text-white/60">取消</Button>
               {preview.length === 0 ? (
-                <Button onClick={handleParse} disabled={!text.trim()} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white">
-                  解析預覽
+                <Button onClick={handleParse} disabled={!text.trim() || importing} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white">
+                  {importing ? '解析中...' : '解析預覽'}
                 </Button>
               ) : (
                 <Button onClick={handleImport} disabled={importing} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white">

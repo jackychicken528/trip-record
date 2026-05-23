@@ -9,6 +9,7 @@ import { Search, X, Upload, Trash2 } from 'lucide-react';
 
 import { getCategories, calcDurationMinutes, formatDuration } from '../lib/tripHelpers';
 import { lookupStationCoordinates } from '../lib/locationLookup';
+import { normalizeCountryCode } from '../lib/countryCodes';
 
 const SPECIAL_CATEGORIES = ['住宿', '觀光'];
 
@@ -19,7 +20,9 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     trip_name: '',
     date: '', category: categories[0]?.name || '普通', service_name: '',
     departure_station: '', departure_time: '', departure_tz_offset: '',
+    departure_country: '',
     arrival_station: '', arrival_time: '', arrival_day_offset: '', arrival_tz_offset: '',
+    arrival_country: '',
     seat_class: '', car_number: '', row_number: '', seat_number: '',
     route: '', vehicle_model: '', distance_km: '', fare: '', notes: '',
     booking_pdf_url: '', kml_url: '',
@@ -129,6 +132,8 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       if (!form.departure_station?.trim()) errs.departure_station = '請填入出發站';
       if (!form.arrival_station?.trim()) errs.arrival_station = '請填入到達站';
     }
+    if (form.departure_country && !normalizeCountryCode(form.departure_country)) errs.departure_country = '請填入 2 字母國家代碼';
+    if (form.arrival_country && !normalizeCountryCode(form.arrival_country)) errs.arrival_country = '請填入 2 字母國家代碼';
     return errs;
   };
 
@@ -156,7 +161,10 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       if (isSpecial) {
         data.departure_station = form.service_name;
         data.arrival_station = form.service_name;
+        if (data.departure_country && !data.arrival_country) data.arrival_country = data.departure_country;
       }
+      data.departure_country = normalizeCountryCode(data.departure_country);
+      data.arrival_country = normalizeCountryCode(data.arrival_country);
       const durationMins = calcDurationMinutes(
         data.departure_time, data.departure_tz_offset,
         data.arrival_time, data.arrival_day_offset, data.arrival_tz_offset
@@ -203,6 +211,20 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
         value={form[key] ?? ''}
         onChange={e => set(key, e.target.value)}
         placeholder={placeholder}
+        className={errors[key] ? inputErrCls : inputCls}
+      />
+      {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
+    </div>
+  );
+
+  const countryField = (label, key) => (
+    <div>
+      <Label className={labelCls}>{label}</Label>
+      <Input
+        value={form[key] ?? ''}
+        onChange={e => set(key, e.target.value.toUpperCase().slice(0, 2))}
+        placeholder="HK"
+        maxLength={2}
         className={errors[key] ? inputErrCls : inputCls}
       />
       {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
@@ -289,6 +311,9 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
               </div>
               <div className="border-t border-app-fg/10 pt-4 space-y-3">
                 <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標（用於地圖）</h3>
+                <div>
+                  {countryField('國家代碼（選填）', 'departure_country')}
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   {field('緯度', 'departure_lat', 'number', '35.714')}
                   {field('經度', 'departure_lng', 'number', '139.796')}
@@ -332,6 +357,11 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                     placeholder="KIX 大阪関西" className={errors.arrival_station ? inputErrCls : inputCls} />
                   {errors.arrival_station && <p className="text-red-400 text-[11px] mt-0.5">{errors.arrival_station}</p>}
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                {countryField('出發國家（2 字母）', 'departure_country')}
+                {countryField('到達國家（2 字母）', 'arrival_country')}
               </div>
 
               <div>

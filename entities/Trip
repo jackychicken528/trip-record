@@ -35,6 +35,10 @@
       "type": "string",
       "title": "\u51fa\u767c\u7ad9"
     },
+    "departure_country": {
+      "type": "string",
+      "title": "\u51fa\u767c\u570b\u5bb6\u4ee3\u78bc"
+    },
     "departure_time": {
       "type": "string",
       "title": "\u51fa\u767c\u6642\u9593 (HH:MM)"
@@ -46,6 +50,10 @@
     "arrival_station": {
       "type": "string",
       "title": "\u5230\u9054\u7ad9"
+    },
+    "arrival_country": {
+      "type": "string",
+      "title": "\u5230\u9054\u570b\u5bb6\u4ee3\u78bc"
     },
     "arrival_time": {
       "type": "string",

@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { X, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fillAirportCoordinatesForTrip, isFlightTrip } from '../lib/locationLookup';
+import { normalizeCountryCode } from '../lib/countryCodes';
+import { findDuplicateTrips } from '../lib/importDuplicate';
 
 const FIELDS = [
-  'date','category','service_name','departure_station','departure_time','departure_tz_offset',
-  'arrival_station','arrival_time','arrival_day_offset','arrival_tz_offset','duration_minutes',
+  'date','category','service_name','departure_station','departure_country','departure_time','departure_tz_offset',
+  'arrival_station','arrival_country','arrival_time','arrival_day_offset','arrival_tz_offset','duration_minutes',
   'seat_class','car_number','row_number','seat_number','route','vehicle_model','distance_km',
   'fare','notes','booking_pdf_url','kml_url','departure_lat','departure_lng','arrival_lat','arrival_lng',
 ];
@@ -43,10 +45,25 @@ function parseCSV(text) {
   });
 }
 
-export default function DataPortalModal({ onClose, onImported }) {
+function cleanImportedTrip(trip) {
+  const rest = { ...trip };
+  ['id', 'created_date', 'updated_date', 'created_by'].forEach(key => delete rest[key]);
+  const next = {
+    ...rest,
+    departure_country: normalizeCountryCode(rest.departure_country),
+    arrival_country: normalizeCountryCode(rest.arrival_country),
+  };
+  Object.keys(next).forEach(k => {
+    if (next[k] === '') delete next[k];
+  });
+  return next;
+}
+
+export default function DataPortalModal({ existingTrips = [], onClose, onImported }) {
   const [importing, setImporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
   const [importMsg, setImportMsg] = useState('');
+  const [importWarn, setImportWarn] = useState('');
 
   const handleExport = async () => {
     const trips = await db.entities.Trip.list('-date', 5000);
@@ -65,18 +82,21 @@ export default function DataPortalModal({ onClose, onImported }) {
     const file = e.target.files?.[0];
     if (!file) return;
     setImporting(true);
+    setImportMsg('');
+    setImportWarn('');
     const text = await file.text();
-    const trips = parseCSV(text);
+    const trips = parseCSV(text).map(cleanImportedTrip);
+    const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date', 5000);
+    const { unique, duplicates } = findDuplicateTrips(trips, baselineTrips);
     let count = 0;
     let coordinateCount = 0;
-    for (const trip of trips) {
-      const { id, created_date, updated_date, created_by, ...rest } = trip;
-      const filled = fillAirportCoordinatesForTrip(rest);
-      if (isFlightTrip(rest) && (
-        filled.departure_lat !== rest.departure_lat ||
-        filled.departure_lng !== rest.departure_lng ||
-        filled.arrival_lat !== rest.arrival_lat ||
-        filled.arrival_lng !== rest.arrival_lng
+    for (const trip of unique) {
+      const filled = fillAirportCoordinatesForTrip(trip);
+      if (isFlightTrip(trip) && (
+        filled.departure_lat !== trip.departure_lat ||
+        filled.departure_lng !== trip.departure_lng ||
+        filled.arrival_lat !== trip.arrival_lat ||
+        filled.arrival_lng !== trip.arrival_lng
       )) {
         coordinateCount++;
       }
@@ -85,6 +105,10 @@ export default function DataPortalModal({ onClose, onImported }) {
     }
     setImporting(false);
     setImportMsg(`成功匯入 ${count} 筆行程${coordinateCount ? `，已補上 ${coordinateCount} 筆航空座標` : ''}`);
+    if (duplicates.length > 0) {
+      const examples = duplicates.slice(0, 3).map(t => `${t.date || ''} ${t.service_name || ''}`.trim()).filter(Boolean).join('、');
+      setImportWarn(`已略過 ${duplicates.length} 筆重複行程${examples ? `：${examples}` : ''}`);
+    }
     onImported();
   };
 
@@ -116,6 +140,7 @@ export default function DataPortalModal({ onClose, onImported }) {
               </span>
             </label>
             {importMsg && <p className="text-xs text-green-400">{importMsg}</p>}
+            {importWarn && <p className="text-xs text-amber-300">{importWarn}</p>}
           </div>
         </div>
 

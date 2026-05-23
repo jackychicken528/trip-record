@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Globe, Plane, Clock, Map } from 'lucide-react';
 import { getCategoryColor, formatDuration } from '../lib/tripHelpers';
-import { detectTripCountries, getAirportCount } from '../lib/locationLookup';
+import { getTripCountryCodes } from '../lib/countryCodes';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend, AreaChart, Area
@@ -105,19 +105,19 @@ export default function Dashboard() {
   const yearlyData = Object.values(years).sort((a, b) => a.year.localeCompare(b.year))
     .map(y => ({ ...y, km: Math.round(y.km), hours: Math.round(y.hours) }));
 
-  // Country stats use local airport/country lookup only.
+  // Country stats use explicit two-letter country code fields only.
   let visitedCountries = new Set();
   let continentMap = {};
-  const unknownStations = new Set();
+  let tripsWithoutCountry = 0;
   trips.forEach(t => {
-    const detected = detectTripCountries(t);
-    detected.countries.forEach(countryCode => {
+    const countryCodes = getTripCountryCodes(t);
+    if (countryCodes.length === 0) tripsWithoutCountry++;
+    countryCodes.forEach(countryCode => {
       visitedCountries.add(countryCode);
       const cont = getContinent(countryCode);
       if (!continentMap[cont]) continentMap[cont] = new Set();
       continentMap[cont].add(countryCode);
     });
-    detected.unknownStations.forEach(station => unknownStations.add(station));
   });
   const totalCountries = Object.values(CONTINENTS).flat().length;
   const continentData = Object.entries(CONTINENTS).map(([cont, codes]) => ({
@@ -153,7 +153,7 @@ export default function Dashboard() {
           {statCard(<Plane className="w-5 h-5" />, '總行程數', totalTrips, `${categoryData.length} 種類型`, 'text-blue-500')}
           {statCard(<Map className="w-5 h-5" />, '總里程', `${Math.round(totalKm).toLocaleString()} km`, `平均 ${totalTrips > 0 ? Math.round(totalKm / totalTrips) : 0} km/次`, 'text-purple-500')}
           {statCard(<Clock className="w-5 h-5" />, '總乘車時間', formatDuration(totalMinutes), `平均 ${formatDuration(totalTrips > 0 ? Math.round(totalMinutes / totalTrips) : 0)}/次`, 'text-green-500')}
-          {statCard(<Globe className="w-5 h-5" />, '已到訪國家', `${visitedCountries.size}`, `離線機場資料 ${getAirportCount()} 筆`, 'text-orange-500')}
+          {statCard(<Globe className="w-5 h-5" />, '已到訪國家', `${visitedCountries.size}`, '依行程國家代碼統計', 'text-orange-500')}
         </div>
 
         {/* Category + Duration */}
@@ -307,11 +307,9 @@ export default function Dashboard() {
               })}
             </div>
 
-            {unknownStations.size > 0 && (
+            {tripsWithoutCountry > 0 && (
               <p className="text-xs text-app-fg/30 mt-4">
-                未能以離線資料辨識 {unknownStations.size} 個站點：
-                {[...unknownStations].slice(0, 6).join('、')}
-                {unknownStations.size > 6 ? '…' : ''}
+                有 {tripsWithoutCountry} 筆行程未填出發或到達國家代碼，未納入國家統計。
               </p>
             )}
           </>

@@ -17,7 +17,6 @@ const airports = AIRPORTS.map((row) => {
 const codeMap = new Map();
 airports.forEach((airport) => {
   if (airport.iata) codeMap.set(airport.iata, airport);
-  if (airport.icao) codeMap.set(airport.icao, airport);
 });
 
 function compact(value) {
@@ -32,34 +31,29 @@ export function normalizeStationName(value) {
   return String(value || '').trim().normalize('NFKC');
 }
 
+function extractIataCodeTokens(value) {
+  const trimmed = value.trim();
+  if (/^[a-z]{3}$/i.test(trimmed)) return [trimmed.toUpperCase()];
+
+  const tokens = [];
+  const pattern = /(?:^|[^A-Za-z0-9])([A-Z]{3})(?=$|[^A-Za-z0-9])/g;
+  let match;
+  while ((match = pattern.exec(value)) !== null) {
+    tokens.push(match[1]);
+  }
+  return tokens;
+}
+
 export function findAirportForStation(station) {
   const text = normalizeStationName(station);
   if (!text) return null;
 
-  const upper = text.toUpperCase();
-  const codeTokens = upper.match(/[A-Z0-9]{3,4}/g) || [];
+  const codeTokens = extractIataCodeTokens(text);
   for (const token of codeTokens) {
     const match = codeMap.get(token);
     if (match) return match;
   }
-
-  const normalized = compact(text);
-  if (!normalized) return null;
-
-  return airports.find((airport) => {
-    const candidates = [
-      airport.iata,
-      airport.icao,
-      airport.name,
-      airport.city,
-      ...airport.aliases,
-    ].map(compact).filter(Boolean);
-    return candidates.some((candidate) =>
-      normalized === candidate ||
-      normalized.includes(candidate) ||
-      candidate.includes(normalized)
-    );
-  }) || null;
+  return null;
 }
 
 export function lookupStationCoordinates(station) {
