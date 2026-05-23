@@ -103,6 +103,10 @@
       "type": "string",
       "title": "\u7968\u50f9"
     },
+    "fare_currency": {
+      "type": "string",
+      "title": "\u7968\u50f9\u8ca8\u5e63"
+    },
     "notes": {
       "type": "string",
       "title": "\u5099\u6ce8"

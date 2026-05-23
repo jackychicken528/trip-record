@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Search, X, Upload, Trash2 } from 'lucide-react';
 
-import { getCategories, calcDurationMinutes, formatDuration } from '../lib/tripHelpers';
+import { getCategories, calcDurationMinutes, formatDuration, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { lookupStationCoordinates } from '../lib/locationLookup';
 import { normalizeCountryCode } from '../lib/countryCodes';
 
@@ -24,7 +24,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     arrival_station: '', arrival_time: '', arrival_day_offset: '', arrival_tz_offset: '',
     arrival_country: '',
     seat_class: '', car_number: '', row_number: '', seat_number: '',
-    route: '', vehicle_model: '', distance_km: '', fare: '', notes: '',
+    route: '', vehicle_model: '', distance_km: '', fare_currency: '', fare: '', notes: '',
     booking_pdf_url: '', kml_url: '',
     departure_lat: '', departure_lng: '', arrival_lat: '', arrival_lng: '',
   });
@@ -102,6 +102,13 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     if (trip) {
       const data = { ...trip };
       ['id', 'created_date', 'updated_date', 'created_by', 'duration_minutes'].forEach(k => delete data[k]);
+      if (!data.fare_currency && data.fare) {
+        const parsedFare = parseFareCurrency(data.fare);
+        if (parsedFare.fare_currency) {
+          data.fare_currency = parsedFare.fare_currency;
+          data.fare = parsedFare.fare;
+        }
+      }
       Object.keys(data).forEach(k => { if (data[k] === null || data[k] === undefined) data[k] = ''; });
       setForm(data);
     }
@@ -134,6 +141,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     }
     if (form.departure_country && !normalizeCountryCode(form.departure_country)) errs.departure_country = '請填入 2 字母國家代碼';
     if (form.arrival_country && !normalizeCountryCode(form.arrival_country)) errs.arrival_country = '請填入 2 字母國家代碼';
+    if (form.fare_currency && !normalizeCurrencyCode(form.fare_currency)) errs.fare_currency = '請填入 3 字母貨幣代碼';
     return errs;
   };
 
@@ -165,6 +173,14 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       }
       data.departure_country = normalizeCountryCode(data.departure_country);
       data.arrival_country = normalizeCountryCode(data.arrival_country);
+      data.fare_currency = normalizeCurrencyCode(data.fare_currency);
+      if (!data.fare_currency && data.fare) {
+        const parsedFare = parseFareCurrency(data.fare);
+        if (parsedFare.fare_currency) {
+          data.fare_currency = parsedFare.fare_currency;
+          data.fare = parsedFare.fare;
+        }
+      }
       const durationMins = calcDurationMinutes(
         data.departure_time, data.departure_tz_offset,
         data.arrival_time, data.arrival_day_offset, data.arrival_tz_offset
@@ -228,6 +244,31 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
         className={errors[key] ? inputErrCls : inputCls}
       />
       {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
+    </div>
+  );
+
+  const fareFields = (fareLabel, farePlaceholder) => (
+    <div className="grid grid-cols-3 gap-3">
+      <div>
+        <Label className={labelCls}>貨幣</Label>
+        <Input
+          value={form.fare_currency || ''}
+          onChange={e => set('fare_currency', e.target.value.toUpperCase().slice(0, 3))}
+          placeholder="HKD"
+          maxLength={3}
+          className={errors.fare_currency ? inputErrCls : inputCls}
+        />
+        {errors.fare_currency && <p className="text-red-400 text-[11px] mt-0.5">{errors.fare_currency}</p>}
+      </div>
+      <div className="col-span-2">
+        <Label className={labelCls}>{fareLabel}</Label>
+        <Input
+          value={form.fare || ''}
+          onChange={e => set('fare', e.target.value)}
+          placeholder={farePlaceholder}
+          className={inputCls}
+        />
+      </div>
     </div>
   );
 
@@ -302,7 +343,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                 </div>
               )}
               {field(isAccommodation ? '房型' : '票種', 'seat_class', 'text', isAccommodation ? '豪華雙人房' : '成人票')}
-              {field('費用', 'fare', 'text', isAccommodation ? '¥12,000/晚' : '¥500')}
+              {fareFields('費用', isAccommodation ? '12,000/晚' : '500')}
               <div>
                 <Label className={labelCls}>備注</Label>
                 <Textarea value={form.notes || ''} onChange={e => set('notes', e.target.value)}
@@ -407,7 +448,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                 {field('里程 (km)', 'distance_km', 'number', '2477.0')}
               </div>
 
-              {field('票價', 'fare', 'text', 'HKD 1,287.8')}
+              {fareFields('票價', '1,287.8')}
 
               <div>
                 <Label className={labelCls}>備注</Label>

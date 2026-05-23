@@ -2,9 +2,11 @@ import db from '@/api/localDb';
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { fillAirportCoordinatesForTrip } from '../lib/locationLookup';
 import { normalizeCountryCode } from '../lib/countryCodes';
 import { findDuplicateTrips } from '../lib/importDuplicate';
+import { formatFare, parseFareCurrency } from '../lib/tripHelpers';
 
 function parseTrip(line) {
   // Tab-separated format:
@@ -59,7 +61,10 @@ function parseTrip(line) {
   i++;
 
   // fare
-  trip.fare = parts[i]?.trim(); i++;
+  const parsedFare = parseFareCurrency(parts[i]?.trim());
+  if (parsedFare.fare_currency) trip.fare_currency = parsedFare.fare_currency;
+  if (parsedFare.fare) trip.fare = parsedFare.fare;
+  i++;
 
   // notes: join remaining
   const notes = parts.slice(i).map(s => s.trim()).filter(Boolean).join(' / ');
@@ -76,26 +81,41 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
   const [preview, setPreview] = useState([]);
   const [duplicatePreview, setDuplicatePreview] = useState([]);
   const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [done, setDone] = useState(false);
+  const progressValue = progress?.total ? Math.round((progress.current / progress.total) * 100) : 0;
 
   const handleParse = async () => {
     setImporting(true);
+    setProgress(null);
     const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-    const parsed = lines.map(parseTrip).filter(Boolean).map(fillAirportCoordinatesForTrip);
+    const parsed = [];
+    setProgress({ label: '解析行程', current: 0, total: lines.length });
+    for (let i = 0; i < lines.length; i++) {
+      const trip = parseTrip(lines[i]);
+      if (trip) parsed.push(fillAirportCoordinatesForTrip(trip));
+      setProgress({ label: '解析行程', current: i + 1, total: lines.length });
+      if (i % 20 === 0) await new Promise(resolve => requestAnimationFrame(resolve));
+    }
     const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date', 5000);
     const { unique, duplicates } = findDuplicateTrips(parsed, baselineTrips);
     setPreview(unique);
     setDuplicatePreview(duplicates);
+    setProgress(null);
     setImporting(false);
   };
 
   const handleImport = async () => {
     if (preview.length === 0) return;
     setImporting(true);
-    for (const trip of preview) {
+    setProgress({ label: '匯入行程', current: 0, total: preview.length });
+    for (let i = 0; i < preview.length; i++) {
+      const trip = preview[i];
       await db.entities.Trip.create(trip);
+      setProgress({ label: '匯入行程', current: i + 1, total: preview.length });
     }
     setImporting(false);
+    setProgress(null);
     setDone(true);
     onImported();
   };
@@ -116,7 +136,7 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
         ) : (
           <div className="p-4 space-y-4 flex flex-col flex-1">
             <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆）。建議在站名後加入 2 字母國家代碼，舊格式仍可使用：<br/>
-              <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發國家 出發時間 → 到達站 到達國家 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價 備注</code>
+              <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發國家 出發時間 → 到達站 到達國家 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價(XXX nnnn) 備注</code>
             </p>
             <textarea
               value={text}
@@ -137,9 +157,20 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
                       <span className="mx-1 text-white/30">|</span>
                       <span>{t.departure_station} → {t.arrival_station}</span>
                       {t.service_name && <span className="ml-1 text-white/40">({t.service_name})</span>}
+                      {formatFare(t) && <span className="ml-1 text-white/40">{formatFare(t)}</span>}
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {progress && (
+              <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 space-y-2">
+                <div className="flex items-center justify-between text-xs text-white/60">
+                  <span>{progress.label}</span>
+                  <span>{progress.current}/{progress.total}</span>
+                </div>
+                <Progress value={progressValue} className="bg-white/10 [&>div]:bg-blue-500" />
               </div>
             )}
 

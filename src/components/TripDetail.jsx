@@ -1,7 +1,7 @@
 import db from '@/api/localDb';
 import { useState } from 'react';
 import { Edit2, Trash2, FileText, X, MapPin, Calendar, Armchair, Route, Gauge } from 'lucide-react';
-import { getCategoryColor, getCategoryIcon, daysFromNow, formatDuration } from '../lib/tripHelpers';
+import { getCategoryColor, getCategoryIcon, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
 
 import BookingViewer from './BookingViewer';
 import CategoryIcon from './CategoryIcon';
@@ -14,6 +14,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
   const days = daysFromNow(trip.date);
   const absDays = Math.abs(days);
   const duration = formatDuration(trip.duration_minutes);
+  const fare = formatFare(trip);
   const isPast = days < 0;
 
   const handleDelete = async () => {
@@ -135,7 +136,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
         {seatInfo && <InfoCell icon={<MapPin className="w-3 h-3" />} label="座位" value={seatInfo} textPrimary={textPrimary} textMuted={textMuted} />}
         {trip.vehicle_model && <InfoCell icon={<Route className="w-3 h-3" />} label="車型/機型" value={trip.vehicle_model} textPrimary={textPrimary} textMuted={textMuted} />}
         {trip.distance_km && <InfoCell icon={<Gauge className="w-3 h-3" />} label="里程" value={`${trip.distance_km} km`} textPrimary={textPrimary} textMuted={textMuted} />}
-        {trip.fare && <InfoCell label="票價" value={trip.fare} textPrimary={textPrimary} textMuted={textMuted} />}
+        {fare && <InfoCell label="票價" value={fare} textPrimary={textPrimary} textMuted={textMuted} />}
         {trip.route && <div className="col-span-2"><InfoCell label="經由線路" value={trip.route} textPrimary={textPrimary} textMuted={textMuted} /></div>}
         {trip.notes && <div className="col-span-2"><InfoCell label="備注" value={trip.notes} textPrimary={textPrimary} textMuted={textMuted} /></div>}
       </div>

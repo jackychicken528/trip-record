@@ -5,6 +5,7 @@ import TripCard from './TripCard';
 import TripListFilter from './TripListFilter';
 import TripGroupList from './TripGroupList';
 import { isFutureTrip } from '../lib/tripHelpers';
+import { Progress } from '@/components/ui/progress';
 
 const DEFAULT_FILTERS = { hiddenCategories: new Set(), dateFrom: '', dateTo: '' };
 const ACCOMMODATION = '住宿';
@@ -27,6 +28,7 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState(new Set());
   const [deleting, setDeleting] = useState(false);
+  const [deleteProgress, setDeleteProgress] = useState(null);
   const [showFilter, setShowFilter] = useState(false);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
 
@@ -63,13 +65,16 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
   const handleDeleteSelected = async () => {
     if (!window.confirm(`確定刪除 ${selected.size} 筆行程？`)) return;
     setDeleting(true);
-    for (const id of selected) {
-      const trip = trips.find(t => t.id === id);
-      if (!trip?._shared) await db.entities.Trip.delete(id);
+    const ids = Array.from(selected).filter(id => !trips.find(t => t.id === id)?._shared);
+    setDeleteProgress({ current: 0, total: ids.length });
+    for (let i = 0; i < ids.length; i++) {
+      await db.entities.Trip.delete(ids[i]);
+      setDeleteProgress({ current: i + 1, total: ids.length });
     }
     setSelected(new Set());
     setSelectMode(false);
     setDeleting(false);
+    setDeleteProgress(null);
     onDeleted();
   };
 
@@ -116,6 +121,16 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
 
         {showFilter && (
           <TripListFilter trips={trips} filters={filters} onChange={setFilters} onClose={() => setShowFilter(false)} settings={settings} />
+        )}
+
+        {deleteProgress && (
+          <div className="mb-3 rounded-lg border border-app-fg/10 bg-app-fg/5 px-3 py-2 space-y-2">
+            <div className="flex items-center justify-between text-xs text-app-fg/50">
+              <span>刪除行程</span>
+              <span>{deleteProgress.current}/{deleteProgress.total}</span>
+            </div>
+            <Progress value={deleteProgress.total ? Math.round((deleteProgress.current / deleteProgress.total) * 100) : 0} className="bg-app-fg/10 [&>div]:bg-red-500" />
+          </div>
         )}
 
         {/* Main tab: 行程列表 vs 行程分組 */}

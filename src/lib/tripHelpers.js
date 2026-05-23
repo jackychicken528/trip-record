@@ -97,6 +97,28 @@ export function formatDuration(minutes) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export function normalizeCurrencyCode(value) {
+  const code = String(value || '').trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : '';
+}
+
+export function parseFareCurrency(value) {
+  const raw = String(value || '').trim();
+  const match = raw.match(/^([A-Za-z]{3})\s+(.+)$/);
+  if (!match) return { fare_currency: '', fare: raw };
+  return {
+    fare_currency: normalizeCurrencyCode(match[1]),
+    fare: match[2].trim(),
+  };
+}
+
+export function formatFare(trip) {
+  const fare = String(trip?.fare || '').trim();
+  const currency = normalizeCurrencyCode(trip?.fare_currency);
+  if (currency && fare) return `${currency} ${fare}`;
+  return fare || currency;
+}
+
 export function parseKML(kmlText) {
   const parser = new DOMParser();
   const xmlDoc = parser.parseFromString(kmlText, 'text/xml');

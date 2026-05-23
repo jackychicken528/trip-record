@@ -1,4 +1,4 @@
-import { getCategoryColor, getCategoryIcon, daysFromNow, formatDuration } from '../lib/tripHelpers';
+import { getCategoryColor, getCategoryIcon, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
 import CategoryIcon from './CategoryIcon';
 
 const SPECIAL_CATEGORIES = ['住宿', '觀光'];
@@ -11,6 +11,7 @@ export default function TripCard({ trip, settings, onClick }) {
   const absDays = Math.abs(days);
   const duration = formatDuration(trip.duration_minutes);
   const isSpecial = SPECIAL_CATEGORIES.includes(trip.category);
+  const fare = formatFare(trip);
 
   return (
     <button
@@ -66,8 +67,8 @@ export default function TripCard({ trip, settings, onClick }) {
             </span>
             <span className="whitespace-nowrap flex-shrink-0 text-app-fg/60">
               {isSpecial
-                ? [trip.fare].filter(Boolean).join('  ')
-                : [`${trip.distance_km} km • ${trip.fare}`].filter(Boolean).join('  ')}
+                ? [fare].filter(Boolean).join('  ')
+                : [trip.distance_km ? `${trip.distance_km} km` : null, fare].filter(Boolean).join(' • ')}
             </span>
           </div>
         </div>

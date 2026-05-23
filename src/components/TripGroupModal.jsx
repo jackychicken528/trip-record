@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { FileText, X, Plus, Trash2, Check, Edit2, Save, Share2 } from 'lucide-react';
 const CheckIcon = Check;
 
-import { getCategoryColor, getCategoryIcon, formatDuration } from '../lib/tripHelpers';
+import { getCategoryColor, getCategoryIcon, formatDuration, formatFare } from '../lib/tripHelpers';
 import CategoryIcon from './CategoryIcon';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -347,7 +347,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                             <td className={`px-2.5 py-2 whitespace-nowrap ${textSecondary}`}>
                               {trip.distance_km ? `${trip.distance_km} km` : '—'}
                             </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textPrimary} font-medium`}>{trip.fare || '—'}</td>
+                            <td className={`px-2.5 py-2 whitespace-nowrap ${textPrimary} font-medium`}>{formatFare(trip) || '—'}</td>
                             <td className="px-2.5 py-2 whitespace-nowrap">
                               {trip.booking_pdf_url
                                 ? <button onClick={() => setPdfUrl(trip.booking_pdf_url)}
