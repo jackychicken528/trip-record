@@ -10,6 +10,7 @@ const SERVER_API_URL = (import.meta.env.VITE_TRIP_RECORD_API_URL || '/api/trip-r
 const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const shouldUseServerStorage = import.meta.env.VITE_DISABLE_SERVER_STORAGE !== 'true';
 const shouldMigrateIndexedDbToServer = import.meta.env.VITE_MIGRATE_INDEXEDDB_TO_SERVER === 'true';
+const REMOTE_PAGE_SIZE = 1000;
 
 const localUser = {
   id: 'local-user',
@@ -346,6 +347,21 @@ function rowToRecord(row) {
   return row?.data;
 }
 
+async function fetchRemoteRecords(storeName) {
+  const records = [];
+  let offset = 0;
+
+  while (true) {
+    const rows = await remoteRequest(
+      `${remoteQuery(storeName)}&select=data&limit=${REMOTE_PAGE_SIZE}&offset=${offset}`
+    );
+    const pageRecords = rows.map(rowToRecord).filter(Boolean);
+    records.push(...pageRecords);
+    offset += rows.length;
+    if (rows.length < REMOTE_PAGE_SIZE) return records;
+  }
+}
+
 function makeShareToken() {
   return crypto.randomUUID().replace(/-/g, '');
 }
@@ -381,8 +397,7 @@ function normalizePublicSharePayload(payload) {
 function makeRemoteEntity(storeName) {
   return {
     async list(sortBy, limit) {
-      const rows = await remoteRequest(`${remoteQuery(storeName)}&select=data`);
-      const records = rows.map(rowToRecord).filter(Boolean);
+      const records = await fetchRemoteRecords(storeName);
       return sortRecords(records, sortBy).slice(0, normalizeLimit(limit));
     },
 
@@ -550,7 +565,7 @@ async function fetchLocalPublicShare(token) {
   if (!share) return null;
 
   const [trips, groups] = await Promise.all([
-    entities.Trip.filter({ trip_name: share.group_name }, 'date', 5000),
+    entities.Trip.filter({ trip_name: share.group_name }, 'date'),
     share.include_details === false
       ? Promise.resolve([])
       : entities.TripGroup.filter({ name: share.group_name }, '-created_date', 1),

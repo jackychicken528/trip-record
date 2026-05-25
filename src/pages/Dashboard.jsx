@@ -34,7 +34,7 @@ export default function Dashboard() {
   useEffect(() => {
     const load = async () => {
       const [t, s] = await Promise.all([
-        db.entities.Trip.list('-date', 1000),
+        db.entities.Trip.list('-date'),
         db.entities.TripSettings.list('-created_date', 1),
       ]);
       setTrips(t);

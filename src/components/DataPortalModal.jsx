@@ -15,33 +15,55 @@ const FIELDS = [
   'fare_currency','fare','notes','booking_pdf_url','booking_pdf_file_name','booking_pdf_stored_file_name',
   'kml_url','kml_file_name','kml_stored_file_name','departure_lat','departure_lng','arrival_lat','arrival_lng',
 ];
+const UTF8_BOM = '\uFEFF';
 
 function tripsToCSV(trips) {
   const escape = v => {
     if (v === null || v === undefined) return '';
     const s = String(v);
-    if (s.includes(',') || s.includes('"') || s.includes('\n')) return `"${s.replace(/"/g, '""')}"`;
+    if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };
   const header = FIELDS.join(',');
   const rows = trips.map(t => FIELDS.map(f => escape(t[f])).join(','));
-  return [header, ...rows].join('\n');
+  return [header, ...rows].join('\r\n');
 }
 
 function parseCSV(text) {
-  const lines = text.split('\n').filter(l => l.trim());
-  if (lines.length < 2) return [];
-  const headers = lines[0].split(',').map(h => h.trim());
-  return lines.slice(1).map(line => {
-    const values = [];
-    let cur = '', inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (c === '"') { inQ = !inQ; }
-      else if (c === ',' && !inQ) { values.push(cur); cur = ''; }
-      else { cur += c; }
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let inQ = false;
+  const input = String(text || '').replace(/^\uFEFF/, '');
+
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
+    if (c === '"') {
+      if (inQ && input[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQ = !inQ;
+      }
+    } else if (c === ',' && !inQ) {
+      row.push(cur);
+      cur = '';
+    } else if ((c === '\n' || c === '\r') && !inQ) {
+      if (c === '\r' && input[i + 1] === '\n') i++;
+      row.push(cur);
+      if (row.some(value => value.trim() !== '')) rows.push(row);
+      row = [];
+      cur = '';
+    } else {
+      cur += c;
     }
-    values.push(cur);
+  }
+  row.push(cur);
+  if (row.some(value => value.trim() !== '')) rows.push(row);
+
+  if (rows.length < 2) return [];
+  const headers = rows[0].map(h => h.trim());
+  return rows.slice(1).map(values => {
     const obj = {};
     headers.forEach((h, i) => { if (values[i] !== undefined && values[i] !== '') obj[h] = values[i]; });
     return obj;
@@ -78,9 +100,9 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
   const progressValue = progress?.total ? Math.round((progress.current / progress.total) * 100) : 0;
 
   const handleExport = async () => {
-    const trips = await db.entities.Trip.list('-date', 5000);
+    const trips = await db.entities.Trip.list('-date');
     const csv = tripsToCSV(trips);
-    const blob = new Blob(['' + csv], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([UTF8_BOM, csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -99,7 +121,7 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
     setProgress(null);
     const text = await file.text();
     const trips = parseCSV(text).map(cleanImportedTrip);
-    const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date', 5000);
+    const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date');
     const { unique, duplicates } = findDuplicateTrips(trips, baselineTrips);
     let count = 0;
     let coordinateCount = 0;

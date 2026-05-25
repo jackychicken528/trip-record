@@ -69,7 +69,7 @@ export default function Home() {
     loadingData.current = true;
     try {
       const [tripsData, settingsData] = await Promise.all([
-        db.entities.Trip.list('-date', 500),
+        db.entities.Trip.list('-date'),
         db.entities.TripSettings.list('-created_date', 1),
       ]);
       const sharePayloads = await db.shares.listJoinedSharePayloads();
@@ -86,7 +86,7 @@ export default function Home() {
         );
           if (mins) await db.entities.Trip.update(t.id, { duration_minutes: mins });
         }
-        ownedTrips = await db.entities.Trip.list('-date', 500);
+        ownedTrips = await db.entities.Trip.list('-date');
       }
       const nextTrips = [...ownedTrips, ...makeSharedTrips(sharePayloads)];
 

@@ -97,7 +97,7 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
       setProgress({ label: '解析行程', current: i + 1, total: lines.length });
       if (i % 20 === 0) await new Promise(resolve => requestAnimationFrame(resolve));
     }
-    const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date', 5000);
+    const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date');
     const { unique, duplicates } = findDuplicateTrips(parsed, baselineTrips);
     setPreview(unique);
     setDuplicatePreview(duplicates);

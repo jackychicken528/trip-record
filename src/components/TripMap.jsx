@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { MAP_STYLES, getCategoryColor, parseKML } from '../lib/tripHelpers';
@@ -136,18 +136,32 @@ function MapTileUpdater({ tileUrl }) {
   return <TileLayer key={tileUrl} url={tileUrl} attribution="" />;
 }
 
-function FitBounds({ trips, focusedTrip }) {
+function getTripBoundsKey(trips) {
+  const points = [];
+  const addPoint = (latValue, lngValue) => {
+    const lat = parseFloat(latValue);
+    const lng = parseFloat(lngValue);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) points.push(`${lat},${lng}`);
+  };
+
+  trips.forEach(t => {
+    addPoint(t.departure_lat, t.departure_lng);
+    addPoint(t.arrival_lat, t.arrival_lng);
+  });
+
+  return points.sort().join('|');
+}
+
+function FitBounds({ boundsKey, focusedTrip }) {
   const map = useMap();
   useEffect(() => {
     if (focusedTrip) return; // handled by FocusTrip
-    const points = [];
-    trips.forEach(t => {
-      if (t.departure_lat && t.departure_lng) points.push([t.departure_lat, t.departure_lng]);
-      if (t.arrival_lat && t.arrival_lng) points.push([t.arrival_lat, t.arrival_lng]);
-    });
+    const points = boundsKey
+      ? boundsKey.split('|').map(point => point.split(',').map(Number))
+      : [];
     if (points.length >= 2) map.fitBounds(points, { padding: [50, 50] });
     else if (points.length === 1) map.setView(points[0], 6);
-  }, [trips, focusedTrip, map]);
+  }, [boundsKey, focusedTrip, map]);
   return null;
 }
 
@@ -172,11 +186,12 @@ function FocusTrip({ trip }) {
 export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTrip = null }) {
   const tileUrl = MAP_STYLES[mapStyle] || MAP_STYLES.dark;
   const displayTrips = focusedTrip ? trips.filter(t => t.id === focusedTrip.id) : trips;
+  const boundsKey = useMemo(() => getTripBoundsKey(trips), [trips]);
   return (
     <MapContainer center={[30, 120]} zoom={4} className="w-full h-full" style={{ background: '#0f172a' }} zoomControl={false}>
       <MapTileUpdater tileUrl={tileUrl} />
       <CreatePanes />
-      <FitBounds trips={trips} focusedTrip={focusedTrip} />
+      <FitBounds boundsKey={boundsKey} focusedTrip={focusedTrip} />
       {focusedTrip && <FocusTrip trip={focusedTrip} />}
       {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => <TripLine key={`line-${trip.id}`} trip={trip} settings={settings} />)}
       {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => <TripMarkers key={`markers-${trip.id}`} trip={trip} settings={settings} />)}

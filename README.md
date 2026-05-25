@@ -16,6 +16,22 @@ npm run build
 npm run preview
 ```
 
+## One-Click Local Hosting
+
+On macOS, run the hosting helper from Terminal:
+
+```bash
+./host-website.sh
+```
+
+The script builds the production app and hosts it with Vite preview. By default it listens on `0.0.0.0:4173`, so other devices on the same network can open `http://<this-computer-ip>:4173` while the script window stays open.
+
+Optional overrides:
+
+```bash
+PORT=8080 HOST=127.0.0.1 ./host-website.sh
+```
+
 ## Data Storage
 
 By default, trip records, settings, itinerary group details, PDFs, KML, and GeoJSON files are stored on the app server under `.server-data/`. Users must create an account or log in; each browser sees only the logged-in user's data.
