@@ -2,7 +2,99 @@ import { useEffect, useMemo, useState } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { MAP_STYLES, getCategoryColor, parseKML } from '../lib/tripHelpers';
+import { isFlightTrip } from '../lib/locationLookup';
 import 'leaflet/dist/leaflet.css';
+
+const GREAT_CIRCLE_MIN_POINTS = 32;
+const GREAT_CIRCLE_MAX_POINTS = 256;
+const GREAT_CIRCLE_SEGMENT_KM = 250;
+const EARTH_RADIUS_KM = 6371;
+
+function toRadians(value) {
+  return value * Math.PI / 180;
+}
+
+function toDegrees(value) {
+  return value * 180 / Math.PI;
+}
+
+function normalizeLongitude(lng) {
+  return ((lng + 540) % 360) - 180;
+}
+
+function parseCoordinatePair(latValue, lngValue) {
+  const lat = parseFloat(latValue);
+  const lng = parseFloat(lngValue);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return [lat, lng];
+}
+
+function unwrapLongitudes(coords) {
+  if (coords.length < 2) return coords;
+  const unwrapped = [coords[0]];
+  for (let i = 1; i < coords.length; i++) {
+    const [lat, rawLng] = coords[i];
+    const prevLng = unwrapped[i - 1][1];
+    let lng = rawLng;
+    while (lng - prevLng > 180) lng -= 360;
+    while (lng - prevLng < -180) lng += 360;
+    unwrapped.push([lat, lng]);
+  }
+  return unwrapped;
+}
+
+function greatCircleDistanceRadians(start, end) {
+  const [startLat, startLng] = start.map(toRadians);
+  const [endLat, endLng] = end.map(toRadians);
+  const dLat = endLat - startLat;
+  const dLng = endLng - startLng;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(startLat) * Math.cos(endLat) * Math.sin(dLng / 2) ** 2;
+  return 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function createGreatCircleCoords(start, end) {
+  const distanceRadians = greatCircleDistanceRadians(start, end);
+  if (!Number.isFinite(distanceRadians) || distanceRadians === 0) return [start, end];
+
+  const distanceKm = distanceRadians * EARTH_RADIUS_KM;
+  const steps = Math.min(
+    GREAT_CIRCLE_MAX_POINTS,
+    Math.max(GREAT_CIRCLE_MIN_POINTS, Math.ceil(distanceKm / GREAT_CIRCLE_SEGMENT_KM)),
+  );
+
+  const [startLat, startLng] = start.map(toRadians);
+  const [endLat, endLng] = end.map(toRadians);
+  const sinDistance = Math.sin(distanceRadians);
+  const coords = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const fraction = i / steps;
+    const a = Math.sin((1 - fraction) * distanceRadians) / sinDistance;
+    const b = Math.sin(fraction * distanceRadians) / sinDistance;
+    const x =
+      a * Math.cos(startLat) * Math.cos(startLng) +
+      b * Math.cos(endLat) * Math.cos(endLng);
+    const y =
+      a * Math.cos(startLat) * Math.sin(startLng) +
+      b * Math.cos(endLat) * Math.sin(endLng);
+    const z = a * Math.sin(startLat) + b * Math.sin(endLat);
+    const lat = toDegrees(Math.atan2(z, Math.sqrt(x * x + y * y)));
+    const lng = normalizeLongitude(toDegrees(Math.atan2(y, x)));
+    coords.push([lat, lng]);
+  }
+
+  return unwrapLongitudes(coords);
+}
+
+function createCoordinateRoute(trip) {
+  const start = parseCoordinatePair(trip.departure_lat, trip.departure_lng);
+  const end = parseCoordinatePair(trip.arrival_lat, trip.arrival_lng);
+  if (!start || !end) return null;
+  return isFlightTrip({ category: trip.category }) ? createGreatCircleCoords(start, end) : [start, end];
+}
 
 function parseGeoJSON(text) {
   const gj = JSON.parse(text);
@@ -29,23 +121,23 @@ function useTripCoords(trip) {
   useEffect(() => {
     if (trip.kml_url) {
       let cancelled = false;
+      setCoords(null);
       fetch(trip.kml_url)
         .then(r => r.text())
         .then(text => {
           if (cancelled) return;
           const isGeoJson = trip.kml_url.toLowerCase().includes('.geojson') || text.trimStart().startsWith('{');
           const parsed = isGeoJson ? parseGeoJSON(text) : parseKML(text);
-          if (parsed.length > 0) setCoords(parsed);
+          setCoords(parsed.length > 0 ? parsed : null);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!cancelled) setCoords(null);
+        });
       return () => { cancelled = true; };
-    } else if (trip.departure_lat && trip.departure_lng && trip.arrival_lat && trip.arrival_lng) {
-      setCoords([
-        [trip.departure_lat, trip.departure_lng],
-        [trip.arrival_lat, trip.arrival_lng],
-      ]);
+    } else {
+      setCoords(createCoordinateRoute(trip));
     }
-  }, [trip.kml_url, trip.departure_lat, trip.departure_lng, trip.arrival_lat, trip.arrival_lng]);
+  }, [trip.kml_url, trip.category, trip.departure_lat, trip.departure_lng, trip.arrival_lat, trip.arrival_lng]);
   return coords;
 }
 
@@ -138,15 +230,10 @@ function MapTileUpdater({ tileUrl }) {
 
 function getTripBoundsKey(trips) {
   const points = [];
-  const addPoint = (latValue, lngValue) => {
-    const lat = parseFloat(latValue);
-    const lng = parseFloat(lngValue);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) points.push(`${lat},${lng}`);
-  };
-
   trips.forEach(t => {
-    addPoint(t.departure_lat, t.departure_lng);
-    addPoint(t.arrival_lat, t.arrival_lng);
+    createCoordinateRoute(t)?.forEach(([lat, lng]) => {
+      points.push(`${lat},${lng}`);
+    });
   });
 
   return points.sort().join('|');
