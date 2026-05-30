@@ -97,6 +97,16 @@ export function formatDuration(minutes) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export function formatDurationWithDays(minutes) {
+  if (!minutes) return null;
+  const totalMinutes = Math.floor(Number(minutes));
+  if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) return null;
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const mins = totalMinutes % 60;
+  return `${days}:${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
 export function normalizeCurrencyCode(value) {
   const code = String(value || '').trim().toUpperCase();
   return /^[A-Z]{3}$/.test(code) ? code : '';
