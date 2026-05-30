@@ -1,13 +1,20 @@
 import db from '@/api/localDb';
 import { useState } from 'react';
-import { Plus, Trash2, CheckSquare, Square, SlidersHorizontal } from 'lucide-react';
+import { Plus, Trash2, CheckSquare, Square, SlidersHorizontal, Pencil } from 'lucide-react';
 import TripCard from './TripCard';
 import TripListFilter from './TripListFilter';
 import TripGroupList from './TripGroupList';
+import BatchTripEditModal from './BatchTripEditModal';
 import { isFutureTrip } from '../lib/tripHelpers';
 import { Progress } from '@/components/ui/progress';
 
-const DEFAULT_FILTERS = { hiddenCategories: new Set(), dateFrom: '', dateTo: '' };
+const DEFAULT_HIDDEN_CATEGORIES = ['住宿', '觀光'];
+const createDefaultFilters = () => ({
+  hiddenCategories: new Set(DEFAULT_HIDDEN_CATEGORIES),
+  dateFrom: '',
+  dateTo: '',
+});
+const createEmptyFilters = () => ({ hiddenCategories: new Set(), dateFrom: '', dateTo: '' });
 const ACCOMMODATION = '住宿';
 
 function sortTripItem(t) {
@@ -29,8 +36,9 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
   const [selected, setSelected] = useState(new Set());
   const [deleting, setDeleting] = useState(false);
   const [deleteProgress, setDeleteProgress] = useState(null);
+  const [showBatchEdit, setShowBatchEdit] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState(createDefaultFilters);
 
   const applyFilters = (list) => list.filter(t => {
     if (filters.hiddenCategories.has(t.category)) return false;
@@ -45,7 +53,11 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
   const pastTrips = applyFilters(allPast).sort((a, b) => sortByDateAndTime(a, b, false));
   const displayTrips = showFuture ? futureTrips : pastTrips;
   const selectableDisplayTrips = displayTrips.filter(t => !t._shared);
-  const hasActiveFilters = filters.hiddenCategories.size > 0 || filters.dateFrom || filters.dateTo;
+  const selectedTrips = Array.from(selected)
+    .map(id => trips.find(t => t.id === id))
+    .filter(t => t && !t._shared);
+  const hasActiveCategoryFilters = trips.some(t => filters.hiddenCategories.has(t.category));
+  const hasActiveFilters = hasActiveCategoryFilters || filters.dateFrom || filters.dateTo;
 
   const toggleSelect = (id) => {
     const trip = trips.find(t => t.id === id);
@@ -78,6 +90,13 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
     onDeleted();
   };
 
+  const handleBatchSaved = () => {
+    setShowBatchEdit(false);
+    setSelected(new Set());
+    setSelectMode(false);
+    onDeleted();
+  };
+
   const cancelSelectMode = () => { setSelectMode(false); setSelected(new Set()); };
 
   return (
@@ -91,12 +110,19 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
                 <button onClick={toggleSelectAll} className="text-xs text-app-fg/50 hover:text-app-fg/80 transition-colors">
                   {selectableDisplayTrips.length > 0 && selected.size === selectableDisplayTrips.length ? '取消全選' : '全選'}
                 </button>
-                {selected.size > 0 && (
-                  <button onClick={handleDeleteSelected} disabled={deleting}
-                    className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 bg-red-500/10 px-2 py-1 rounded-lg">
-                    <Trash2 className="w-3 h-3" />
-                    {deleting ? '刪除中...' : `刪除 ${selected.size}`}
-                  </button>
+                {selectedTrips.length > 0 && (
+                  <>
+                    <button onClick={() => setShowBatchEdit(true)} disabled={deleting}
+                      className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 bg-blue-500/10 px-2 py-1 rounded-lg disabled:opacity-50">
+                      <Pencil className="w-3 h-3" />
+                      編輯 {selectedTrips.length}
+                    </button>
+                    <button onClick={handleDeleteSelected} disabled={deleting}
+                      className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 bg-red-500/10 px-2 py-1 rounded-lg">
+                      <Trash2 className="w-3 h-3" />
+                      {deleting ? '刪除中...' : `刪除 ${selected.size}`}
+                    </button>
+                  </>
                 )}
                 <button onClick={cancelSelectMode} className="text-xs text-app-fg/40 hover:text-app-fg/70 px-2 py-1">取消</button>
               </>
@@ -174,7 +200,7 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
             <div className="flex flex-col items-center justify-center h-40 text-app-fg/30">
               <p className="text-sm text-app-fg/40">{showFuture ? '沒有未來行程' : '沒有過去行程'}</p>
               {!hasActiveFilters && <button onClick={onAddTrip} className="text-xs text-blue-500 mt-2 hover:text-blue-400">新增行程</button>}
-              {hasActiveFilters && <button onClick={() => setFilters(DEFAULT_FILTERS)} className="text-xs text-blue-500 mt-2 hover:text-blue-400">清除篩選</button>}
+              {hasActiveFilters && <button onClick={() => setFilters(createEmptyFilters())} className="text-xs text-blue-500 mt-2 hover:text-blue-400">清除篩選</button>}
             </div>
           ) : showFuture ? (
             (() => {
@@ -225,6 +251,15 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
             ))
           )}
         </div>
+      )}
+
+      {showBatchEdit && (
+        <BatchTripEditModal
+          trips={selectedTrips}
+          settings={settings}
+          onClose={() => setShowBatchEdit(false)}
+          onSaved={handleBatchSaved}
+        />
       )}
     </div>
   );

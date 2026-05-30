@@ -8,12 +8,88 @@ import { normalizeCountryCode } from '../lib/countryCodes';
 import { findDuplicateTrips } from '../lib/importDuplicate';
 import { formatFare, parseFareCurrency } from '../lib/tripHelpers';
 
+const SPECIAL_CATEGORIES = ['住宿', '觀光'];
+const WEEKDAY_RE = /^(sun|mon|tue|wed|thu|fri|sat|日|一|二|三|四|五|六)$/i;
+
+function cleanValue(value) {
+  const text = String(value || '').trim();
+  return text && text !== '/' ? text : '';
+}
+
+function isPlaceholderValue(value) {
+  return ['', 'N/A', 'NA', 'NIL', 'NONE', '-'].includes(String(value || '').trim().toUpperCase());
+}
+
+function parseDistanceKm(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return undefined;
+  const parsed = parseFloat(raw.replace(/\s*km$/i, '').replace(/,/g, ''));
+  return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+function applyFare(trip, currencyValue, fareValue) {
+  const currency = String(currencyValue || '').trim().toUpperCase();
+  const fare = String(fareValue || '').trim();
+  if (currency && /^[A-Z]{3}$/.test(currency)) trip.fare_currency = currency;
+  if (fare) trip.fare = fare;
+  if (!trip.fare_currency && trip.fare) {
+    const parsedFare = parseFareCurrency(trip.fare);
+    if (parsedFare.fare_currency) {
+      trip.fare_currency = parsedFare.fare_currency;
+      trip.fare = parsedFare.fare;
+    }
+  }
+}
+
+function cleanTrip(trip) {
+  Object.keys(trip).forEach(k => { if (trip[k] === '' || trip[k] === undefined) delete trip[k]; });
+  return trip;
+}
+
+function parseSpecialTrip(parts) {
+  const hasWeekday = WEEKDAY_RE.test(parts[1]?.trim() || '');
+  const categoryIndex = hasWeekday ? 2 : 1;
+  const category = parts[categoryIndex]?.trim();
+  if (!SPECIAL_CATEGORIES.includes(category)) return null;
+
+  const name = cleanValue(parts[categoryIndex + 1]);
+  if (!parts[0]?.trim() || !name) return null;
+
+  const trip = {
+    date: parts[0].trim(),
+    category,
+    service_name: name,
+    departure_station: name,
+    arrival_station: name,
+  };
+
+  const seatClass = cleanValue(parts[categoryIndex + 2]);
+  if (seatClass) trip.seat_class = seatClass;
+
+  const distance = parseDistanceKm(parts[categoryIndex + 3]);
+  if (distance !== undefined) trip.distance_km = distance;
+
+  applyFare(trip, parts[categoryIndex + 4], parts[categoryIndex + 5]);
+
+  const notes = parts.slice(categoryIndex + 6).map(cleanValue).filter(value => !isPlaceholderValue(value));
+  if (notes.length > 0) trip.notes = notes.join(' / ');
+
+  return cleanTrip(trip);
+}
+
 function parseTrip(line) {
   // Tab-separated format:
+  // Special hotel/attraction format:
+  // date  weekday  住宿/觀光  name  room/ticket  distance_km  currency  fare  notes...
+  //
+  // Transit format:
   // date  category  service_name  dep_station  dep_country  dep_time  →  arr_station  arr_country  arr_time  duration  seat_class
   // car_number  車  row_number  行  seat_number  席  route  vehicle_model  distance_km  accum_km  fare  notes...
   const parts = line.split('\t');
   if (parts.length < 8) return null;
+
+  const specialTrip = parseSpecialTrip(parts);
+  if (specialTrip) return specialTrip;
 
   const trip = {};
   let i = 0;
@@ -54,26 +130,21 @@ function parseTrip(line) {
   trip.vehicle_model = parts[i]?.trim(); i++;
 
   // distance_km: "862.5 km"
-  const distStr = parts[i]?.trim(); i++;
-  if (distStr) trip.distance_km = parseFloat(distStr.replace(' km', '').replace(',', '')) || undefined;
+  const distance = parseDistanceKm(parts[i]); i++;
+  if (distance !== undefined) trip.distance_km = distance;
 
   // accumulated km — skip
   i++;
 
   // fare
-  const parsedFare = parseFareCurrency(parts[i]?.trim());
-  if (parsedFare.fare_currency) trip.fare_currency = parsedFare.fare_currency;
-  if (parsedFare.fare) trip.fare = parsedFare.fare;
+  applyFare(trip, '', parts[i]);
   i++;
 
   // notes: join remaining
   const notes = parts.slice(i).map(s => s.trim()).filter(Boolean).join(' / ');
   if (notes) trip.notes = notes;
 
-  // Clean empty strings
-  Object.keys(trip).forEach(k => { if (trip[k] === '' || trip[k] === undefined) delete trip[k]; });
-
-  return trip;
+  return cleanTrip(trip);
 }
 
 export default function TextImportModal({ existingTrips = [], onClose, onImported }) {
@@ -135,7 +206,9 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
           </div>
         ) : (
           <div className="p-4 space-y-4 flex flex-col flex-1">
-            <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆）。建議在站名後加入 2 字母國家代碼，舊格式仍可使用：<br/>
+            <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆）。可匯入交通、住宿、觀光格式；住宿/觀光可使用：<br/>
+              <code className="text-white/60 text-[10px]">日期 星期 住宿/觀光 名稱 房型/票種 距離km 貨幣 費用 備注</code><br/>
+              交通建議在站名後加入 2 字母國家代碼，舊格式仍可使用：<br/>
               <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發國家 出發時間 → 到達站 到達國家 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價(XXX nnnn) 備注</code>
             </p>
             <textarea

@@ -10,7 +10,7 @@ export default function TripListFilter({ trips, filters, onChange, onClose, sett
     onChange({ ...filters, hiddenCategories: next });
   };
 
-  const allCatsVisible = filters.hiddenCategories.size === 0;
+  const allCatsVisible = categories.every(cat => !filters.hiddenCategories.has(cat));
   const toggleAllCats = () => onChange({
     ...filters,
     hiddenCategories: allCatsVisible ? new Set(categories) : new Set()
