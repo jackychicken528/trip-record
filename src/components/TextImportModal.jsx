@@ -4,148 +4,9 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { fillAirportCoordinatesForTrip } from '../lib/locationLookup';
-import { normalizeCountryCode } from '../lib/countryCodes';
 import { findDuplicateTrips } from '../lib/importDuplicate';
-import { formatFare, parseFareCurrency } from '../lib/tripHelpers';
-
-const SPECIAL_CATEGORIES = ['住宿', '觀光'];
-const WEEKDAY_RE = /^(sun|mon|tue|wed|thu|fri|sat|日|一|二|三|四|五|六)$/i;
-
-function cleanValue(value) {
-  const text = String(value || '').trim();
-  return text && text !== '/' ? text : '';
-}
-
-function isPlaceholderValue(value) {
-  return ['', 'N/A', 'NA', 'NIL', 'NONE', '-'].includes(String(value || '').trim().toUpperCase());
-}
-
-function parseDistanceKm(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return undefined;
-  const parsed = parseFloat(raw.replace(/\s*km$/i, '').replace(/,/g, ''));
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
-
-function applyFare(trip, currencyValue, fareValue) {
-  const currency = String(currencyValue || '').trim().toUpperCase();
-  const fare = String(fareValue || '').trim();
-  if (currency && /^[A-Z]{3}$/.test(currency)) trip.fare_currency = currency;
-  if (fare) trip.fare = fare;
-  if (!trip.fare_currency && trip.fare) {
-    const parsedFare = parseFareCurrency(trip.fare);
-    if (parsedFare.fare_currency) {
-      trip.fare_currency = parsedFare.fare_currency;
-      trip.fare = parsedFare.fare;
-    }
-  }
-}
-
-function cleanTrip(trip) {
-  Object.keys(trip).forEach(k => { if (trip[k] === '' || trip[k] === undefined) delete trip[k]; });
-  return trip;
-}
-
-function parseSpecialTrip(parts) {
-  const hasWeekday = WEEKDAY_RE.test(parts[1]?.trim() || '');
-  const categoryIndex = hasWeekday ? 2 : 1;
-  const category = parts[categoryIndex]?.trim();
-  if (!SPECIAL_CATEGORIES.includes(category)) return null;
-
-  const name = cleanValue(parts[categoryIndex + 1]);
-  if (!parts[0]?.trim() || !name) return null;
-
-  const trip = {
-    date: parts[0].trim(),
-    category,
-    service_name: name,
-    departure_station: name,
-    arrival_station: name,
-  };
-
-  const seatClass = cleanValue(parts[categoryIndex + 2]);
-  if (seatClass) trip.seat_class = seatClass;
-
-  const distance = parseDistanceKm(parts[categoryIndex + 3]);
-  if (distance !== undefined) trip.distance_km = distance;
-
-  applyFare(trip, parts[categoryIndex + 4], parts[categoryIndex + 5]);
-
-  const notes = parts.slice(categoryIndex + 6).map(cleanValue).filter(value => !isPlaceholderValue(value));
-  if (notes.length > 0) trip.notes = notes.join(' / ');
-
-  return cleanTrip(trip);
-}
-
-function parseTrip(line) {
-  // Tab-separated format:
-  // Special hotel/attraction format:
-  // date  weekday  住宿/觀光  name  room/ticket  distance_km  currency  fare  notes...
-  //
-  // Transit format:
-  // date  category  service_name  dep_station  dep_country  dep_time  →  arr_station  arr_country  arr_time  duration  seat_class
-  // car_number  車  row_number  行  seat_number  席  route  vehicle_model  distance_km  accum_km  fare  notes...
-  const parts = line.split('\t');
-  if (parts.length < 8) return null;
-
-  const specialTrip = parseSpecialTrip(parts);
-  if (specialTrip) return specialTrip;
-
-  const trip = {};
-  let i = 0;
-  trip.date = parts[i]?.trim(); i++;
-  trip.category = parts[i]?.trim(); i++;
-  trip.service_name = parts[i]?.trim(); i++;
-  trip.departure_station = parts[i]?.trim(); i++;
-
-  const departureCountry = normalizeCountryCode(parts[i]);
-  if (departureCountry) {
-    trip.departure_country = departureCountry;
-    i++;
-  }
-
-  trip.departure_time = parts[i]?.trim(); i++;
-  if (parts[i]?.trim() === '→') i++;
-
-  trip.arrival_station = parts[i]?.trim(); i++;
-
-  const arrivalCountry = normalizeCountryCode(parts[i]);
-  if (arrivalCountry) {
-    trip.arrival_country = arrivalCountry;
-    i++;
-  }
-
-  trip.arrival_time = parts[i]?.trim(); i++;
-  // duration is skipped because the app recalculates it.
-  i++;
-
-  trip.seat_class = parts[i]?.trim(); i++;
-
-  // car_number 車 row_number 行 seat_number 席
-  if (parts[i] !== undefined && parts[i + 1] === '車') { trip.car_number = parts[i]?.trim(); i += 2; }
-  if (parts[i] !== undefined && parts[i + 1] === '行') { trip.row_number = parts[i]?.trim(); i += 2; }
-  if (parts[i] !== undefined && parts[i + 1] === '席') { trip.seat_number = parts[i]?.trim(); i += 2; }
-
-  trip.route = parts[i]?.trim(); i++;
-  trip.vehicle_model = parts[i]?.trim(); i++;
-
-  // distance_km: "862.5 km"
-  const distance = parseDistanceKm(parts[i]); i++;
-  if (distance !== undefined) trip.distance_km = distance;
-
-  // accumulated km — skip
-  i++;
-
-  // fare
-  applyFare(trip, '', parts[i]);
-  i++;
-
-  // notes: join remaining
-  const notes = parts.slice(i).map(s => s.trim()).filter(Boolean).join(' / ');
-  if (notes) trip.notes = notes;
-
-  return cleanTrip(trip);
-}
+import { parseTextImportLine } from '../lib/textImport';
+import { formatFare } from '../lib/tripHelpers';
 
 export default function TextImportModal({ existingTrips = [], onClose, onImported }) {
   const [text, setText] = useState('');
@@ -163,7 +24,7 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
     const parsed = [];
     setProgress({ label: '解析行程', current: 0, total: lines.length });
     for (let i = 0; i < lines.length; i++) {
-      const trip = parseTrip(lines[i]);
+      const trip = parseTextImportLine(lines[i]);
       if (trip) parsed.push(fillAirportCoordinatesForTrip(trip));
       setProgress({ label: '解析行程', current: i + 1, total: lines.length });
       if (i % 20 === 0) await new Promise(resolve => requestAnimationFrame(resolve));
@@ -208,6 +69,8 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
           <div className="p-4 space-y-4 flex flex-col flex-1">
             <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆）。可匯入交通、住宿、觀光格式；住宿/觀光可使用：<br/>
               <code className="text-white/60 text-[10px]">日期 星期 住宿/觀光 名稱 房型/票種 距離km 貨幣 費用 備注</code><br/>
+              Excel 行程表格式可使用：<br/>
+              <code className="text-white/60 text-[10px]">日期 星期 類型 服務名 出發站 出發時間 → 到達站 到達時間 乘車時間 路線 座席 距離km 貨幣 費用 備注</code><br/>
               交通建議在站名後加入 2 字母國家代碼，舊格式仍可使用：<br/>
               <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發國家 出發時間 → 到達站 到達國家 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價(XXX nnnn) 備注</code>
             </p>

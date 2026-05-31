@@ -1,0 +1,73 @@
+<h2>Travel Stats Dashboard Direction</h2>
+<p class="subtitle">Three compact directions for the rebuilt stats page. Click one if you have a preference, or reply in the terminal with notes.</p>
+
+<div class="cards">
+  <div class="card" data-choice="a-flight-spend" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup">
+        <div class="mockup-header">A. Flight + Spend Overview</div>
+        <div class="mockup-body">
+          <div style="display:grid;grid-template-columns:1.3fr .7fr;gap:12px">
+            <div class="placeholder" style="height:110px;background:#1d4ed8;color:white;display:flex;align-items:center;justify-content:center">航空里程 Hero</div>
+            <div class="placeholder" style="height:110px;background:#14532d;color:white;display:flex;align-items:center;justify-content:center">總花費</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px">
+            <div class="placeholder">總行程</div>
+            <div class="placeholder">國家</div>
+            <div class="placeholder">總時間</div>
+            <div class="placeholder">平均花費</div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+            <div class="placeholder" style="height:90px">月度趨勢</div>
+            <div class="placeholder" style="height:90px">花費類型</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>Flight + Spend First</h3>
+      <p>Lead with the two strongest stories: aviation distance and total converted spending.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="b-map-passport" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup">
+        <div class="mockup-header">B. Passport Scoreboard</div>
+        <div class="mockup-body">
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+            <div class="placeholder" style="height:90px;background:#1d4ed8;color:white">航空</div>
+            <div class="placeholder" style="height:90px;background:#14532d;color:white">花費</div>
+            <div class="placeholder" style="height:90px;background:#9a3412;color:white">國家</div>
+          </div>
+          <div class="placeholder" style="height:120px;margin-top:10px">大洲 / 國家覆蓋</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+            <div class="placeholder" style="height:70px">年度摘要</div>
+            <div class="placeholder" style="height:70px">最常路線</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>Passport + Coverage</h3>
+      <p>Best if countries, continents, and route diversity should feel as important as money.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="c-minimal" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup">
+        <div class="mockup-header">C. Minimal Report</div>
+        <div class="mockup-body">
+          <div class="placeholder" style="height:90px;background:#1d4ed8;color:white">航空 Summary Strip</div>
+          <div class="placeholder" style="height:90px;margin-top:10px;background:#14532d;color:white">花費 Summary Strip</div>
+          <div class="placeholder" style="height:130px;margin-top:10px">年度 / 月度 Single Chart</div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>Minimal Report</h3>
+      <p>Removes most charts and keeps only a concise, low-maintenance stats report.</p>
+    </div>
+  </div>
+</div>
