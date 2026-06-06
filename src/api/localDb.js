@@ -1,3 +1,5 @@
+import { filterActiveTrips } from '../lib/trashTrips';
+
 const DB_NAME = 'trip-record-local';
 const DB_VERSION = 2;
 const STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription'];
@@ -389,7 +391,7 @@ function normalizePublicSharePayload(payload) {
       updated_date: share.updated_date,
       owner_name: share.owner_name || share.created_by || '',
     },
-    trips: (payload.trips || []).map(sanitizeSharedRecord),
+    trips: filterActiveTrips(payload.trips || []).map(sanitizeSharedRecord),
     group: sanitizeSharedRecord(payload.group) || null,
   };
 }

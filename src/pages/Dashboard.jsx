@@ -44,6 +44,7 @@ import { buildDashboardStats } from '../lib/dashboardStats';
 import { DASHBOARD_TIME_METRICS, getDashboardTimeMetric } from '../lib/dashboardTimeMetrics';
 import { convertTripFares } from '../lib/fareStats';
 import { formatDurationWithDays, getCategoryColor } from '../lib/tripHelpers';
+import { filterActiveTrips } from '../lib/trashTrips';
 
 const PLACE_TYPE_COLORS = {
   airport: 'text-sky-400',
@@ -153,7 +154,7 @@ export default function Dashboard() {
         db.entities.Trip.list('-date'),
         db.entities.TripSettings.list('-created_date', 1),
       ]);
-      setTrips(tripRows);
+      setTrips(filterActiveTrips(tripRows));
       setSettings(settingsRows[0] || null);
       setLoading(false);
     };

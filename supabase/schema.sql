@@ -99,7 +99,8 @@ begin
   from public.trip_record_records
   where owner_id = share_row.owner_id
     and store_name = 'Trip'
-    and data ->> 'trip_name' = share_row.data ->> 'group_name';
+    and data ->> 'trip_name' = share_row.data ->> 'group_name'
+    and coalesce(data ->> 'trashed_at', '') = '';
 
   if coalesce((share_row.data ->> 'include_details')::boolean, true) then
     select data - 'user_id' - 'created_by'

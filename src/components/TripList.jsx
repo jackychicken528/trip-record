@@ -6,6 +6,7 @@ import TripListFilter from './TripListFilter';
 import TripGroupList from './TripGroupList';
 import BatchTripEditModal from './BatchTripEditModal';
 import { isFutureTrip } from '../lib/tripHelpers';
+import { makeTrashUpdate } from '../lib/trashTrips';
 import { Progress } from '@/components/ui/progress';
 
 const DEFAULT_HIDDEN_CATEGORIES = ['住宿', '觀光'];
@@ -75,12 +76,12 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
   };
 
   const handleDeleteSelected = async () => {
-    if (!window.confirm(`確定刪除 ${selected.size} 筆行程？`)) return;
+    if (!window.confirm(`確定將 ${selected.size} 筆行程移到垃圾桶？`)) return;
     setDeleting(true);
     const ids = Array.from(selected).filter(id => !trips.find(t => t.id === id)?._shared);
     setDeleteProgress({ current: 0, total: ids.length });
     for (let i = 0; i < ids.length; i++) {
-      await db.entities.Trip.delete(ids[i]);
+      await db.entities.Trip.update(ids[i], makeTrashUpdate());
       setDeleteProgress({ current: i + 1, total: ids.length });
     }
     setSelected(new Set());
@@ -120,7 +121,7 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
                     <button onClick={handleDeleteSelected} disabled={deleting}
                       className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 bg-red-500/10 px-2 py-1 rounded-lg">
                       <Trash2 className="w-3 h-3" />
-                      {deleting ? '刪除中...' : `刪除 ${selected.size}`}
+                      {deleting ? '移動中...' : `移到垃圾桶 ${selected.size}`}
                     </button>
                   </>
                 )}
@@ -152,7 +153,7 @@ export default function TripList({ trips, settings, onTripClick, onAddTrip, show
         {deleteProgress && (
           <div className="mb-3 rounded-lg border border-app-fg/10 bg-app-fg/5 px-3 py-2 space-y-2">
             <div className="flex items-center justify-between text-xs text-app-fg/50">
-              <span>刪除行程</span>
+              <span>移到垃圾桶</span>
               <span>{deleteProgress.current}/{deleteProgress.total}</span>
             </div>
             <Progress value={deleteProgress.total ? Math.round((deleteProgress.current / deleteProgress.total) * 100) : 0} className="bg-app-fg/10 [&>div]:bg-red-500" />

@@ -459,7 +459,7 @@ export function tripRecordStoragePlugin() {
 
         const owner = data.User.find((user) => user.id === share.user_id);
         const trips = data.Trip
-          .filter((item) => item.user_id === share.user_id && item.trip_name === share.group_name)
+          .filter((item) => item.user_id === share.user_id && item.trip_name === share.group_name && !item.trashed_at)
           .sort((a, b) => {
             const dc = String(a.date || '').localeCompare(String(b.date || ''));
             if (dc !== 0) return dc;

@@ -2,7 +2,7 @@ import db from '@/api/localDb';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 
-import { BarChart3, Settings } from 'lucide-react';
+import { BarChart3, Settings, Trash2 } from 'lucide-react';
 import TripList from '../components/TripList';
 import TripMap from '../components/TripMap';
 import TripForm from '../components/TripForm';
@@ -11,7 +11,9 @@ import MapFilter from '../components/MapFilter';
 import TextImportModal from '../components/TextImportModal';
 import DataPortalModal from '../components/DataPortalModal';
 import TripGroupModal from '../components/TripGroupModal';
+import TrashBinModal from '../components/TrashBinModal';
 import { isFutureTrip, calcDurationMinutes } from '../lib/tripHelpers';
+import { filterActiveTrips, filterTrashedTrips } from '../lib/trashTrips';
 import TripDetail from '../components/TripDetail';
 import { getTheme, setTheme } from '../lib/theme';
 
@@ -19,7 +21,7 @@ function makeSharedTrips(payloads) {
   return payloads.flatMap((payload) => {
     const groupLabel = payload.share?.group_name || '共享行程';
     const virtualGroupName = `shared:${payload.token}:${groupLabel}`;
-    return (payload.trips || []).map((trip) => ({
+    return filterActiveTrips(payload.trips || []).map((trip) => ({
       ...trip,
       id: `shared-${payload.token}-${trip.id}`,
       _shared: true,
@@ -36,6 +38,7 @@ function makeSharedTrips(payloads) {
 
 export default function Home() {
   const [trips, setTrips] = useState([]);
+  const [trashedTrips, setTrashedTrips] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [editTrip, setEditTrip] = useState(null);
@@ -51,6 +54,7 @@ export default function Home() {
   const [showFuture, setShowFuture] = useState(true);
   const [showTextImport, setShowTextImport] = useState(false);
   const [showDataPortal, setShowDataPortal] = useState(false);
+  const [showTrashBin, setShowTrashBin] = useState(false);
   const [activeGroupName, setActiveGroupName] = useState(null);
   const [theme, setThemeState] = useState(getTheme);
   const [hiddenCategories, setHiddenCategories] = useState(new Set());
@@ -73,9 +77,10 @@ export default function Home() {
         db.entities.TripSettings.list('-created_date', 1),
       ]);
       const sharePayloads = await db.shares.listJoinedSharePayloads();
-      let ownedTrips = tripsData;
+      let ownedTrips = filterActiveTrips(tripsData);
+      setTrashedTrips(filterTrashedTrips(tripsData));
       // Auto-calculate missing durations (sequential, max 10 per load to avoid rate limits)
-      const toUpdate = tripsData.filter(t =>
+      const toUpdate = ownedTrips.filter(t =>
         !t.duration_minutes && t.departure_time && t.arrival_time
       ).slice(0, 10);
       if (toUpdate.length > 0) {
@@ -86,7 +91,9 @@ export default function Home() {
         );
           if (mins) await db.entities.Trip.update(t.id, { duration_minutes: mins });
         }
-        ownedTrips = await db.entities.Trip.list('-date');
+        const refreshedTrips = await db.entities.Trip.list('-date');
+        ownedTrips = filterActiveTrips(refreshedTrips);
+        setTrashedTrips(filterTrashedTrips(refreshedTrips));
       }
       const nextTrips = [...ownedTrips, ...makeSharedTrips(sharePayloads)];
 
@@ -254,6 +261,15 @@ export default function Home() {
         <Link to="/settings" className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow">
           <Settings className="w-4 h-4" />
         </Link>
+        <button onClick={() => setShowTrashBin(true)}
+          className="relative bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="垃圾桶">
+          <Trash2 className="w-4 h-4" />
+          {trashedTrips.length > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">
+              {trashedTrips.length > 99 ? '99+' : trashedTrips.length}
+            </span>
+          )}
+        </button>
         <button onClick={() => setShowTextImport(true)}
           className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="文字匯入">
           <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
@@ -338,6 +354,15 @@ export default function Home() {
 
       {showDataPortal && (
         <DataPortalModal existingTrips={trips} onClose={() => setShowDataPortal(false)} onImported={() => { loadData(); }} />
+      )}
+
+      {showTrashBin && (
+        <TrashBinModal
+          trips={trashedTrips}
+          settings={settings}
+          onClose={() => setShowTrashBin(false)}
+          onChanged={loadData}
+        />
       )}
 
       {activeGroupName && (

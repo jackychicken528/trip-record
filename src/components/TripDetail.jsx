@@ -5,6 +5,7 @@ import { getCategoryColor, getCategoryIcon, daysFromNow, formatDuration, formatF
 
 import BookingViewer from './BookingViewer';
 import CategoryIcon from './CategoryIcon';
+import { makeTrashUpdate } from '../lib/trashTrips';
 
 export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, inline = false }) {
   const [showPdf, setShowPdf] = useState(false);
@@ -18,9 +19,9 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
   const isPast = days < 0;
 
   const handleDelete = async () => {
-    if (!window.confirm('確定要刪除此行程嗎？')) return;
+    if (!window.confirm('確定要將此行程移到垃圾桶嗎？')) return;
     setDeleting(true);
-    await db.entities.Trip.delete(trip.id);
+    await db.entities.Trip.update(trip.id, makeTrashUpdate());
     onDelete();
   };
 
@@ -157,7 +158,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
           <>
             <button onClick={handleDelete} disabled={deleting}
               className="flex items-center gap-1.5 text-xs text-red-500 hover:text-red-400 bg-red-500/10 hover:bg-red-500/20 px-3 py-2 rounded-xl transition-colors disabled:opacity-50">
-              <Trash2 className="w-3.5 h-3.5" /> {deleting ? '刪除中…' : '刪除'}
+              <Trash2 className="w-3.5 h-3.5" /> {deleting ? '移動中…' : '移到垃圾桶'}
             </button>
             <button onClick={() => onEdit(trip)}
               className="flex items-center gap-1.5 text-xs text-white font-medium px-4 py-2 rounded-xl transition-colors"

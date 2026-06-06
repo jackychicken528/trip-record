@@ -7,6 +7,7 @@ import { fillAirportCoordinatesForTrip, isFlightTrip } from '../lib/locationLook
 import { normalizeCountryCode } from '../lib/countryCodes';
 import { findDuplicateTrips } from '../lib/importDuplicate';
 import { parseFareCurrency } from '../lib/tripHelpers';
+import { filterActiveTrips } from '../lib/trashTrips';
 
 const FIELDS = [
   'date','category','service_name','departure_station','departure_country','departure_time','departure_tz_offset',
@@ -100,7 +101,7 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
   const progressValue = progress?.total ? Math.round((progress.current / progress.total) * 100) : 0;
 
   const handleExport = async () => {
-    const trips = await db.entities.Trip.list('-date');
+    const trips = filterActiveTrips(await db.entities.Trip.list('-date'));
     const csv = tripsToCSV(trips);
     const blob = new Blob([UTF8_BOM, csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -121,7 +122,7 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
     setProgress(null);
     const text = await file.text();
     const trips = parseCSV(text).map(cleanImportedTrip);
-    const baselineTrips = existingTrips.length > 0 ? existingTrips : await db.entities.Trip.list('-date');
+    const baselineTrips = existingTrips.length > 0 ? existingTrips : filterActiveTrips(await db.entities.Trip.list('-date'));
     const { unique, duplicates } = findDuplicateTrips(trips, baselineTrips);
     let count = 0;
     let coordinateCount = 0;
