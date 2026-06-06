@@ -1,9 +1,10 @@
 import db from '@/api/localDb';
 import { useState, useEffect } from 'react';
-import { FileText, X, Plus, Trash2, Check, Edit2, Save, Share2 } from 'lucide-react';
+import { FileText, X, Plus, Trash2, Check, Edit2, Save, Share2, Download } from 'lucide-react';
 const CheckIcon = Check;
 
 import { getCategoryColor, getCategoryIcon, formatDuration, formatFare } from '../lib/tripHelpers';
+import { exportGroupedTripPdf } from '../lib/groupTripPdfExport';
 import CategoryIcon from './CategoryIcon';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -39,6 +40,8 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
   const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [shareMsg, setShareMsg] = useState('');
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportMsg, setExportMsg] = useState('');
 
   const [travellers, setTravellers] = useState([]);
   const [luggage, setLuggage] = useState([]);
@@ -127,6 +130,25 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       setShareMsg(error.message || '建立分享連結失敗');
     } finally {
       setSharing(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setExportingPdf(true);
+    setExportMsg('');
+    try {
+      await exportGroupedTripPdf({
+        displayGroupName,
+        groupTrips,
+        travellers,
+        settings,
+      });
+      setExportMsg('PDF 已開始下載');
+    } catch (error) {
+      console.error('Failed to export grouped trip PDF:', error);
+      setExportMsg(error.message || '匯出 PDF 失敗');
+    } finally {
+      setExportingPdf(false);
     }
   };
 
@@ -248,8 +270,13 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
               </div>
             )}
             {shareMsg && <p className="text-xs text-blue-400 mt-1">{shareMsg}</p>}
+            {exportMsg && <p className="text-xs text-blue-400 mt-1">{exportMsg}</p>}
           </div>
           <div className="flex items-center gap-2 mt-0.5">
+            <button onClick={handleExportPdf} disabled={exportingPdf} title="匯出完整行程及旅客名單 PDF"
+              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary} hover:text-emerald-400 hover:border-emerald-500/50 transition-colors disabled:opacity-50`}>
+              <Download className="w-3 h-3" /> {exportingPdf ? '匯出中...' : '匯出 PDF'}
+            </button>
             {isShared ? (
               <span className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary}`}>
                 共享行程
