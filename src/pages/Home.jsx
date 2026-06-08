@@ -2,7 +2,7 @@ import db from '@/api/localDb';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 
-import { BarChart3, Settings, Trash2 } from 'lucide-react';
+import { BarChart3, Maximize2, Settings, Trash2 } from 'lucide-react';
 import TripList from '../components/TripList';
 import TripMap from '../components/TripMap';
 import TripForm from '../components/TripForm';
@@ -60,6 +60,7 @@ export default function Home() {
   const [hiddenCategories, setHiddenCategories] = useState(new Set());
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [mobilePanelMode, setMobilePanelMode] = useState('half');
+  const [mapResetSignal, setMapResetSignal] = useState(0);
   const mobilePanelDrag = useRef({ active: false, startY: 0, startHeight: 0 });
 
   useEffect(() => {
@@ -225,9 +226,21 @@ export default function Home() {
     setDetailTrip(trip);
   };
 
+  const handleMapTripClick = (trip) => {
+    setShowForm(false);
+    setEditTrip(null);
+    setDetailTrip(trip);
+    if (isMobile) setMobilePanelMode('half');
+  };
+
   const handleAddTrip = () => {
     setEditTrip(null);
     setShowForm(true);
+  };
+
+  const handleFitAllTrips = () => {
+    setDetailTrip(null);
+    setMapResetSignal(signal => signal + 1);
   };
 
   const allCategories = [...new Set(trips.map(t => t.category).filter(Boolean))];
@@ -247,13 +260,24 @@ export default function Home() {
     <div className="fixed inset-0 bg-app-bg flex">
       {/* Map — always rendered so Leaflet can initialize correctly; panel covers it on mobile */}
       <div className="absolute inset-0 z-0">
-        <TripMap trips={mapTrips} settings={settings} mapStyle={mapStyle} focusedTrip={detailTrip || editTrip} />
+        <TripMap
+          trips={mapTrips}
+          settings={settings}
+          mapStyle={mapStyle}
+          focusedTrip={detailTrip || editTrip}
+          resetSignal={mapResetSignal}
+          onTripClick={handleMapTripClick}
+        />
       </div>
 
       {/* Map controls top-right */}
       <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
         <MapStylePicker value={mapStyle} onChange={setMapStyle} />
         <MapFilter categories={allCategories} hiddenCategories={hiddenCategories} onChange={setHiddenCategories} settings={settings} />
+        <button onClick={handleFitAllTrips}
+          className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="縮放至全部行程">
+          <Maximize2 className="w-4 h-4" />
+        </button>
 
         <Link to="/dashboard" className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow">
           <BarChart3 className="w-4 h-4" />

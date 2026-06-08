@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { MAP_STYLES, getCategoryColor, parseKML } from '../lib/tripHelpers';
 import { isFlightTrip } from '../lib/locationLookup';
+import { shouldFitAllTrips } from '../lib/mapFit';
 import 'leaflet/dist/leaflet.css';
 
 const GREAT_CIRCLE_MIN_POINTS = 32;
@@ -143,7 +144,7 @@ function useTripCoords(trip) {
 
 const SPECIAL_CATEGORIES = ['住宿', '觀光'];
 
-function SpecialMarker({ trip, settings }) {
+function SpecialMarker({ trip, settings, onTripClick }) {
   const lat = parseFloat(trip.departure_lat);
   const lng = parseFloat(trip.departure_lng);
   const color = getCategoryColor(trip.category, settings);
@@ -165,7 +166,14 @@ function SpecialMarker({ trip, settings }) {
     iconAnchor: [sz / 2, sz / 2],
   });
 
-  return <Marker position={[lat, lng]} icon={icon} pane={pane} />;
+  return (
+    <Marker
+      position={[lat, lng]}
+      icon={icon}
+      pane={pane}
+      eventHandlers={onTripClick ? { click: () => onTripClick(trip) } : undefined}
+    />
+  );
 }
 
 // Creates custom Leaflet panes with explicit z-indexes
@@ -192,34 +200,48 @@ function CreatePanes() {
   return null;
 }
 
-function TripLine({ trip, settings }) {
+function TripLine({ trip, settings, onTripClick }) {
   const coords = useTripCoords(trip);
   const color = getCategoryColor(trip.category, settings);
   const lineWidth = settings?.line_width || 3;
   const edgeWidth = settings?.line_edge_width ?? 1;
   if (!coords || coords.length === 0) return null;
+  const clickHandlers = onTripClick ? { click: () => onTripClick(trip) } : undefined;
   return (
     <>
       {edgeWidth > 0 && (
-        <Polyline positions={coords} pathOptions={{ color: '#000000', weight: lineWidth + edgeWidth * 2, opacity: 0.7 }} pane="tripLines" />
+        <Polyline
+          positions={coords}
+          pathOptions={{ color: '#000000', weight: lineWidth + edgeWidth * 2, opacity: 0.7 }}
+          pane="tripLines"
+          eventHandlers={clickHandlers}
+        />
       )}
-      <Polyline positions={coords} pathOptions={{ color, weight: lineWidth, opacity: 1 }} pane="tripLines" />
+      <Polyline
+        positions={coords}
+        pathOptions={{ color, weight: lineWidth, opacity: 1 }}
+        pane="tripLines"
+        eventHandlers={clickHandlers}
+      />
     </>
   );
 }
 
-function TripMarkers({ trip, settings }) {
+function TripMarkers({ trip, settings, onTripClick }) {
   const coords = useTripCoords(trip);
   const pointSize = settings?.point_size || 5;
   if (!coords || coords.length === 0) return null;
   const start = coords[0];
   const end = coords[coords.length - 1];
+  const clickHandlers = onTripClick ? { click: () => onTripClick(trip) } : undefined;
   return (
     <>
       <CircleMarker center={start} radius={pointSize} pane="tripMarkers"
-        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }} />
+        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }}
+        eventHandlers={clickHandlers} />
       <CircleMarker center={end} radius={pointSize} pane="tripMarkers"
-        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }} />
+        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }}
+        eventHandlers={clickHandlers} />
     </>
   );
 }
@@ -239,16 +261,30 @@ function getTripBoundsKey(trips) {
   return points.sort().join('|');
 }
 
-function FitBounds({ boundsKey, focusedTrip }) {
+function FitBounds({ boundsKey, focusedTrip, resetSignal }) {
   const map = useMap();
+  const previousFocusedTripId = useRef(null);
+  const previousResetSignal = useRef(resetSignal);
+
   useEffect(() => {
-    if (focusedTrip) return; // handled by FocusTrip
+    const nextFocusedTripId = focusedTrip?.id || null;
+    const resetSignalChanged = resetSignal !== previousResetSignal.current;
+    const shouldFit = shouldFitAllTrips({
+      focusedTrip,
+      previousFocusedTripId: previousFocusedTripId.current,
+      resetSignalChanged,
+    });
+
+    previousFocusedTripId.current = nextFocusedTripId;
+    previousResetSignal.current = resetSignal;
+
+    if (!shouldFit) return; // focused trips are handled by FocusTrip
     const points = boundsKey
       ? boundsKey.split('|').map(point => point.split(',').map(Number))
       : [];
     if (points.length >= 2) map.fitBounds(points, { padding: [50, 50] });
     else if (points.length === 1) map.setView(points[0], 6);
-  }, [boundsKey, focusedTrip, map]);
+  }, [boundsKey, focusedTrip, map, resetSignal]);
   return null;
 }
 
@@ -270,7 +306,7 @@ function FocusTrip({ trip }) {
   return null;
 }
 
-export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTrip = null }) {
+export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTrip = null, resetSignal = 0, onTripClick }) {
   const tileUrl = MAP_STYLES[mapStyle] || MAP_STYLES.dark;
   const displayTrips = focusedTrip ? trips.filter(t => t.id === focusedTrip.id) : trips;
   const boundsKey = useMemo(() => getTripBoundsKey(trips), [trips]);
@@ -278,11 +314,17 @@ export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTri
     <MapContainer center={[30, 120]} zoom={4} className="w-full h-full" style={{ background: '#0f172a' }} zoomControl={false}>
       <MapTileUpdater tileUrl={tileUrl} />
       <CreatePanes />
-      <FitBounds boundsKey={boundsKey} focusedTrip={focusedTrip} />
+      <FitBounds boundsKey={boundsKey} focusedTrip={focusedTrip} resetSignal={resetSignal} />
       {focusedTrip && <FocusTrip trip={focusedTrip} />}
-      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => <TripLine key={`line-${trip.id}`} trip={trip} settings={settings} />)}
-      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => <TripMarkers key={`markers-${trip.id}`} trip={trip} settings={settings} />)}
-      {displayTrips.filter(t => SPECIAL_CATEGORIES.includes(t.category)).map(trip => <SpecialMarker key={`special-${trip.id}`} trip={trip} settings={settings} />)}
+      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
+        <TripLine key={`line-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} />
+      ))}
+      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
+        <TripMarkers key={`markers-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} />
+      ))}
+      {displayTrips.filter(t => SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
+        <SpecialMarker key={`special-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} />
+      ))}
     </MapContainer>
   );
 }
