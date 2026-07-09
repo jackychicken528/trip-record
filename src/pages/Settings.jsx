@@ -1,8 +1,8 @@
 import db from '@/api/localDb';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 
-import { ArrowLeft, Check, LogOut, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2, LogOut, Plus, Trash2 } from 'lucide-react';
 import CategoryIcon from '../components/CategoryIcon';
 import { useAuth } from '@/lib/AuthContext';
 
@@ -47,6 +47,8 @@ export default function Settings() {
   const [theme, setThemeState] = useState('dark');
   const [specialIconSize, setSpecialIconSize] = useState(28);
 
+  const isInitialLoad = useRef(true);
+
   useEffect(() => {
     const load = async () => {
       const data = await db.entities.TripSettings.list('-created_date', 1);
@@ -67,6 +69,47 @@ export default function Settings() {
     };
     load();
   }, []);
+
+  // Apply theme immediately when it changes
+  useEffect(() => {
+    setTheme(theme);
+  }, [theme]);
+
+  // Auto-save whenever any setting changes (debounced)
+  useEffect(() => {
+    if (isInitialLoad.current) {
+      isInitialLoad.current = false;
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setSaving(true);
+      try {
+        const data = {
+          theme,
+          map_style: theme === 'light' ? 'plain' : mapStyle,
+          line_width: lineWidth,
+          line_edge_width: lineEdgeWidth,
+          point_size: pointSize,
+          special_icon_size: specialIconSize,
+          categories,
+          base_currency: baseCurrency,
+          advance_mode: advanceMode,
+        };
+        if (settings?.id) {
+          await db.entities.TripSettings.update(settings.id, data);
+        } else {
+          const created = await db.entities.TripSettings.create(data);
+          setSettings(created);
+        }
+        toast.success('設定已儲存');
+      } finally {
+        setSaving(false);
+      }
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, categories, baseCurrency, advanceMode]);
 
   const updateCategoryColor = (index, color) => {
     setCategories(prev => prev.map((c, i) => i === index ? { ...c, color } : c));
@@ -92,45 +135,37 @@ export default function Settings() {
     setCategories(prev => prev.filter((_, i) => i !== index));
   };
 
-  const handleSave = async () => {
-    setSaving(true);
-    const data = { theme, map_style: theme === 'light' ? 'plain' : mapStyle, line_width: lineWidth, line_edge_width: lineEdgeWidth, point_size: pointSize, special_icon_size: specialIconSize, categories, base_currency: baseCurrency, advance_mode: advanceMode };
-    setTheme(theme);
-    if (settings?.id) {
-      await db.entities.TripSettings.update(settings.id, data);
-    } else {
-      const created = await db.entities.TripSettings.create(data);
-      setSettings(created);
-    }
-    setSaving(false);
-    toast.success('設定已儲存');
-  };
-
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-slate-950 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-slate-700 border-t-blue-500 rounded-full animate-spin" />
+      <div className="fixed inset-0 bg-app-bg flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-app-fg/20 border-t-blue-500 rounded-full animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="fixed inset-0 bg-slate-950 overflow-y-auto">
+    <div className="fixed inset-0 bg-app-bg overflow-y-auto">
       <div className="max-w-lg mx-auto px-4 py-6">
         <div className="flex items-center gap-3 mb-6">
-          <Link to="/" className="text-white/40 hover:text-white transition-colors">
+          <Link to="/" className="text-app-fg/40 hover:text-app-fg transition-colors">
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <h1 className="text-xl font-bold text-white">設定</h1>
+          <h1 className="text-xl font-bold text-app-fg">設定</h1>
+          {saving && (
+            <span className="flex items-center gap-1 text-xs text-app-fg/35">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              儲存中...
+            </span>
+          )}
         </div>
 
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4">
+        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-sm font-medium text-white/70">帳戶</h2>
-              <p className="text-xs text-white/30 mt-0.5 truncate">{user?.email}</p>
+              <h2 className="text-sm font-medium text-app-fg/70">帳戶</h2>
+              <p className="text-xs text-app-fg/30 mt-0.5 truncate">{user?.email}</p>
             </div>
-            <Button type="button" variant="ghost" onClick={logout} className="text-white/60 hover:text-white">
+            <Button type="button" variant="ghost" onClick={logout} className="text-app-fg/60 hover:text-app-fg">
               <LogOut className="w-4 h-4 mr-2" />
               登出
             </Button>
@@ -138,32 +173,32 @@ export default function Settings() {
         </div>
 
         {/* Theme */}
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4">
+        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-medium text-white/70">介面主題</h2>
-              <p className="text-xs text-white/30 mt-0.5">深色模式使用深色地圖，亮色模式使用簡約地圖</p>
+              <h2 className="text-sm font-medium text-app-fg/70">介面主題</h2>
+              <p className="text-xs text-app-fg/30 mt-0.5">深色模式使用深色地圖，亮色模式使用簡約地圖</p>
             </div>
-            <div className="flex bg-white/10 rounded-lg p-0.5 gap-0.5">
+            <div className="flex bg-app-fg/10 rounded-lg p-0.5 gap-0.5">
               <button
                 onClick={() => setThemeState('dark')}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  theme === 'dark' ? 'bg-slate-700 text-white' : 'text-white/40 hover:text-white/70'
+                  theme === 'dark' ? 'bg-slate-700 text-white' : 'text-app-fg/40 hover:text-app-fg/70'
                 }`}>深色</button>
               <button
                 onClick={() => setThemeState('light')}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  theme === 'light' ? 'bg-white text-slate-900' : 'text-white/40 hover:text-white/70'
+                  theme === 'light' ? 'bg-white text-slate-900' : 'text-app-fg/40 hover:text-app-fg/70'
                 }`}>亮色</button>
             </div>
           </div>
         </div>
 
         {/* Base Currency */}
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4">
-          <h2 className="text-sm font-medium text-white/70 mb-3">基準貨幣（用於統計換算）</h2>
+        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
+          <h2 className="text-sm font-medium text-app-fg/70 mb-3">基準貨幣（用於統計換算）</h2>
           <Select value={baseCurrency} onValueChange={setBaseCurrency}>
-            <SelectTrigger className="bg-white/5 border-white/10 text-white">
+            <SelectTrigger className="bg-app-fg/5 border-app-fg/10 text-app-fg">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -173,10 +208,10 @@ export default function Settings() {
         </div>
 
         {/* Map Style */}
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4">
-          <h2 className="text-sm font-medium text-white/70 mb-3">地圖風格</h2>
+        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
+          <h2 className="text-sm font-medium text-app-fg/70 mb-3">地圖風格</h2>
           <Select value={mapStyle} onValueChange={setMapStyle}>
-            <SelectTrigger className="bg-white/5 border-white/10 text-white">
+            <SelectTrigger className="bg-app-fg/5 border-app-fg/10 text-app-fg">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -188,12 +223,12 @@ export default function Settings() {
         </div>
 
         {/* Map Line & Point */}
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4 space-y-5">
-          <h2 className="text-sm font-medium text-white/70">地圖樣式</h2>
+        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4 space-y-5">
+          <h2 className="text-sm font-medium text-app-fg/70">地圖樣式</h2>
           <div>
             <div className="flex justify-between mb-2">
-              <Label className="text-white/50 text-xs">路線寬度</Label>
-              <span className="text-xs text-white/70 font-mono">{lineWidth} px</span>
+              <Label className="text-app-fg/50 text-xs">路線寬度</Label>
+              <span className="text-xs text-app-fg/70 font-mono">{lineWidth} px</span>
             </div>
             <input
               type="range" min={1} max={10} step={0.5}
@@ -204,8 +239,8 @@ export default function Settings() {
           </div>
           <div>
             <div className="flex justify-between mb-2">
-              <Label className="text-white/50 text-xs">路線邊緣寬度（黑色描邊）</Label>
-              <span className="text-xs text-white/70 font-mono">{lineEdgeWidth} px</span>
+              <Label className="text-app-fg/50 text-xs">路線邊緣寬度（黑色描邊）</Label>
+              <span className="text-xs text-app-fg/70 font-mono">{lineEdgeWidth} px</span>
             </div>
             <input
               type="range" min={0} max={5} step={0.5}
@@ -216,8 +251,8 @@ export default function Settings() {
           </div>
           <div>
             <div className="flex justify-between mb-2">
-              <Label className="text-white/50 text-xs">站點大小</Label>
-              <span className="text-xs text-white/70 font-mono">{pointSize} px</span>
+              <Label className="text-app-fg/50 text-xs">站點大小</Label>
+              <span className="text-xs text-app-fg/70 font-mono">{pointSize} px</span>
             </div>
             <input
               type="range" min={2} max={15} step={0.5}
@@ -228,8 +263,8 @@ export default function Settings() {
           </div>
           <div>
             <div className="flex justify-between mb-2">
-              <Label className="text-white/50 text-xs">住宿/觀光圖示大小</Label>
-              <span className="text-xs text-white/70 font-mono">{specialIconSize} px</span>
+              <Label className="text-app-fg/50 text-xs">住宿/觀光圖示大小</Label>
+              <span className="text-xs text-app-fg/70 font-mono">{specialIconSize} px</span>
             </div>
             <input
               type="range" min={16} max={48} step={1}
@@ -241,26 +276,26 @@ export default function Settings() {
         </div>
 
         {/* Transport Categories */}
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4">
-          <h2 className="text-sm font-medium text-white/70 mb-3">交通類型與顏色</h2>
+        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
+          <h2 className="text-sm font-medium text-app-fg/70 mb-3">交通類型與顏色</h2>
 
           <div className="space-y-3 mb-4">
             {categories.map((cat, index) => (
               <div key={cat.name} className="space-y-1.5">
                 <div className="flex items-center gap-3">
                   <div className="w-2 h-6 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
-                  <span className="text-sm text-white flex-1">{cat.name}</span>
+                  <span className="text-sm text-app-fg flex-1">{cat.name}</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
                       value={cat.color}
                       onChange={e => updateCategoryColor(index, e.target.value)}
-                      className="w-7 h-7 rounded border border-white/10 cursor-pointer bg-transparent"
+                      className="w-7 h-7 rounded border border-app-fg/10 cursor-pointer bg-transparent"
                     />
                     <Input
                       value={cat.color}
                       onChange={e => updateCategoryColor(index, e.target.value)}
-                      className="bg-white/5 border-white/10 text-white text-xs w-20 h-7"
+                      className="bg-app-fg/5 border-app-fg/10 text-app-fg text-xs w-20 h-7"
                     />
                     {!cat.is_default && (
                       <button onClick={() => removeCategory(index)} className="text-red-400/60 hover:text-red-400 transition-colors">
@@ -280,9 +315,9 @@ export default function Settings() {
                       className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all ${
                         (cat.icon || 'circle') === ic.key
                           ? 'bg-blue-600/30 border border-blue-500/60'
-                          : 'bg-white/5 border border-white/10 hover:bg-white/10'
+                          : 'bg-app-fg/5 border border-app-fg/10 hover:bg-app-fg/10 text-app-fg/35'
                       }`}
-                      style={{ color: (cat.icon || 'circle') === ic.key ? cat.color : 'rgba(255,255,255,0.4)' }}
+                      style={{ color: (cat.icon || 'circle') === ic.key ? cat.color : undefined }}
                     >
                       <CategoryIcon icon={ic.key} className="w-3.5 h-3.5" />
                     </button>
@@ -292,21 +327,21 @@ export default function Settings() {
             ))}
           </div>
 
-          <div className="border-t border-white/10 pt-3">
-            <p className="text-xs text-white/30 mb-2">新增交通類型</p>
+          <div className="border-t border-app-fg/10 pt-3">
+            <p className="text-xs text-app-fg/30 mb-2">新增交通類型</p>
             <div className="flex gap-2">
               <Input
                 value={newCatName}
                 onChange={e => setNewCatName(e.target.value)}
                 placeholder="類型名稱"
-                className="bg-white/5 border-white/10 text-white text-sm h-8 flex-1"
+                className="bg-app-fg/5 border-app-fg/10 text-app-fg text-sm h-8 flex-1"
                 onKeyDown={e => e.key === 'Enter' && addCategory()}
               />
               <input
                 type="color"
                 value={newCatColor}
                 onChange={e => setNewCatColor(e.target.value)}
-                className="w-8 h-8 rounded border border-white/10 cursor-pointer bg-transparent flex-shrink-0"
+                className="w-8 h-8 rounded border border-app-fg/10 cursor-pointer bg-transparent flex-shrink-0"
               />
               <Button size="sm" onClick={addCategory} disabled={!newCatName.trim()} className="h-8 bg-blue-600/70 hover:bg-blue-600 text-white px-3">
                 <Plus className="w-3.5 h-3.5" />
@@ -316,25 +351,21 @@ export default function Settings() {
         </div>
 
         {/* Advance Mode */}
-        <div className="bg-white/5 border border-white/10 rounded-xl p-4 mb-4">
+        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-medium text-white/70">進階模式</h2>
-              <p className="text-xs text-white/30 mt-0.5">在行程卡片顯示 KML/GeoJSON 上傳狀態</p>
+              <h2 className="text-sm font-medium text-app-fg/70">進階模式</h2>
+              <p className="text-xs text-app-fg/30 mt-0.5">在行程卡片顯示 KML/GeoJSON 上傳狀態</p>
             </div>
             <button
               onClick={() => setAdvanceMode(v => !v)}
-              className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${advanceMode ? 'bg-blue-600' : 'bg-white/20'}`}>
+              className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${advanceMode ? 'bg-blue-600' : 'bg-app-fg/20'}`}>
               <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${advanceMode ? 'translate-x-5' : ''}`} />
             </button>
           </div>
         </div>
 
-        <Button onClick={handleSave} disabled={saving} className="w-full bg-blue-600 hover:bg-blue-500 text-white mb-3">
-          {saving ? '儲存中...' : <><Check className="w-4 h-4 mr-1" /> 儲存設定</>}
-        </Button>
-
-        <p className="text-center text-xs text-white/30">本地版不需要登入。</p>
+        <p className="text-center text-xs text-app-fg/30">設定會自動儲存。</p>
       </div>
     </div>
   );
