@@ -31,14 +31,14 @@ export function normalizeLatLng(point) {
   return [lat, lng];
 }
 
-export function buildRoutingUrl(mode, startPoint, endPoint) {
+export function buildRoutingUrl(mode, startPoint, endPoint, viaPoints = []) {
   const config = ROUTE_MODES[mode];
-  const start = normalizeLatLng(startPoint);
-  const end = normalizeLatLng(endPoint);
-  if (!config?.serviceUrl || !config.profile || !start || !end) return null;
+  const points = [startPoint, ...(Array.isArray(viaPoints) ? viaPoints : []), endPoint]
+    .map(normalizeLatLng);
+  if (!config?.serviceUrl || !config.profile || points.some(point => !point)) return null;
 
   const baseUrl = config.serviceUrl.replace(/\/$/, '');
-  const coordinates = `${start[1]},${start[0]};${end[1]},${end[0]}`;
+  const coordinates = points.map(([lat, lng]) => `${lng},${lat}`).join(';');
   const params = new URLSearchParams({
     overview: 'full',
     geometries: 'geojson',
@@ -48,11 +48,14 @@ export function buildRoutingUrl(mode, startPoint, endPoint) {
   return `${baseUrl}/${config.profile}/${coordinates}?${params}`;
 }
 
-export async function fetchGeneratedRoute(mode, startPoint, endPoint, fetchImpl = fetch) {
-  const url = buildRoutingUrl(mode, startPoint, endPoint);
+export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsOrFetch = [], fetchImpl = fetch) {
+  // Keep the previous four-argument form working for callers that inject fetch.
+  const viaPoints = typeof viaPointsOrFetch === 'function' ? [] : viaPointsOrFetch;
+  const request = typeof viaPointsOrFetch === 'function' ? viaPointsOrFetch : fetchImpl;
+  const url = buildRoutingUrl(mode, startPoint, endPoint, viaPoints);
   if (!url) throw new Error('請先設定有效的起點和終點。');
 
-  const response = await fetchImpl(url, { headers: { Accept: 'application/json' } });
+  const response = await request(url, { headers: { Accept: 'application/json' } });
   if (!response.ok) throw new Error(`路線服務暫時無法使用（${response.status}）。`);
 
   const payload = await response.json();
@@ -86,6 +89,37 @@ export function calculateRouteDistanceKm(coordinates) {
     distance += 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
   }
   return distance;
+}
+
+function closestRouteCoordinateIndex(coordinates, point) {
+  const normalizedPoint = normalizeLatLng(point);
+  if (!Array.isArray(coordinates) || coordinates.length === 0 || !normalizedPoint) return -1;
+  const [pointLat, pointLng] = normalizedPoint;
+  const longitudeScale = Math.cos(pointLat * Math.PI / 180);
+  let closestIndex = -1;
+  let closestDistance = Infinity;
+
+  coordinates.forEach((coordinate, index) => {
+    const normalizedCoordinate = normalizeLatLng([coordinate?.[1], coordinate?.[0]]);
+    if (!normalizedCoordinate) return;
+    const [lat, lng] = normalizedCoordinate;
+    const distance = (lat - pointLat) ** 2 + ((lng - pointLng) * longitudeScale) ** 2;
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestIndex = index;
+    }
+  });
+  return closestIndex;
+}
+
+export function findViaInsertionIndex(routeCoordinates, viaPoints, point) {
+  const pointIndex = closestRouteCoordinateIndex(routeCoordinates, point);
+  if (pointIndex < 0 || !Array.isArray(viaPoints)) return Array.isArray(viaPoints) ? viaPoints.length : 0;
+  return viaPoints.reduce((insertionIndex, viaPoint) => (
+    closestRouteCoordinateIndex(routeCoordinates, viaPoint) <= pointIndex
+      ? insertionIndex + 1
+      : insertionIndex
+  ), 0);
 }
 
 export function resolveTripDistanceKm(existingDistance, generatedDistance) {

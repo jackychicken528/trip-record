@@ -203,7 +203,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     setGeneratedRouteMode(null);
   };
 
-  const handleGeneratedRoute = async ({ mode, geojson, distanceKm, startPoint, endPoint, startName, endName }) => {
+  const handleGeneratedRoute = async ({ mode, geojson, distanceKm, startPoint, endPoint }) => {
     const hadExistingDistance = form.distance_km !== undefined
       && form.distance_km !== null
       && String(form.distance_km).trim() !== '';
@@ -218,8 +218,6 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
         kml_url: upload.file_url || '',
         kml_file_name: upload.file_name || fileName,
         kml_stored_file_name: upload.stored_file_name || '',
-        departure_station: startName || prev.departure_station,
-        arrival_station: endName || prev.arrival_station,
         departure_lat: String(startPoint[0]),
         departure_lng: String(startPoint[1]),
         arrival_lat: String(endPoint[0]),
@@ -229,8 +227,8 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       setAutoReusedFrom(null);
       setGeneratedRouteMode(mode);
       setCoordLookupMsg(hadExistingDistance
-        ? '已從地圖更新起點及終點；已保留原有里程。'
-        : '已從地圖更新起點、終點及路線距離（小數點後 1 位）。');
+        ? '已從地圖更新起點及終點座標；已保留站名及原有里程。'
+        : '已從地圖更新起點、終點座標及路線距離；已保留站名。');
       setRouteBuilderOpen(false);
     } catch (error) {
       console.error('Generated route upload failed:', error);

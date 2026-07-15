@@ -1,5 +1,6 @@
-import { useMemo, useState, useEffect } from 'react';
-import { MapContainer, TileLayer, CircleMarker, Polyline, useMap, useMapEvents } from 'react-leaflet';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { MapContainer, TileLayer, CircleMarker, Marker, Polyline, useMap, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
 import { Car, LoaderCircle, MapPin, PencilLine, Search, TrainFront, Trash2, Undo2, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import {
   calculateRouteDistanceKm,
   createRouteGeoJSON,
   fetchGeneratedRoute,
+  findViaInsertionIndex,
   normalizeLatLng,
   searchOsmPlaces,
 } from '../lib/routeBuilder';
@@ -19,9 +21,94 @@ const MODE_ICONS = {
   custom: PencilLine,
 };
 
-function MapInteraction({ mode, activeEndpoint, onPoint }) {
+const VIA_ICON = L.divIcon({
+  className: '',
+  html: '<div style="width:18px;height:18px;border-radius:50%;background:#f59e0b;border:3px solid white;box-shadow:0 1px 5px rgba(0,0,0,.65);cursor:grab"></div>',
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+});
+
+function DraggableRouteLine({ positions, disabled, suppressMapClickRef, onDraftPoint, onDropPoint }) {
+  const map = useMap();
+  const activeDrag = useRef(null);
+
+  const stopDrag = () => {
+    const active = activeDrag.current;
+    if (!active) return null;
+    map.off('mousemove', active.handleMove);
+    map.off('touchmove', active.handleMove);
+    map.off('mouseup', active.handleMapUp);
+    map.off('touchend', active.handleMapUp);
+    document.removeEventListener('mouseup', active.handleDocumentUp);
+    document.removeEventListener('touchend', active.handleDocumentUp);
+    if (active.restoreMapDragging) map.dragging.enable();
+    activeDrag.current = null;
+    return active.lastPoint;
+  };
+
+  useEffect(() => () => {
+    stopDrag();
+  }, [map]);
+
+  const beginDrag = event => {
+    if (disabled || activeDrag.current) return;
+    suppressMapClickRef.current = true;
+    if (event.originalEvent) {
+      L.DomEvent.stopPropagation(event.originalEvent);
+      L.DomEvent.preventDefault(event.originalEvent);
+    }
+    const startPoint = [event.latlng.lat, event.latlng.lng];
+    const restoreMapDragging = map.dragging.enabled();
+    if (restoreMapDragging) map.dragging.disable();
+
+    const finish = () => {
+      const point = stopDrag();
+      onDraftPoint(null);
+      if (point) onDropPoint(point);
+      window.setTimeout(() => {
+        suppressMapClickRef.current = false;
+      }, 0);
+    };
+    const handleMove = moveEvent => {
+      const point = [moveEvent.latlng.lat, moveEvent.latlng.lng];
+      if (activeDrag.current) activeDrag.current.lastPoint = point;
+      onDraftPoint(point);
+    };
+    const handleMapUp = () => finish();
+    const handleDocumentUp = () => finish();
+
+    activeDrag.current = {
+      lastPoint: startPoint,
+      restoreMapDragging,
+      handleMove,
+      handleMapUp,
+      handleDocumentUp,
+    };
+    onDraftPoint(startPoint);
+    map.on('mousemove', handleMove);
+    map.on('touchmove', handleMove);
+    map.on('mouseup', handleMapUp);
+    map.on('touchend', handleMapUp);
+    document.addEventListener('mouseup', handleDocumentUp);
+    document.addEventListener('touchend', handleDocumentUp);
+  };
+
+  return (
+    <Polyline
+      positions={positions}
+      pathOptions={{ color: '#000000', weight: 24, opacity: 0, interactive: !disabled }}
+      eventHandlers={{ mousedown: beginDrag, touchstart: beginDrag }}
+    />
+  );
+}
+
+function MapInteraction({ mode, activeEndpoint, suppressMapClickRef, onPoint }) {
   useMapEvents({
     click(event) {
+      if (suppressMapClickRef.current) {
+        suppressMapClickRef.current = false;
+        return;
+      }
       onPoint([event.latlng.lat, event.latlng.lng], mode === 'custom' ? 'custom' : activeEndpoint);
     },
   });
@@ -68,10 +155,13 @@ export default function RouteBuilderModal({
   const [endQuery, setEndQuery] = useState(initialEndName);
   const [activeEndpoint, setActiveEndpoint] = useState('start');
   const [routeResult, setRouteResult] = useState(null);
+  const [viaPoints, setViaPoints] = useState([]);
+  const [draftViaPoint, setDraftViaPoint] = useState(null);
   const [customPoints, setCustomPoints] = useState([]);
   const [searchState, setSearchState] = useState({ endpoint: null, loading: false, results: [] });
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
+  const suppressMapClickRef = useRef(false);
   const isDark = !document.documentElement.classList.contains('theme-light');
   const themedInputCls = isDark
     ? 'border-white/15 bg-white/5 text-white placeholder:text-white/30'
@@ -95,6 +185,8 @@ export default function RouteBuilderModal({
   const chooseMode = nextMode => {
     setMode(nextMode);
     setRouteResult(null);
+    setViaPoints([]);
+    setDraftViaPoint(null);
     setCustomPoints([]);
     setError('');
   };
@@ -150,19 +242,17 @@ export default function RouteBuilderModal({
     if (endpoint === 'start') {
       setStartPoint(point);
       setStartCoordinateInputs({ lat: point[0], lng: point[1] });
-      setStartQuery(result.label);
       setActiveEndpoint('end');
     } else {
       setEndPoint(point);
       setEndCoordinateInputs({ lat: point[0], lng: point[1] });
-      setEndQuery(result.label);
       setActiveEndpoint('start');
     }
     setRouteResult(null);
     setSearchState({ endpoint: null, loading: false, results: [] });
   };
 
-  const generateRoute = async () => {
+  const generateRoute = async (nextViaPoints = viaPoints) => {
     if (!startPoint || !endPoint) {
       setError('請先搜尋地點、輸入座標，或在地圖點選起點和終點。');
       return;
@@ -170,12 +260,33 @@ export default function RouteBuilderModal({
     setWorking(true);
     setError('');
     try {
-      setRouteResult(await fetchGeneratedRoute(mode, startPoint, endPoint));
+      const result = await fetchGeneratedRoute(mode, startPoint, endPoint, nextViaPoints);
+      setRouteResult(result);
+      setViaPoints(nextViaPoints);
     } catch (routeError) {
       setError(routeError.message || '無法產生路線。');
     } finally {
       setWorking(false);
     }
+  };
+
+  const updateViaPoints = nextViaPoints => {
+    if (working) return;
+    if (routeResult) generateRoute(nextViaPoints);
+    else setViaPoints(nextViaPoints);
+  };
+
+  const addViaPoint = point => {
+    if (!routeResult || working) return;
+    const insertAt = findViaInsertionIndex(routeResult.coordinates, viaPoints, point);
+    const nextViaPoints = [...viaPoints];
+    nextViaPoints.splice(insertAt, 0, point);
+    generateRoute(nextViaPoints);
+  };
+
+  const moveViaPoint = (index, point) => {
+    const nextViaPoints = viaPoints.map((viaPoint, viaIndex) => viaIndex === index ? point : viaPoint);
+    updateViaPoints(nextViaPoints);
   };
 
   const useRoute = async () => {
@@ -195,8 +306,8 @@ export default function RouteBuilderModal({
     const geojson = createRouteGeoJSON({
       mode,
       coordinates,
-      startName: startQuery.trim(),
-      endName: endQuery.trim(),
+      startName: initialStartName.trim(),
+      endName: initialEndName.trim(),
       distanceKm,
       durationSeconds: routeResult?.durationSeconds,
     });
@@ -210,8 +321,6 @@ export default function RouteBuilderModal({
         distanceKm,
         startPoint: [first[1], first[0]],
         endPoint: [last[1], last[0]],
-        startName: startQuery.trim(),
-        endName: endQuery.trim(),
       });
     } catch (saveError) {
       setError(saveError.message || '儲存路線檔案失敗。');
@@ -300,9 +409,20 @@ export default function RouteBuilderModal({
               <Button type="button" size="sm" variant="outline" onClick={() => setCustomPoints([])} disabled={customPoints.length === 0} className={`h-8 text-xs ${themedOutlineButtonCls} ${isDark ? 'text-red-300' : 'text-red-700'}`}><Trash2 className="w-3.5 h-3.5 mr-1" />清除</Button>
             </div>
           ) : (
-            <div className="grid sm:grid-cols-2 gap-3">
-              {endpointEditor('start', '起點', startCoordinateInputs, startQuery, setStartQuery)}
-              {endpointEditor('end', '終點', endCoordinateInputs, endQuery, setEndQuery)}
+            <div className="space-y-3">
+              <div className="grid sm:grid-cols-2 gap-3">
+                {endpointEditor('start', '起點', startCoordinateInputs, startQuery, setStartQuery)}
+                {endpointEditor('end', '終點', endCoordinateInputs, endQuery, setEndQuery)}
+              </div>
+              <div className="rounded-xl border border-app-fg/10 bg-app-fg/5 p-3 flex flex-wrap items-center gap-2">
+                <p className="text-xs text-app-fg/60 flex-1 min-w-[240px]">
+                  {routeResult
+                    ? `拖曳地圖上的路線以加入途經點；橙色途經點也可再次拖曳。目前有 ${viaPoints.length} 個途經點。`
+                    : '搜尋只會定位座標，不會更改行程內的出發站及到達站名稱。產生路線後可拖曳路線加入途經點。'}
+                </p>
+                <Button type="button" size="sm" variant="outline" onClick={() => updateViaPoints(viaPoints.slice(0, -1))} disabled={viaPoints.length === 0 || working} className={`h-8 text-xs ${themedOutlineButtonCls}`}><Undo2 className="w-3.5 h-3.5 mr-1" />移除上一個</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => updateViaPoints([])} disabled={viaPoints.length === 0 || working} className={`h-8 text-xs ${themedOutlineButtonCls} ${isDark ? 'text-red-300' : 'text-red-700'}`}><Trash2 className="w-3.5 h-3.5 mr-1" />清除途經點</Button>
+              </div>
             </div>
           )}
 
@@ -312,11 +432,35 @@ export default function RouteBuilderModal({
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
               />
-              <MapInteraction mode={mode} activeEndpoint={activeEndpoint} onPoint={handleMapPoint} />
+              <MapInteraction mode={mode} activeEndpoint={activeEndpoint} suppressMapClickRef={suppressMapClickRef} onPoint={handleMapPoint} />
               {mode !== 'custom' && <FitRoute points={mapPoints} fitKey={fitKey} />}
               {routeLine.length >= 2 && <Polyline positions={routeLine} pathOptions={{ color: mode === 'train' ? '#8b5cf6' : mode === 'road' ? '#2563eb' : '#f59e0b', weight: 5, opacity: 0.9 }} />}
+              {mode !== 'custom' && routeLine.length >= 2 && (
+                <DraggableRouteLine
+                  positions={routeLine}
+                  disabled={working}
+                  suppressMapClickRef={suppressMapClickRef}
+                  onDraftPoint={setDraftViaPoint}
+                  onDropPoint={addViaPoint}
+                />
+              )}
               {mode !== 'custom' && startPoint && <CircleMarker center={startPoint} radius={7} pathOptions={{ color: '#052e16', fillColor: '#22c55e', fillOpacity: 1, weight: 2 }} />}
               {mode !== 'custom' && endPoint && <CircleMarker center={endPoint} radius={7} pathOptions={{ color: '#450a0a', fillColor: '#ef4444', fillOpacity: 1, weight: 2 }} />}
+              {mode !== 'custom' && viaPoints.map((point, index) => (
+                <Marker
+                  key={`via-${index}`}
+                  position={point}
+                  icon={VIA_ICON}
+                  draggable={!working}
+                  eventHandlers={{
+                    dragend: event => {
+                      const nextPoint = event.target.getLatLng();
+                      moveViaPoint(index, [nextPoint.lat, nextPoint.lng]);
+                    },
+                  }}
+                />
+              ))}
+              {mode !== 'custom' && draftViaPoint && <Marker position={draftViaPoint} icon={VIA_ICON} interactive={false} />}
               {mode === 'custom' && customPoints.map((point, index) => <CircleMarker key={`${point.join(',')}-${index}`} center={point} radius={index === 0 || index === customPoints.length - 1 ? 6 : 3} pathOptions={{ color: '#78350f', fillColor: '#f59e0b', fillOpacity: 1, weight: 1 }} />)}
             </MapContainer>
           </div>
@@ -332,7 +476,7 @@ export default function RouteBuilderModal({
             </p>
             <div className="flex gap-2">
               {mode !== 'custom' && (
-                <Button type="button" variant="outline" onClick={generateRoute} disabled={working} className={themedOutlineButtonCls}>
+                <Button type="button" variant="outline" onClick={() => generateRoute()} disabled={working} className={themedOutlineButtonCls}>
                   {working && !routeReady ? <LoaderCircle className="w-4 h-4 mr-1.5 animate-spin" /> : <ModeIcon className="w-4 h-4 mr-1.5" />}
                   {routeResult ? '重新產生' : '產生路線'}
                 </Button>
