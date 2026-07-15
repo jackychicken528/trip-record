@@ -28,6 +28,18 @@ const VIA_ICON = L.divIcon({
   iconAnchor: [9, 9],
 });
 
+function createEndpointIcon(color, label) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:22px;height:22px;border-radius:50%;background:${color};border:3px solid white;box-shadow:0 1px 6px rgba(0,0,0,.7);color:white;font:700 10px/16px sans-serif;text-align:center;cursor:grab">${label}</div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+  });
+}
+
+const START_ICON = createEndpointIcon('#22c55e', 'S');
+const END_ICON = createEndpointIcon('#ef4444', 'E');
+
 function DraggableRouteLine({ positions, disabled, suppressMapClickRef, onDraftPoint, onDropPoint }) {
   const map = useMap();
   const activeDrag = useRef(null);
@@ -252,15 +264,19 @@ export default function RouteBuilderModal({
     setSearchState({ endpoint: null, loading: false, results: [] });
   };
 
-  const generateRoute = async (nextViaPoints = viaPoints) => {
-    if (!startPoint || !endPoint) {
+  const generateRoute = async ({
+    nextViaPoints = viaPoints,
+    nextStartPoint = startPoint,
+    nextEndPoint = endPoint,
+  } = {}) => {
+    if (!nextStartPoint || !nextEndPoint) {
       setError('請先搜尋地點、輸入座標，或在地圖點選起點和終點。');
       return;
     }
     setWorking(true);
     setError('');
     try {
-      const result = await fetchGeneratedRoute(mode, startPoint, endPoint, nextViaPoints);
+      const result = await fetchGeneratedRoute(mode, nextStartPoint, nextEndPoint, nextViaPoints);
       setRouteResult(result);
       setViaPoints(nextViaPoints);
     } catch (routeError) {
@@ -272,7 +288,7 @@ export default function RouteBuilderModal({
 
   const updateViaPoints = nextViaPoints => {
     if (working) return;
-    if (routeResult) generateRoute(nextViaPoints);
+    if (routeResult) generateRoute({ nextViaPoints });
     else setViaPoints(nextViaPoints);
   };
 
@@ -281,12 +297,31 @@ export default function RouteBuilderModal({
     const insertAt = findViaInsertionIndex(routeResult.coordinates, viaPoints, point);
     const nextViaPoints = [...viaPoints];
     nextViaPoints.splice(insertAt, 0, point);
-    generateRoute(nextViaPoints);
+    generateRoute({ nextViaPoints });
   };
 
   const moveViaPoint = (index, point) => {
     const nextViaPoints = viaPoints.map((viaPoint, viaIndex) => viaIndex === index ? point : viaPoint);
     updateViaPoints(nextViaPoints);
+  };
+
+  const moveEndpoint = (endpoint, point) => {
+    if (working) return;
+    const shouldRegenerate = Boolean(routeResult);
+    if (endpoint === 'start') {
+      setStartPoint(point);
+      setStartCoordinateInputs({ lat: point[0], lng: point[1] });
+    } else {
+      setEndPoint(point);
+      setEndCoordinateInputs({ lat: point[0], lng: point[1] });
+    }
+    setError('');
+    if (shouldRegenerate) {
+      setRouteResult(null);
+      generateRoute(endpoint === 'start'
+        ? { nextStartPoint: point }
+        : { nextEndPoint: point });
+    }
   };
 
   const useRoute = async () => {
@@ -417,8 +452,8 @@ export default function RouteBuilderModal({
               <div className="rounded-xl border border-app-fg/10 bg-app-fg/5 p-3 flex flex-wrap items-center gap-2">
                 <p className="text-xs text-app-fg/60 flex-1 min-w-[240px]">
                   {routeResult
-                    ? `拖曳地圖上的路線以加入途經點；橙色途經點也可再次拖曳。目前有 ${viaPoints.length} 個途經點。`
-                    : '搜尋只會定位座標，不會更改行程內的出發站及到達站名稱。產生路線後可拖曳路線加入途經點。'}
+                    ? `可拖曳綠色起點、紅色終點或橙色途經點；拖曳路線可加入途經點。目前有 ${viaPoints.length} 個途經點。`
+                    : '搜尋只會定位座標，不會更改站名。可拖曳綠色起點及紅色終點；產生路線後也可拖曳路線加入途經點。'}
                 </p>
                 <Button type="button" size="sm" variant="outline" onClick={() => updateViaPoints(viaPoints.slice(0, -1))} disabled={viaPoints.length === 0 || working} className={`h-8 text-xs ${themedOutlineButtonCls}`}><Undo2 className="w-3.5 h-3.5 mr-1" />移除上一個</Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => updateViaPoints([])} disabled={viaPoints.length === 0 || working} className={`h-8 text-xs ${themedOutlineButtonCls} ${isDark ? 'text-red-300' : 'text-red-700'}`}><Trash2 className="w-3.5 h-3.5 mr-1" />清除途經點</Button>
@@ -444,8 +479,36 @@ export default function RouteBuilderModal({
                   onDropPoint={addViaPoint}
                 />
               )}
-              {mode !== 'custom' && startPoint && <CircleMarker center={startPoint} radius={7} pathOptions={{ color: '#052e16', fillColor: '#22c55e', fillOpacity: 1, weight: 2 }} />}
-              {mode !== 'custom' && endPoint && <CircleMarker center={endPoint} radius={7} pathOptions={{ color: '#450a0a', fillColor: '#ef4444', fillOpacity: 1, weight: 2 }} />}
+              {mode !== 'custom' && startPoint && (
+                <Marker
+                  position={startPoint}
+                  icon={START_ICON}
+                  draggable={!working}
+                  eventHandlers={{
+                    dragstart: () => { suppressMapClickRef.current = true; },
+                    dragend: event => {
+                      const nextPoint = event.target.getLatLng();
+                      moveEndpoint('start', [nextPoint.lat, nextPoint.lng]);
+                      window.setTimeout(() => { suppressMapClickRef.current = false; }, 0);
+                    },
+                  }}
+                />
+              )}
+              {mode !== 'custom' && endPoint && (
+                <Marker
+                  position={endPoint}
+                  icon={END_ICON}
+                  draggable={!working}
+                  eventHandlers={{
+                    dragstart: () => { suppressMapClickRef.current = true; },
+                    dragend: event => {
+                      const nextPoint = event.target.getLatLng();
+                      moveEndpoint('end', [nextPoint.lat, nextPoint.lng]);
+                      window.setTimeout(() => { suppressMapClickRef.current = false; }, 0);
+                    },
+                  }}
+                />
+              )}
               {mode !== 'custom' && viaPoints.map((point, index) => (
                 <Marker
                   key={`via-${index}`}
