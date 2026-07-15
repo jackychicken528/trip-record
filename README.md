@@ -60,6 +60,18 @@ Uploads are saved per user:
 
 Trip records store URLs such as `/api/trip-record/files/<user_id>/<stored-file-name>` plus the original and stored filenames, for example `booking_pdf_file_name`, `booking_pdf_stored_file_name`, `kml_file_name`, and `kml_stored_file_name`. Uploaded file URLs are public-by-URL so every user who can see a trip record can load its PDF, KML, or GeoJSON from the server.
 
+### Map route builder
+
+The trip form keeps the original KML/GeoJSON upload control and also provides a map route builder:
+
+- **Car/bus** routes use the OSRM driving profile with OpenStreetMap road data.
+- **Train** routes use the OSRM-compatible railway router at `signal.eu.org`, matching the Railway Routing website.
+- **Custom** routes are drawn point-by-point on the Leaflet map.
+
+Generated routes are serialized as GeoJSON and uploaded through the same storage adapter as manually uploaded route files. The generated file URL and filenames are stored in `kml_url`, `kml_file_name`, and `kml_stored_file_name`; route endpoints and distance are copied into the trip record.
+
+The default public route and geocoding services are best-effort and unsuitable for heavy traffic. Override `VITE_ROAD_ROUTING_URL`, `VITE_RAIL_ROUTING_URL`, and `VITE_NOMINATIM_URL` with approved or self-hosted instances for production deployments.
+
 IndexedDB is now only a fallback when the server API is unavailable, or when `VITE_DISABLE_SERVER_STORAGE=true`.
 
 Use the CSV export/import dialog to move existing browser-local data into the server-backed app if you created records before server storage was enabled. Alternatively, set `VITE_MIGRATE_INDEXEDDB_TO_SERVER=true` temporarily to copy old IndexedDB records into the server store; keep it unset or false for a blank test environment.

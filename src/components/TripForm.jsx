@@ -5,11 +5,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Search, X, Upload, Trash2 } from 'lucide-react';
+import { MapPinned, Search, X, Upload, Trash2 } from 'lucide-react';
 
 import { getCategories, calcDurationMinutes, formatDuration, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { lookupStationCoordinates } from '../lib/locationLookup';
 import { normalizeCountryCode } from '../lib/countryCodes';
+import { createGeneratedRouteFileName, ROUTE_MODES } from '../lib/routeBuilder';
+import RouteBuilderModal from './RouteBuilderModal';
 
 const SPECIAL_CATEGORIES = ['住宿', '觀光'];
 
@@ -36,6 +38,8 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingKml, setUploadingKml] = useState(false);
   const [autoReusedFrom, setAutoReusedFrom] = useState(null);
+  const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
+  const [generatedRouteMode, setGeneratedRouteMode] = useState(null);
   const [coordLookupMsg, setCoordLookupMsg] = useState('');
 
   const isSpecial = SPECIAL_CATEGORIES.includes(form.category);
@@ -166,7 +170,10 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
         [originalNameKey]: upload.file_name || file.name,
         [storedNameKey]: upload.stored_file_name || '',
       }));
-      if (type === 'kml') setAutoReusedFrom(null);
+      if (type === 'kml') {
+        setAutoReusedFrom(null);
+        setGeneratedRouteMode(null);
+      }
     } catch (error) {
       console.error('File upload failed:', error);
       setUploadError(error.message || '上傳失敗，請稍後再試');
@@ -193,6 +200,40 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       kml_stored_file_name: '',
     }));
     setAutoReusedFrom(null);
+    setGeneratedRouteMode(null);
+  };
+
+  const handleGeneratedRoute = async ({ mode, geojson, distanceKm, startPoint, endPoint, startName, endName }) => {
+    setUploadError('');
+    setUploadingKml(true);
+    try {
+      const fileName = createGeneratedRouteFileName(mode);
+      const file = new File([JSON.stringify(geojson)], fileName, { type: 'application/geo+json' });
+      const upload = await db.integrations.Core.UploadFile({ file });
+      setForm(prev => ({
+        ...prev,
+        kml_url: upload.file_url || '',
+        kml_file_name: upload.file_name || fileName,
+        kml_stored_file_name: upload.stored_file_name || '',
+        departure_station: startName || prev.departure_station,
+        arrival_station: endName || prev.arrival_station,
+        departure_lat: String(startPoint[0]),
+        departure_lng: String(startPoint[1]),
+        arrival_lat: String(endPoint[0]),
+        arrival_lng: String(endPoint[1]),
+        distance_km: Number.isFinite(distanceKm) ? String(Math.round(distanceKm * 1000) / 1000) : prev.distance_km,
+      }));
+      setAutoReusedFrom(null);
+      setGeneratedRouteMode(mode);
+      setCoordLookupMsg('已從地圖更新起點、終點及路線距離。');
+      setRouteBuilderOpen(false);
+    } catch (error) {
+      console.error('Generated route upload failed:', error);
+      setUploadError(error.message || '路線檔案儲存失敗，請稍後再試');
+      throw error;
+    } finally {
+      setUploadingKml(false);
+    }
   };
 
   const uploadName = (type) => {
@@ -556,11 +597,15 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                 </div>
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-3">
-                    <span className="text-xs text-app-fg/40 w-20">KML 路線</span>
+                    <span className="text-xs text-app-fg/40 w-20">路線檔案</span>
                     {form.kml_url ? (
                       <div className="flex items-center gap-2 flex-1 min-w-0">
                         <span className="text-xs text-green-400 flex-1 truncate" title={uploadName('kml')}>
-                          {autoReusedFrom ? '自動重用' : `已上傳${uploadName('kml') ? `：${uploadName('kml')}` : ''}`}
+                          {autoReusedFrom
+                            ? '自動重用'
+                            : generatedRouteMode
+                              ? `已產生：${ROUTE_MODES[generatedRouteMode].label}`
+                              : `已上傳${uploadName('kml') ? `：${uploadName('kml')}` : ''}`}
                         </span>
                         <label className="cursor-pointer">
                           <input type="file" accept=".kml,.geojson" className="hidden" onChange={e => handleFileUpload(e, 'kml')} />
@@ -578,6 +623,9 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                         </span>
                       </label>
                     )}
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs flex-shrink-0" onClick={() => setRouteBuilderOpen(true)} disabled={uploadingKml}>
+                      <MapPinned className="w-3.5 h-3.5 mr-1" /> 地圖建立
+                    </Button>
                   </div>
                   {autoReusedFrom && (
                     <div className="ml-0 flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 rounded-lg px-3 py-2">
@@ -601,6 +649,16 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
           </Button>
         </div>
       </div>
+      {routeBuilderOpen && (
+        <RouteBuilderModal
+          initialStart={[form.departure_lat, form.departure_lng]}
+          initialEnd={[form.arrival_lat, form.arrival_lng]}
+          initialStartName={form.departure_station}
+          initialEndName={form.arrival_station}
+          onClose={() => setRouteBuilderOpen(false)}
+          onUseRoute={handleGeneratedRoute}
+        />
+      )}
     </div>
   );
 }
