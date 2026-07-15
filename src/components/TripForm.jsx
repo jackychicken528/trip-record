@@ -10,7 +10,7 @@ import { MapPinned, Search, X, Upload, Trash2 } from 'lucide-react';
 import { getCategories, calcDurationMinutes, formatDuration, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { lookupStationCoordinates } from '../lib/locationLookup';
 import { normalizeCountryCode } from '../lib/countryCodes';
-import { createGeneratedRouteFileName, ROUTE_MODES } from '../lib/routeBuilder';
+import { createGeneratedRouteFileName, resolveTripDistanceKm, ROUTE_MODES } from '../lib/routeBuilder';
 import RouteBuilderModal from './RouteBuilderModal';
 
 const SPECIAL_CATEGORIES = ['住宿', '觀光'];
@@ -204,6 +204,9 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   };
 
   const handleGeneratedRoute = async ({ mode, geojson, distanceKm, startPoint, endPoint, startName, endName }) => {
+    const hadExistingDistance = form.distance_km !== undefined
+      && form.distance_km !== null
+      && String(form.distance_km).trim() !== '';
     setUploadError('');
     setUploadingKml(true);
     try {
@@ -221,11 +224,13 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
         departure_lng: String(startPoint[1]),
         arrival_lat: String(endPoint[0]),
         arrival_lng: String(endPoint[1]),
-        distance_km: Number.isFinite(distanceKm) ? String(Math.round(distanceKm * 1000) / 1000) : prev.distance_km,
+        distance_km: resolveTripDistanceKm(prev.distance_km, distanceKm),
       }));
       setAutoReusedFrom(null);
       setGeneratedRouteMode(mode);
-      setCoordLookupMsg('已從地圖更新起點、終點及路線距離。');
+      setCoordLookupMsg(hadExistingDistance
+        ? '已從地圖更新起點及終點；已保留原有里程。'
+        : '已從地圖更新起點、終點及路線距離（小數點後 1 位）。');
       setRouteBuilderOpen(false);
     } catch (error) {
       console.error('Generated route upload failed:', error);
@@ -600,7 +605,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                     <span className="text-xs text-app-fg/40 w-20">路線檔案</span>
                     {form.kml_url ? (
                       <div className="flex items-center gap-2 flex-1 min-w-0">
-                        <span className="text-xs text-green-400 flex-1 truncate" title={uploadName('kml')}>
+                        <span className={`text-xs flex-1 truncate ${isDark ? 'text-green-400' : 'text-green-700'}`} title={uploadName('kml')}>
                           {autoReusedFrom
                             ? '自動重用'
                             : generatedRouteMode
@@ -623,7 +628,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                         </span>
                       </label>
                     )}
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs flex-shrink-0" onClick={() => setRouteBuilderOpen(true)} disabled={uploadingKml}>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs flex-shrink-0 border-app-fg/15 bg-app-fg/5 text-app-fg/70 hover:bg-app-fg/10 hover:text-app-fg" onClick={() => setRouteBuilderOpen(true)} disabled={uploadingKml}>
                       <MapPinned className="w-3.5 h-3.5 mr-1" /> 地圖建立
                     </Button>
                   </div>

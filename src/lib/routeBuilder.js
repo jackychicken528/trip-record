@@ -88,6 +88,16 @@ export function calculateRouteDistanceKm(coordinates) {
   return distance;
 }
 
+export function resolveTripDistanceKm(existingDistance, generatedDistance) {
+  const hasExistingDistance = existingDistance !== undefined
+    && existingDistance !== null
+    && String(existingDistance).trim() !== '';
+  if (hasExistingDistance) return existingDistance;
+  return Number.isFinite(generatedDistance)
+    ? Math.round(generatedDistance * 10) / 10
+    : existingDistance;
+}
+
 export function createRouteGeoJSON({
   mode,
   coordinates,
@@ -114,7 +124,7 @@ export function createRouteGeoJSON({
         name: [startName, endName].filter(Boolean).join(' → ') || config.label,
         route_mode: mode,
         route_provider: config.provider,
-        distance_km: Math.round(measuredDistance * 1000) / 1000,
+        distance_km: Math.round(measuredDistance * 10) / 10,
         duration_seconds: Number.isFinite(durationSeconds) ? Math.round(durationSeconds) : null,
         generated_at: generatedAt,
       },

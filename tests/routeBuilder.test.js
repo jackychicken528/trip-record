@@ -6,6 +6,7 @@ import {
   calculateRouteDistanceKm,
   createRouteGeoJSON,
   fetchGeneratedRoute,
+  resolveTripDistanceKm,
 } from '../src/lib/routeBuilder.js';
 
 test('buildRoutingUrl uses OSRM coordinate ordering and the selected profile', () => {
@@ -46,4 +47,11 @@ test('createRouteGeoJSON stores generated route metadata', () => {
   assert.equal(geojson.features[0].properties.route_mode, 'custom');
   assert.ok(geojson.features[0].properties.distance_km > 0);
   assert.ok(calculateRouteDistanceKm(coordinates) > 0);
+});
+
+test('generated distance uses one decimal only when no distance already exists', () => {
+  assert.equal(resolveTripDistanceKm('', 12.345), 12.3);
+  assert.equal(resolveTripDistanceKm(null, 12.36), 12.4);
+  assert.equal(resolveTripDistanceKm('2477.25', 12.345), '2477.25');
+  assert.equal(resolveTripDistanceKm(0, 12.345), 0);
 });
