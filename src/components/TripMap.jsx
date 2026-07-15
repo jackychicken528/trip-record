@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { MAP_STYLES, getCategoryColor, parseKML } from '../lib/tripHelpers';
 import { isFlightTrip } from '../lib/locationLookup';
 import { shouldFitAllTrips } from '../lib/mapFit';
+import {
+  clusterRouteStations,
+  DEFAULT_STATION_CLUSTER_DISTANCE_METERS,
+} from '../lib/stationClustering';
 import 'leaflet/dist/leaflet.css';
 
 const GREAT_CIRCLE_MIN_POINTS = 32;
@@ -200,8 +204,7 @@ function CreatePanes() {
   return null;
 }
 
-function TripLine({ trip, settings, onTripClick }) {
-  const coords = useTripCoords(trip);
+function TripLine({ trip, coords, settings, onTripClick }) {
   const color = getCategoryColor(trip.category, settings);
   const lineWidth = settings?.line_width || 3;
   const edgeWidth = settings?.line_edge_width ?? 1;
@@ -227,23 +230,70 @@ function TripLine({ trip, settings, onTripClick }) {
   );
 }
 
-function TripMarkers({ trip, settings, onTripClick }) {
+function TripRoute({ trip, settings, onTripClick, onCoordsChange }) {
   const coords = useTripCoords(trip);
+  useEffect(() => {
+    onCoordsChange(trip.id, coords);
+  }, [coords, onCoordsChange, trip.id]);
+
+  return <TripLine trip={trip} coords={coords} settings={settings} onTripClick={onTripClick} />;
+}
+
+function positionsMatch(first, second) {
+  const lngDifference = Math.abs(first[1] - second[1]);
+  return Math.abs(first[0] - second[0]) < 1e-12 &&
+    Math.min(lngDifference, 360 - lngDifference) < 1e-12;
+}
+
+function StationClusters({ clusters, tripsById, settings, onTripClick }) {
   const pointSize = settings?.point_size || 5;
-  if (!coords || coords.length === 0) return null;
-  const start = coords[0];
-  const end = coords[coords.length - 1];
-  const clickHandlers = onTripClick ? { click: () => onTripClick(trip) } : undefined;
-  return (
-    <>
-      <CircleMarker center={start} radius={pointSize} pane="tripMarkers"
-        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }}
-        eventHandlers={clickHandlers} />
-      <CircleMarker center={end} radius={pointSize} pane="tripMarkers"
-        pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }}
-        eventHandlers={clickHandlers} />
-    </>
-  );
+  const lineWidth = settings?.line_width || 3;
+  const edgeWidth = settings?.line_edge_width ?? 1;
+
+  return clusters.map(cluster => {
+    const markerTrip = tripsById.get(cluster.stations[0]?.tripId);
+    const markerHandlers = onTripClick && markerTrip
+      ? { click: () => onTripClick(markerTrip) }
+      : undefined;
+
+    return (
+      <Fragment key={cluster.id}>
+        {cluster.stations.map(station => {
+          if (positionsMatch(station.position, cluster.position)) return null;
+          const trip = tripsById.get(station.tripId);
+          if (!trip) return null;
+          const color = getCategoryColor(trip.category, settings);
+          const clickHandlers = onTripClick ? { click: () => onTripClick(trip) } : undefined;
+          const key = `${cluster.id}-${station.tripId}-${station.endpoint}`;
+          return (
+            <Fragment key={key}>
+              {edgeWidth > 0 && (
+                <Polyline
+                  positions={[station.position, cluster.position]}
+                  pathOptions={{ color: '#000000', weight: lineWidth + edgeWidth * 2, opacity: 0.7 }}
+                  pane="tripLines"
+                  eventHandlers={clickHandlers}
+                />
+              )}
+              <Polyline
+                positions={[station.position, cluster.position]}
+                pathOptions={{ color, weight: lineWidth, opacity: 1 }}
+                pane="tripLines"
+                eventHandlers={clickHandlers}
+              />
+            </Fragment>
+          );
+        })}
+        <CircleMarker
+          center={cluster.position}
+          radius={pointSize}
+          pane="tripMarkers"
+          pathOptions={{ fillColor: 'white', color: '#0f172a', weight: 2, fillOpacity: 1 }}
+          eventHandlers={markerHandlers}
+        />
+      </Fragment>
+    );
+  });
 }
 
 function MapTileUpdater({ tileUrl }) {
@@ -288,9 +338,8 @@ function FitBounds({ boundsKey, focusedTrip, resetSignal }) {
   return null;
 }
 
-function FocusTrip({ trip }) {
+function FocusTrip({ trip, coords }) {
   const map = useMap();
-  const coords = useTripCoords(trip);
   useEffect(() => {
     if (!trip) return;
     if (coords && coords.length >= 2) {
@@ -310,18 +359,56 @@ export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTri
   const tileUrl = MAP_STYLES[mapStyle] || MAP_STYLES.dark;
   const displayTrips = focusedTrip ? trips.filter(t => t.id === focusedTrip.id) : trips;
   const boundsKey = useMemo(() => getTripBoundsKey(trips), [trips]);
+  const [coordsByTripId, setCoordsByTripId] = useState(() => new Map());
+  const onCoordsChange = useCallback((tripId, coords) => {
+    setCoordsByTripId(previous => {
+      if (previous.get(tripId) === coords) return previous;
+      const next = new Map(previous);
+      next.set(tripId, coords);
+      return next;
+    });
+  }, []);
+  const tripsById = useMemo(
+    () => new Map(displayTrips.map(trip => [trip.id, trip])),
+    [displayTrips],
+  );
+  const configuredClusterDistance = Number(settings?.station_cluster_distance_m);
+  const stationClusterDistance = settings?.station_cluster_distance_m !== null &&
+    settings?.station_cluster_distance_m !== '' &&
+    Number.isFinite(configuredClusterDistance) && configuredClusterDistance >= 0
+    ? configuredClusterDistance
+    : DEFAULT_STATION_CLUSTER_DISTANCE_METERS;
+  const stationClusters = useMemo(() => clusterRouteStations(
+    displayTrips
+      .filter(trip => !SPECIAL_CATEGORIES.includes(trip.category))
+      .map(trip => ({
+        tripId: trip.id,
+        coords: coordsByTripId.get(trip.id),
+      })),
+    stationClusterDistance,
+  ), [coordsByTripId, displayTrips, stationClusterDistance]);
+  const focusedCoords = focusedTrip ? coordsByTripId.get(focusedTrip.id) : null;
   return (
     <MapContainer center={[30, 120]} zoom={4} className="w-full h-full" style={{ background: '#0f172a' }} zoomControl={false}>
       <MapTileUpdater tileUrl={tileUrl} />
       <CreatePanes />
       <FitBounds boundsKey={boundsKey} focusedTrip={focusedTrip} resetSignal={resetSignal} />
-      {focusedTrip && <FocusTrip trip={focusedTrip} />}
+      {focusedTrip && <FocusTrip trip={focusedTrip} coords={focusedCoords} />}
       {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
-        <TripLine key={`line-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} />
+        <TripRoute
+          key={`route-${trip.id}`}
+          trip={trip}
+          settings={settings}
+          onTripClick={onTripClick}
+          onCoordsChange={onCoordsChange}
+        />
       ))}
-      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
-        <TripMarkers key={`markers-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} />
-      ))}
+      <StationClusters
+        clusters={stationClusters}
+        tripsById={tripsById}
+        settings={settings}
+        onTripClick={onTripClick}
+      />
       {displayTrips.filter(t => SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
         <SpecialMarker key={`special-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} />
       ))}

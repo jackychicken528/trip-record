@@ -44,6 +44,11 @@
       "title": "\u4f4f\u5bbf/\u89c0\u5149\u5716\u793a\u5927\u5c0f",
       "default": 28
     },
+    "station_cluster_distance_m": {
+      "type": "number",
+      "title": "\u7ad9\u9ede\u805a\u5408\u8ddd\u96e2\uff08\u7c73\uff09",
+      "default": 100
+    },
     "base_currency": {
       "type": "string",
       "title": "\u57fa\u6e96\u8ca8\u5e63",

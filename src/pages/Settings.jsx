@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { DEFAULT_CATEGORIES, MAP_STYLE_LABELS, getCategories } from '../lib/tripHelpers';
+import { DEFAULT_STATION_CLUSTER_DISTANCE_METERS } from '../lib/stationClustering';
 import { setTheme } from '../lib/theme';
 
 const CATEGORY_ICONS = [
@@ -46,6 +47,7 @@ export default function Settings() {
   const [advanceMode, setAdvanceMode] = useState(false);
   const [theme, setThemeState] = useState('dark');
   const [specialIconSize, setSpecialIconSize] = useState(28);
+  const [stationClusterDistance, setStationClusterDistance] = useState(DEFAULT_STATION_CLUSTER_DISTANCE_METERS);
 
   const isInitialLoad = useRef(true);
 
@@ -64,6 +66,11 @@ export default function Settings() {
         if (s.advance_mode !== undefined) setAdvanceMode(s.advance_mode);
         if (s.theme) setThemeState(s.theme);
         if (s.special_icon_size) setSpecialIconSize(s.special_icon_size);
+        const configuredClusterDistance = Number(s.station_cluster_distance_m);
+        if (s.station_cluster_distance_m !== null && s.station_cluster_distance_m !== '' &&
+          Number.isFinite(configuredClusterDistance) && configuredClusterDistance >= 0) {
+          setStationClusterDistance(configuredClusterDistance);
+        }
       }
       setLoading(false);
     };
@@ -92,6 +99,7 @@ export default function Settings() {
           line_edge_width: lineEdgeWidth,
           point_size: pointSize,
           special_icon_size: specialIconSize,
+          station_cluster_distance_m: stationClusterDistance,
           categories,
           base_currency: baseCurrency,
           advance_mode: advanceMode,
@@ -109,7 +117,7 @@ export default function Settings() {
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, categories, baseCurrency, advanceMode]);
+  }, [theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, categories, baseCurrency, advanceMode]);
 
   const updateCategoryColor = (index, color) => {
     setCategories(prev => prev.map((c, i) => i === index ? { ...c, color } : c));
@@ -272,6 +280,28 @@ export default function Settings() {
               onChange={e => setSpecialIconSize(parseFloat(e.target.value))}
               className="w-full accent-blue-500"
             />
+          </div>
+          <div>
+            <div className="flex items-center justify-between gap-4 mb-2">
+              <div>
+                <Label className="text-app-fg/50 text-xs">站點聚合距離</Label>
+                <p className="text-[11px] text-app-fg/30 mt-0.5">距離以內的路線站點會聚合至平均位置</p>
+              </div>
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <Input
+                  type="number"
+                  min={0}
+                  step={10}
+                  value={stationClusterDistance}
+                  onChange={e => {
+                    const value = Number(e.target.value);
+                    if (Number.isFinite(value)) setStationClusterDistance(Math.max(0, value));
+                  }}
+                  className="bg-app-fg/5 border-app-fg/10 text-app-fg text-xs font-mono w-24 h-8 text-right"
+                />
+                <span className="text-xs text-app-fg/50">m</span>
+              </div>
+            </div>
           </div>
         </div>
 
