@@ -1,5 +1,5 @@
 import db from '@/api/localDb';
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,7 +10,10 @@ import { MapPinned, Search, X, Upload, Trash2 } from 'lucide-react';
 import { getCategories, calcDurationMinutes, formatDuration, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { lookupStationCoordinates } from '../lib/locationLookup';
 import { normalizeCountryCode } from '../lib/countryCodes';
+import { findReusablePlaceCoordinates, normalizePlaceName } from '../lib/placeCoordinateReuse';
 import { createGeneratedRouteFileName, resolveTripDistanceKm, ROUTE_MODES } from '../lib/routeBuilder';
+import { serializeTripFormData } from '../lib/tripFormData';
+import PlaceLocationPickerModal from './PlaceLocationPickerModal';
 import RouteBuilderModal from './RouteBuilderModal';
 
 const SPECIAL_CATEGORIES = ['住宿', '觀光'];
@@ -39,8 +42,10 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   const [uploadingKml, setUploadingKml] = useState(false);
   const [autoReusedFrom, setAutoReusedFrom] = useState(null);
   const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
+  const [placeLocationPickerOpen, setPlaceLocationPickerOpen] = useState(false);
   const [generatedRouteMode, setGeneratedRouteMode] = useState(null);
   const [coordLookupMsg, setCoordLookupMsg] = useState('');
+  const placeCoordinateLookupKeyRef = useRef('');
 
   const isSpecial = SPECIAL_CATEGORIES.includes(form.category);
   const isAccommodation = form.category === '住宿';
@@ -120,6 +125,40 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       setForm(data);
     }
   }, [trip?.id]);
+
+  useEffect(() => {
+    if (!isSpecial || !form.service_name?.trim()) {
+      placeCoordinateLookupKeyRef.current = '';
+      return;
+    }
+
+    const lookupKey = `${form.category}:${normalizePlaceName(form.service_name)}`;
+    if (placeCoordinateLookupKeyRef.current === lookupKey) return;
+
+    // A partial or complete coordinate entry may be intentional; never mix or overwrite it.
+    const hasLatitude = form.departure_lat !== '' && form.departure_lat !== null && form.departure_lat !== undefined;
+    const hasLongitude = form.departure_lng !== '' && form.departure_lng !== null && form.departure_lng !== undefined;
+    if (hasLatitude || hasLongitude) {
+      placeCoordinateLookupKeyRef.current = lookupKey;
+      return;
+    }
+
+    const reusable = findReusablePlaceCoordinates(trips, {
+      serviceName: form.service_name,
+      category: form.category,
+      excludeId: trip?.id,
+    });
+    if (!reusable) return;
+
+    placeCoordinateLookupKeyRef.current = lookupKey;
+    setForm(prev => ({
+      ...prev,
+      departure_lat: String(reusable.lat),
+      departure_lng: String(reusable.lng),
+    }));
+    const sourceDate = reusable.sourceTrip.date ? `${reusable.sourceTrip.date} ` : '';
+    setCoordLookupMsg(`已沿用 ${sourceDate}同名${isAccommodation ? '住宿' : '景點'}的座標；名稱保持不變。`);
+  }, [form.category, form.service_name, form.departure_lat, form.departure_lng, isAccommodation, isSpecial, trip?.id, trips]);
 
   const set = (key, val) => {
     setForm(prev => ({ ...prev, [key]: val }));
@@ -239,6 +278,16 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     }
   };
 
+  const handlePlaceLocation = ({ lat, lng }) => {
+    setForm(prev => ({
+      ...prev,
+      departure_lat: String(lat),
+      departure_lng: String(lng),
+    }));
+    setCoordLookupMsg('已從 OpenStreetMap 更新座標；名稱保持不變。');
+    setPlaceLocationPickerOpen(false);
+  };
+
   const uploadName = (type) => {
     const name = type === 'pdf' ? form.booking_pdf_file_name : form.kml_file_name;
     if (name) return name;
@@ -283,24 +332,14 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       );
       if (durationMins) data.duration_minutes = durationMins;
 
-      const numericFields = ['distance_km', 'departure_lat', 'departure_lng', 'arrival_lat', 'arrival_lng',
-        'departure_tz_offset', 'arrival_tz_offset', 'arrival_day_offset'];
-      numericFields.forEach(k => {
-        if (data[k] !== '' && data[k] !== null && data[k] !== undefined) {
-          data[k] = parseFloat(data[k]);
-          if (isNaN(data[k])) delete data[k];
-        } else {
-          delete data[k];
-        }
-      });
-      Object.keys(data).forEach(k => { if (data[k] === '') delete data[k]; });
+      const serializedData = serializeTripFormData(data, { isUpdate: Boolean(trip?.id) });
 
       if (trip?.id) {
-        await db.entities.Trip.update(trip.id, data);
+        await db.entities.Trip.update(trip.id, serializedData);
       } else {
-        await db.entities.Trip.create(data);
+        await db.entities.Trip.create(serializedData);
       }
-      onSave(data.date);
+      onSave(serializedData.date);
     } finally {
       setSaving(false);
     }
@@ -447,7 +486,20 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                   placeholder={isAccommodation ? '早餐含、退房12:00' : '需提前購票'} />
               </div>
               <div className="border-t border-app-fg/10 pt-4 space-y-3">
-                <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標（用於地圖）</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標（用於地圖）</h3>
+                  <button
+                    type="button"
+                    onClick={() => setPlaceLocationPickerOpen(true)}
+                    className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-lg transition-colors"
+                    title={`使用 OpenStreetMap 搜尋${isAccommodation ? '住宿' : '景點'}位置`}
+                  >
+                    <Search className="w-3 h-3" /> OSM 搜尋位置
+                  </button>
+                </div>
+                {coordLookupMsg && (
+                  <p className="text-[11px] text-app-fg/40">{coordLookupMsg}</p>
+                )}
                 <div>
                   {countryField('國家代碼（選填）', 'departure_country')}
                 </div>
@@ -660,6 +712,15 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
           initialEndName={form.arrival_station}
           onClose={() => setRouteBuilderOpen(false)}
           onUseRoute={handleGeneratedRoute}
+        />
+      )}
+      {placeLocationPickerOpen && (
+        <PlaceLocationPickerModal
+          placeName={form.service_name}
+          category={form.category}
+          initialPoint={[form.departure_lat, form.departure_lng]}
+          onClose={() => setPlaceLocationPickerOpen(false)}
+          onUseLocation={handlePlaceLocation}
         />
       )}
     </div>

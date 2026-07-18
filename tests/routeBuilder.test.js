@@ -8,6 +8,7 @@ import {
   fetchGeneratedRoute,
   findViaInsertionIndex,
   resolveTripDistanceKm,
+  searchOsmPlaces,
 } from '../src/lib/routeBuilder.js';
 
 test('buildRoutingUrl uses OSRM coordinate ordering and the selected profile', () => {
@@ -91,4 +92,31 @@ test('generated distance uses one decimal only when no distance already exists',
   assert.equal(resolveTripDistanceKm(null, 12.36), 12.4);
   assert.equal(resolveTripDistanceKm('2477.25', 12.345), '2477.25');
   assert.equal(resolveTripDistanceKm(0, 12.345), 0);
+});
+
+test('searchOsmPlaces returns selectable OSM labels and numeric coordinates', async () => {
+  let requestedUrl = '';
+  const fetchImpl = async url => {
+    requestedUrl = url;
+    return {
+      ok: true,
+      json: async () => ([
+        { place_id: 101, display_name: '淺草寺, 台東區, 東京', lat: '35.714765', lon: '139.796655', type: 'place_of_worship' },
+        { place_id: 102, display_name: '無效座標', lat: 'not-a-number', lon: '139.7', type: 'hotel' },
+      ]),
+    };
+  };
+
+  const results = await searchOsmPlaces('淺草寺 東京', fetchImpl);
+
+  const searchUrl = new URL(requestedUrl);
+  assert.equal(searchUrl.searchParams.get('q'), '淺草寺 東京');
+  assert.equal(searchUrl.searchParams.get('limit'), '5');
+  assert.deepEqual(results, [{
+    id: '101',
+    label: '淺草寺, 台東區, 東京',
+    lat: 35.714765,
+    lng: 139.796655,
+    type: 'place_of_worship',
+  }]);
 });
