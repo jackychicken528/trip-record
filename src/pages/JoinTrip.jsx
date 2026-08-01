@@ -1,104 +1,104 @@
 import db from '@/api/localDb';
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
-import { AlertCircle, CheckCircle2, Link2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Link2, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export default function JoinTrip() {
   const navigate = useNavigate();
-  const urlParams = new URLSearchParams(window.location.search);
-  const token = urlParams.get('token');
-
+  const token = new URLSearchParams(window.location.search).get('token');
   const [state, setState] = useState('loading');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
   const [payload, setPayload] = useState(null);
 
   useEffect(() => {
+    let cancelled = false;
     const loadShare = async () => {
       if (!token) {
         setState('error');
-        setErrorMsg('分享連結缺少 token。請確認網址是否完整。');
+        setErrorMessage('分享連結缺少識別碼，請確認網址是否完整。');
         return;
       }
-
       setState('loading');
-      setErrorMsg('');
+      setErrorMessage('');
       try {
         const data = await db.shares.fetchPublicShare(token);
-        if (!data) throw new Error('找不到分享連結或連結已停用');
-        setPayload(data);
-        setState('ready');
+        if (!data) throw new Error('找不到分享連結，或連結已經停用。');
+        if (!cancelled) {
+          setPayload(data);
+          setState('ready');
+        }
       } catch (error) {
-        setState('error');
-        setErrorMsg(error.message || '讀取分享連結失敗');
+        if (!cancelled) {
+          setState('error');
+          setErrorMessage(error.message || '讀取分享連結失敗。');
+        }
       }
     };
-
     loadShare();
+    return () => { cancelled = true; };
   }, [token]);
 
   const join = async () => {
     setState('joining');
-    setErrorMsg('');
+    setErrorMessage('');
     try {
       await db.shares.joinShare(token);
       setState('joined');
       window.setTimeout(() => navigate('/'), 700);
     } catch (error) {
       setState('ready');
-      setErrorMsg(error.message || '加入分享行程失敗');
+      setErrorMessage(error.message || '加入分享行程失敗。');
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-white/10 rounded-2xl w-full max-w-md p-6 text-center">
+    <main className="fixed inset-0 flex items-center justify-center overflow-y-auto bg-app-bg p-4">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(circle_at_top,rgb(var(--app-accent)/0.12),transparent_68%)]" />
+      <section className="app-surface relative w-full max-w-[440px] p-6 text-center sm:p-8" aria-live="polite">
         {state === 'loading' && (
           <>
-            <div className="w-8 h-8 border-4 border-white/20 border-t-blue-500 rounded-full animate-spin mx-auto mb-4" />
-            <h2 className="text-white font-bold text-lg mb-2">讀取分享行程</h2>
-            <p className="text-white/50 text-sm">正在檢查分享連結...</p>
+            <LoaderCircle className="mx-auto mb-4 h-9 w-9 animate-spin text-app-accent" aria-hidden="true" />
+            <h1 className="text-[24px] font-bold tracking-[-0.02em] text-app-fg">讀取分享行程</h1>
+            <p className="mt-2 text-[14px] text-app-secondary">正在確認分享連結…</p>
           </>
         )}
 
         {state === 'error' && (
           <>
-            <AlertCircle className="w-10 h-10 text-red-400 mx-auto mb-4" />
-            <h2 className="text-white font-bold text-lg mb-2">無法加入分享行程</h2>
-            <p className="text-white/50 text-sm mb-6">{errorMsg}</p>
-            <Button onClick={() => navigate('/')} variant="ghost" className="text-white/60">返回主頁</Button>
+            <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-danger/12 text-app-danger"><AlertCircle className="h-6 w-6" aria-hidden="true" /></span>
+            <h1 className="text-[24px] font-bold tracking-[-0.02em] text-app-fg">無法加入分享行程</h1>
+            <p role="alert" className="mt-2 text-[14px] leading-relaxed text-app-secondary">{errorMessage}</p>
+            <Button onClick={() => navigate('/')} variant="outline" className="mt-6 w-full">返回我的行程</Button>
           </>
         )}
 
         {(state === 'ready' || state === 'joining') && payload && (
           <>
-            <Link2 className="w-10 h-10 text-cyan-400 mx-auto mb-4" />
-            <h2 className="text-white font-bold text-lg mb-2">{payload.share.group_name}</h2>
-            <p className="text-white/50 text-sm mb-2">
-              {payload.share.owner_name ? `${payload.share.owner_name} 分享了此行程` : '有人分享了此行程'}
-            </p>
-            <p className="text-white/40 text-xs mb-6">
-              共 {payload.trips.length} 個行程項目。加入後會以唯讀方式同步最新內容。
-            </p>
-            {errorMsg && <p className="text-red-400 text-sm mb-3">{errorMsg}</p>}
-            <div className="flex gap-3">
-              <Button onClick={() => navigate('/')} variant="ghost" className="flex-1 text-white/60">取消</Button>
-              <Button onClick={join} disabled={state === 'joining'} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white">
-                {state === 'joining' ? '加入中...' : '加入行程'}
-              </Button>
+            <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-accent/12 text-app-accent"><Link2 className="h-6 w-6" aria-hidden="true" /></span>
+            <p className="mb-1 text-[12px] font-semibold text-app-accent">共享行程邀請</p>
+            <h1 className="text-[24px] font-bold tracking-[-0.02em] text-app-fg">{payload.share.group_name}</h1>
+            <p className="mt-2 text-[14px] text-app-secondary">{payload.share.owner_name ? `${payload.share.owner_name} 分享了這個行程` : '有人分享了這個行程'}</p>
+            <div className="mt-5 flex items-start gap-3 rounded-2xl bg-app-fg/[0.045] p-4 text-left">
+              <ShieldCheck className="mt-0.5 h-5 w-5 flex-none text-app-success" aria-hidden="true" />
+              <p className="text-[13px] leading-relaxed text-app-secondary">包含 {payload.trips.length} 個行程項目。加入後內容會保持同步，並以唯讀方式顯示。</p>
+            </div>
+            {errorMessage && <p role="alert" className="mt-4 rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{errorMessage}</p>}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Button onClick={() => navigate('/')} variant="outline">取消</Button>
+              <Button onClick={join} disabled={state === 'joining'}>{state === 'joining' ? '加入中…' : '加入行程'}</Button>
             </div>
           </>
         )}
 
         {state === 'joined' && (
           <>
-            <CheckCircle2 className="w-10 h-10 text-green-400 mx-auto mb-4" />
-            <h2 className="text-white font-bold text-lg mb-2">已加入分享行程</h2>
-            <p className="text-white/50 text-sm">正在返回主頁...</p>
+            <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-success/12 text-app-success"><CheckCircle2 className="h-6 w-6" aria-hidden="true" /></span>
+            <h1 className="text-[24px] font-bold tracking-[-0.02em] text-app-fg">已加入分享行程</h1>
+            <p className="mt-2 text-[14px] text-app-secondary">正在返回我的行程…</p>
           </>
         )}
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }

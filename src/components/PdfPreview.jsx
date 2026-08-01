@@ -51,11 +51,11 @@ function PdfPage({ pdf, pageNumber, containerWidth }) {
   return (
     <div className="flex justify-center px-4 py-3">
       {error ? (
-        <div className="w-full rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3">
+        <div className="w-full rounded-xl border border-app-danger/20 bg-app-danger/10 px-4 py-3 text-[14px] text-app-danger">
           {error}
         </div>
       ) : (
-        <canvas ref={canvasRef} className="bg-white shadow-lg max-w-full" />
+        <canvas ref={canvasRef} className="max-w-full rounded-sm bg-white shadow-lg" />
       )}
     </div>
   );
@@ -116,17 +116,17 @@ export default function PdfPreview({ url }) {
   }, [url]);
 
   return (
-    <div ref={containerRef} className="h-full overflow-auto bg-slate-200">
+    <div ref={containerRef} className="app-scrollbar h-full overflow-auto bg-[#D1D1D6] dark:bg-[#3A3A3C]">
       {loading && (
-        <div className="h-full flex items-center justify-center text-sm text-slate-600">
-          載入 PDF 中...
+        <div className="flex h-full items-center justify-center text-[14px] text-app-secondary" role="status">
+          載入 PDF 中…
         </div>
       )}
 
       {!loading && error && (
-        <div className="h-full flex flex-col items-center justify-center gap-3 px-6 text-center text-slate-700">
-          <p className="text-sm">{error}</p>
-          <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-600 hover:text-blue-500 underline">
+        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-app-secondary">
+          <p className="text-[14px]">{error}</p>
+          <a href={url} target="_blank" rel="noopener noreferrer" className="min-h-11 rounded-xl px-3 py-2.5 text-[14px] font-semibold text-app-accent hover:bg-app-accent/10">
             在新分頁開啟訂位確認書
           </a>
         </div>

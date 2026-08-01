@@ -1,31 +1,22 @@
-import React from 'react';
+import { LogOut, ShieldAlert } from 'lucide-react';
+import { useAuth } from '@/lib/AuthContext';
+import { Button } from './ui/button';
 
-const UserNotRegisteredError = () => {
+export default function UserNotRegisteredError() {
+  const { logout } = useAuth();
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-b from-white to-slate-50">
-      <div className="max-w-md w-full p-8 bg-white rounded-lg shadow-lg border border-slate-100">
-        <div className="text-center">
-          <div className="inline-flex items-center justify-center w-16 h-16 mb-6 rounded-full bg-orange-100">
-            <svg className="w-8 h-8 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-          </div>
-          <h1 className="text-3xl font-bold text-slate-900 mb-4">Access Restricted</h1>
-          <p className="text-slate-600 mb-8">
-            You are not registered to use this application. Please contact the app administrator to request access.
-          </p>
-          <div className="p-4 bg-slate-50 rounded-md text-sm text-slate-600">
-            <p>If you believe this is an error, you can:</p>
-            <ul className="list-disc list-inside mt-2 space-y-1">
-              <li>Verify you are logged in with the correct account</li>
-              <li>Contact the app administrator for access</li>
-              <li>Try logging out and back in again</li>
-            </ul>
-          </div>
+    <main className="fixed inset-0 flex items-center justify-center overflow-y-auto bg-app-bg p-4">
+      <section className="app-surface w-full max-w-[440px] p-6 text-center sm:p-8">
+        <span className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-warning/12 text-app-warning">
+          <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <h1 className="text-[24px] font-bold tracking-[-0.02em] text-app-fg">此帳戶尚未開通</h1>
+        <p className="mt-2 text-[14px] leading-relaxed text-app-secondary">目前登入的帳戶沒有使用此應用程式的權限，請聯絡管理員協助開通。</p>
+        <div className="mt-5 rounded-2xl bg-app-fg/[0.045] p-4 text-left text-[13px] leading-relaxed text-app-secondary">
+          請先確認登入帳戶是否正確；如仍無法使用，把登入 Email 提供給管理員即可。
         </div>
-      </div>
-    </div>
+        <Button type="button" variant="outline" onClick={logout} className="mt-6 w-full"><LogOut aria-hidden="true" />使用其他帳戶</Button>
+      </section>
+    </main>
   );
-};
-
-export default UserNotRegisteredError;
+}

@@ -1,30 +1,16 @@
-import { X, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import PdfPreview from './PdfPreview';
+import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
 
 export default function BookingViewer({ url, onClose }) {
+  const openAction = (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="app-control" aria-label="在新分頁開啟確認書" title="在新分頁開啟確認書">
+      <ExternalLink className="h-[18px] w-[18px]" aria-hidden="true" />
+    </a>
+  );
   return (
-    <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-white/10 rounded-2xl w-full max-w-3xl h-[85vh] flex flex-col">
-        <div className="flex items-center justify-between p-3 border-b border-white/10">
-          <h3 className="text-sm font-medium text-white">訂位確認書</h3>
-          <div className="flex items-center gap-2">
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-white/40 hover:text-white"
-            >
-              <ExternalLink className="w-4 h-4" />
-            </a>
-            <button onClick={onClose} className="text-white/40 hover:text-white">
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-        <div className="flex-1 overflow-hidden">
-          <PdfPreview url={url} />
-        </div>
-      </div>
-    </div>
+    <ResponsiveTaskSurface title="訂位確認書" description="PDF 預覽" onClose={onClose} headerAction={openAction} size="xl" bodyClassName="overflow-hidden">
+      <PdfPreview url={url} />
+    </ResponsiveTaskSurface>
   );
 }

@@ -1,7 +1,9 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// @ts-nocheck
+// React Leaflet's JavaScript sources are mis-inferred by this project's checkJs setup.
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { MAP_STYLES, getCategoryColor, parseKML } from '../lib/tripHelpers';
+import { MAP_STYLES, getCategoryColor, isAccommodationCategory, isSpecialCategory, parseKML } from '../lib/tripHelpers';
 import { isFlightTrip } from '../lib/locationLookup';
 import { shouldFitAllTrips } from '../lib/mapFit';
 import {
@@ -10,10 +12,12 @@ import {
 } from '../lib/stationClustering';
 import 'leaflet/dist/leaflet.css';
 
-const GREAT_CIRCLE_MIN_POINTS = 32;
-const GREAT_CIRCLE_MAX_POINTS = 256;
-const GREAT_CIRCLE_SEGMENT_KM = 250;
+const GREAT_CIRCLE_MIN_POINTS = 16;
+const GREAT_CIRCLE_MAX_POINTS = 96;
+const GREAT_CIRCLE_SEGMENT_KM = 500;
 const EARTH_RADIUS_KM = 6371;
+const MAX_RENDERED_ROUTE_POINTS = 2000;
+const routeCoordsCache = new Map();
 
 function toRadians(value) {
   return value * Math.PI / 180;
@@ -121,19 +125,45 @@ function parseGeoJSON(text) {
   return coords;
 }
 
+function limitRouteCoords(coords) {
+  if (coords.length <= MAX_RENDERED_ROUTE_POINTS) return coords;
+  const reduced = [];
+  const lastIndex = coords.length - 1;
+  for (let index = 0; index < MAX_RENDERED_ROUTE_POINTS; index += 1) {
+    reduced.push(coords[Math.round((index * lastIndex) / (MAX_RENDERED_ROUTE_POINTS - 1))]);
+  }
+  return reduced;
+}
+
+function loadRouteCoords(url) {
+  if (routeCoordsCache.has(url)) return routeCoordsCache.get(url);
+
+  const request = fetch(url)
+    .then(response => response.text())
+    .then(text => {
+      const isGeoJson = url.toLowerCase().includes('.geojson') || text.trimStart().startsWith('{');
+      const parsed = isGeoJson ? parseGeoJSON(text) : parseKML(text);
+      return parsed.length > 0 ? limitRouteCoords(parsed) : null;
+    })
+    .catch(error => {
+      routeCoordsCache.delete(url);
+      throw error;
+    });
+
+  routeCoordsCache.set(url, request);
+  return request;
+}
+
 function useTripCoords(trip) {
   const [coords, setCoords] = useState(null);
   useEffect(() => {
     if (trip.kml_url) {
       let cancelled = false;
       setCoords(null);
-      fetch(trip.kml_url)
-        .then(r => r.text())
-        .then(text => {
+      loadRouteCoords(trip.kml_url)
+        .then(parsed => {
           if (cancelled) return;
-          const isGeoJson = trip.kml_url.toLowerCase().includes('.geojson') || text.trimStart().startsWith('{');
-          const parsed = isGeoJson ? parseGeoJSON(text) : parseKML(text);
-          setCoords(parsed.length > 0 ? parsed : null);
+          setCoords(parsed);
         })
         .catch(() => {
           if (!cancelled) setCoords(null);
@@ -142,27 +172,25 @@ function useTripCoords(trip) {
     } else {
       setCoords(createCoordinateRoute(trip));
     }
-  }, [trip.kml_url, trip.category, trip.departure_lat, trip.departure_lng, trip.arrival_lat, trip.arrival_lng]);
+  }, [trip.kml_url, trip.category, trip.category_id, trip.main_category_id, trip.departure_lat, trip.departure_lng, trip.arrival_lat, trip.arrival_lng]);
   return coords;
 }
 
-const SPECIAL_CATEGORIES = ['住宿', '觀光'];
-
-function SpecialMarker({ trip, settings, onTripClick }) {
+const SpecialMarker = memo(function SpecialMarker({ trip, settings, onTripClick, focused = false }) {
   const lat = parseFloat(trip.departure_lat);
   const lng = parseFloat(trip.departure_lng);
-  const color = getCategoryColor(trip.category, settings);
-  const sz = settings?.special_icon_size || 28;
-  if (!lat || !lng) return null;
+  const color = getCategoryColor(trip, settings);
+  const sz = (settings?.special_icon_size || 28) + (focused ? 6 : 0);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
-  const isHotel = trip.category === '住宿';
+  const isHotel = isAccommodationCategory(trip, settings);
   const pane = isHotel ? 'hotelMarkers' : 'attractionMarkers';
   const svgPath = isHotel
     ? '<path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>'
     : '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>';
 
   const icon = L.divIcon({
-    html: `<div style="width:${sz}px;height:${sz}px;background:${color};border-radius:6px;border:2px solid rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.5)">
+    html: `<div style="width:${sz}px;height:${sz}px;background:${color};border-radius:${focused ? 9 : 7}px;border:${focused ? 3 : 2}px solid ${focused ? '#fff' : 'rgba(0,0,0,0.5)'};display:flex;align-items:center;justify-content:center;box-shadow:0 2px ${focused ? 12 : 6}px rgba(0,0,0,0.55)">
       <svg viewBox="0 0 24 24" width="${Math.round(sz * 0.57)}" height="${Math.round(sz * 0.57)}" fill="white">${svgPath}</svg>
     </div>`,
     className: '',
@@ -178,7 +206,7 @@ function SpecialMarker({ trip, settings, onTripClick }) {
       eventHandlers={onTripClick ? { click: () => onTripClick(trip) } : undefined}
     />
   );
-}
+});
 
 // Creates custom Leaflet panes with explicit z-indexes
 function CreatePanes() {
@@ -204,40 +232,49 @@ function CreatePanes() {
   return null;
 }
 
-function TripLine({ trip, coords, settings, onTripClick }) {
-  const color = getCategoryColor(trip.category, settings);
-  const lineWidth = settings?.line_width || 3;
+const TripLine = memo(function TripLine({ trip, coords, settings, onTripClick, focused = false }) {
+  const color = getCategoryColor(trip, settings);
+  const baseLineWidth = settings?.line_width || 3;
+  const lineWidth = baseLineWidth + (focused ? Math.max(3, Math.round(baseLineWidth * 0.5)) : 0);
   const edgeWidth = settings?.line_edge_width ?? 1;
   if (!coords || coords.length === 0) return null;
   const clickHandlers = onTripClick ? { click: () => onTripClick(trip) } : undefined;
   return (
     <>
+      {focused && (
+        <Polyline
+          positions={coords}
+          pathOptions={{ color: '#000000', weight: lineWidth + Math.max(5, edgeWidth * 2 + 3), opacity: 0.76, smoothFactor: 1.5 }}
+          pane="tripLines"
+          eventHandlers={clickHandlers}
+        />
+      )}
       {edgeWidth > 0 && (
         <Polyline
           positions={coords}
-          pathOptions={{ color: '#000000', weight: lineWidth + edgeWidth * 2, opacity: 0.7 }}
+          pathOptions={{ color: '#000000', weight: lineWidth + edgeWidth * 2, opacity: 0.7, smoothFactor: 1.5 }}
           pane="tripLines"
           eventHandlers={clickHandlers}
         />
       )}
       <Polyline
         positions={coords}
-        pathOptions={{ color, weight: lineWidth, opacity: 1 }}
+        pathOptions={{ color, weight: lineWidth, opacity: 1, smoothFactor: 1.5 }}
         pane="tripLines"
         eventHandlers={clickHandlers}
       />
     </>
   );
-}
+});
 
-function TripRoute({ trip, settings, onTripClick, onCoordsChange }) {
+const TripRoute = memo(function TripRoute({ trip, settings, onTripClick, onCoordsChange, focused }) {
   const coords = useTripCoords(trip);
   useEffect(() => {
     onCoordsChange(trip.id, coords);
   }, [coords, onCoordsChange, trip.id]);
 
-  return <TripLine trip={trip} coords={coords} settings={settings} onTripClick={onTripClick} />;
-}
+  return <TripLine trip={trip} coords={coords} settings={settings} onTripClick={onTripClick} focused={focused} />;
+});
 
 function positionsMatch(first, second) {
   const lngDifference = Math.abs(first[1] - second[1]);
@@ -245,7 +282,7 @@ function positionsMatch(first, second) {
     Math.min(lngDifference, 360 - lngDifference) < 1e-12;
 }
 
-function StationClusters({ clusters, tripsById, settings, onTripClick }) {
+const StationClusters = memo(function StationClusters({ clusters, tripsById, settings, onTripClick }) {
   const pointSize = settings?.point_size || 5;
   const lineWidth = settings?.line_width || 3;
   const edgeWidth = settings?.line_edge_width ?? 1;
@@ -262,7 +299,7 @@ function StationClusters({ clusters, tripsById, settings, onTripClick }) {
           if (positionsMatch(station.position, cluster.position)) return null;
           const trip = tripsById.get(station.tripId);
           if (!trip) return null;
-          const color = getCategoryColor(trip.category, settings);
+          const color = getCategoryColor(trip, settings);
           const clickHandlers = onTripClick ? { click: () => onTripClick(trip) } : undefined;
           const key = `${cluster.id}-${station.tripId}-${station.endpoint}`;
           return (
@@ -294,24 +331,84 @@ function StationClusters({ clusters, tripsById, settings, onTripClick }) {
       </Fragment>
     );
   });
+});
+
+function getTileAttribution(tileUrl) {
+  if (tileUrl.includes('openstreetmap.org')) {
+    return '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  }
+  if (tileUrl.includes('cartocdn.com')) {
+    return '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  }
+  if (tileUrl.includes('arcgisonline.com')) {
+    return 'Tiles &copy; Esri';
+  }
+  return '';
 }
 
 function MapTileUpdater({ tileUrl }) {
-  return <TileLayer key={tileUrl} url={tileUrl} attribution="" />;
+  return <TileLayer key={tileUrl} url={tileUrl} attribution={getTileAttribution(tileUrl)} />;
 }
 
-function getTripBoundsKey(trips) {
+function ResizeMap() {
+  const map = useMap();
+  useEffect(() => {
+    const container = map.getContainer();
+    let frame = 0;
+    const invalidate = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => map.invalidateSize({ animate: false }));
+    };
+    const observer = new ResizeObserver(invalidate);
+    observer.observe(container);
+    invalidate();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [map]);
+  return null;
+}
+
+function fitOptions(viewportInsets = {}, extra = 0) {
+  return {
+    paddingTopLeft: [Math.max(16, (viewportInsets.left || 0) + extra), Math.max(16, (viewportInsets.top || 0) + extra)],
+    paddingBottomRight: [Math.max(16, (viewportInsets.right || 0) + extra), Math.max(16, (viewportInsets.bottom || 0) + extra)],
+    animate: false,
+  };
+}
+
+function getTripBoundsKey(trips, coordsByTripId = new Map()) {
   const points = [];
-  trips.forEach(t => {
-    createCoordinateRoute(t)?.forEach(([lat, lng]) => {
-      points.push(`${lat},${lng}`);
-    });
+  trips.forEach(trip => {
+    const loadedRoute = coordsByTripId.get(trip.id);
+    const route = loadedRoute?.length ? loadedRoute : createCoordinateRoute(trip);
+    if (route?.length) {
+      let minLat = route[0];
+      let maxLat = route[0];
+      let minLng = route[0];
+      let maxLng = route[0];
+      for (let index = 1; index < route.length; index += 1) {
+        const point = route[index];
+        if (point[0] < minLat[0]) minLat = point;
+        if (point[0] > maxLat[0]) maxLat = point;
+        if (point[1] < minLng[1]) minLng = point;
+        if (point[1] > maxLng[1]) maxLng = point;
+      }
+      [minLat, maxLat, minLng, maxLng].forEach(([lat, lng]) => points.push(`${lat},${lng}`));
+      return;
+    }
+
+    const departure = parseCoordinatePair(trip.departure_lat, trip.departure_lng);
+    const arrival = parseCoordinatePair(trip.arrival_lat, trip.arrival_lng);
+    if (departure) points.push(`${departure[0]},${departure[1]}`);
+    if (arrival) points.push(`${arrival[0]},${arrival[1]}`);
   });
 
-  return points.sort().join('|');
+  return points.join('|');
 }
 
-function FitBounds({ boundsKey, focusedTrip, resetSignal }) {
+function FitBounds({ boundsKey, focusedTrip, resetSignal, viewportInsets }) {
   const map = useMap();
   const previousFocusedTripId = useRef(null);
   const previousResetSignal = useRef(resetSignal);
@@ -332,33 +429,52 @@ function FitBounds({ boundsKey, focusedTrip, resetSignal }) {
     const points = boundsKey
       ? boundsKey.split('|').map(point => point.split(',').map(Number))
       : [];
-    if (points.length >= 2) map.fitBounds(points, { padding: [50, 50] });
-    else if (points.length === 1) map.setView(points[0], 6);
-  }, [boundsKey, focusedTrip, map, resetSignal]);
+    if (points.length >= 2) map.fitBounds(points, fitOptions(viewportInsets, 20));
+    else if (points.length === 1) map.setView(points[0], 6, { animate: false });
+  }, [boundsKey, focusedTrip, map, resetSignal, viewportInsets.bottom, viewportInsets.left, viewportInsets.right, viewportInsets.top]);
   return null;
 }
 
-function FocusTrip({ trip, coords }) {
+function FocusTrip({ trip, coords, viewportInsets }) {
   const map = useMap();
+  const lastFocusRef = useRef({ tripId: null, coords: null });
+  const viewportInsetsRef = useRef(viewportInsets);
+  viewportInsetsRef.current = viewportInsets;
   useEffect(() => {
     if (!trip) return;
-    if (coords && coords.length >= 2) {
-      map.fitBounds(coords, { padding: [60, 60] });
-    } else {
-      const pts = [];
-      if (trip.departure_lat && trip.departure_lng) pts.push([trip.departure_lat, trip.departure_lng]);
-      if (trip.arrival_lat && trip.arrival_lng) pts.push([trip.arrival_lat, trip.arrival_lng]);
-      if (pts.length >= 2) map.fitBounds(pts, { padding: [60, 60] });
-      else if (pts.length === 1) map.setView(pts[0], 12);
-    }
+    if (lastFocusRef.current.tripId === trip.id && lastFocusRef.current.coords === coords) return;
+    lastFocusRef.current = { tripId: trip.id, coords };
+    const timer = window.setTimeout(() => {
+      if (coords && coords.length >= 2) {
+        map.fitBounds(coords, fitOptions(viewportInsetsRef.current, 24));
+      } else {
+        const points = [];
+        if (trip.departure_lat && trip.departure_lng) points.push([trip.departure_lat, trip.departure_lng]);
+        if (trip.arrival_lat && trip.arrival_lng) points.push([trip.arrival_lat, trip.arrival_lng]);
+        if (points.length >= 2) map.fitBounds(points, fitOptions(viewportInsetsRef.current, 24));
+        else if (points.length === 1) map.setView(points[0], 12, { animate: false });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [trip, coords, map]);
   return null;
 }
 
-export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTrip = null, resetSignal = 0, onTripClick }) {
+const TripMap = memo(function TripMap({
+  trips,
+  settings,
+  mapStyle = 'dark',
+  focusedTrip = null,
+  resetSignal = 0,
+  onTripClick,
+  viewportInsets = {},
+}) {
   const tileUrl = MAP_STYLES[mapStyle] || MAP_STYLES.dark;
-  const displayTrips = focusedTrip ? trips.filter(t => t.id === focusedTrip.id) : trips;
-  const boundsKey = useMemo(() => getTripBoundsKey(trips), [trips]);
+  const displayTrips = useMemo(() => (focusedTrip
+    ? [...trips.filter(trip => trip.id !== focusedTrip.id), ...trips.filter(trip => trip.id === focusedTrip.id)]
+    : trips), [focusedTrip?.id, trips]);
+  const transportTrips = useMemo(() => displayTrips.filter(trip => !isSpecialCategory(trip, settings)), [displayTrips, settings]);
+  const specialTrips = useMemo(() => displayTrips.filter(trip => isSpecialCategory(trip, settings)), [displayTrips, settings]);
   const [coordsByTripId, setCoordsByTripId] = useState(() => new Map());
   const onCoordsChange = useCallback((tripId, coords) => {
     setCoordsByTripId(previous => {
@@ -368,6 +484,7 @@ export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTri
       return next;
     });
   }, []);
+  const boundsKey = useMemo(() => getTripBoundsKey(trips, coordsByTripId), [coordsByTripId, trips]);
   const tripsById = useMemo(
     () => new Map(displayTrips.map(trip => [trip.id, trip])),
     [displayTrips],
@@ -379,28 +496,42 @@ export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTri
     ? configuredClusterDistance
     : DEFAULT_STATION_CLUSTER_DISTANCE_METERS;
   const stationClusters = useMemo(() => clusterRouteStations(
-    displayTrips
-      .filter(trip => !SPECIAL_CATEGORIES.includes(trip.category))
-      .map(trip => ({
-        tripId: trip.id,
-        coords: coordsByTripId.get(trip.id),
-      })),
+    transportTrips.map(trip => ({
+      tripId: trip.id,
+      coords: coordsByTripId.get(trip.id),
+    })),
     stationClusterDistance,
-  ), [coordsByTripId, displayTrips, stationClusterDistance]);
+  ), [coordsByTripId, stationClusterDistance, transportTrips]);
   const focusedCoords = focusedTrip ? coordsByTripId.get(focusedTrip.id) : null;
   return (
-    <MapContainer center={[30, 120]} zoom={4} className="w-full h-full" style={{ background: '#0f172a' }} zoomControl={false}>
+    <MapContainer
+      center={[30, 120]}
+      zoom={4}
+      className="trip-map h-full w-full"
+      style={{
+        background: 'rgb(var(--app-bg))',
+        '--map-bottom-inset': `${viewportInsets.bottom || 0}px`,
+        '--map-right-inset': `${viewportInsets.right || 0}px`,
+      }}
+      zoomControl={false}
+      preferCanvas
+      zoomAnimation={false}
+      fadeAnimation={false}
+      markerZoomAnimation={false}
+    >
       <MapTileUpdater tileUrl={tileUrl} />
       <CreatePanes />
-      <FitBounds boundsKey={boundsKey} focusedTrip={focusedTrip} resetSignal={resetSignal} />
-      {focusedTrip && <FocusTrip trip={focusedTrip} coords={focusedCoords} />}
-      {displayTrips.filter(t => !SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
+      <ResizeMap />
+      <FitBounds boundsKey={boundsKey} focusedTrip={focusedTrip} resetSignal={resetSignal} viewportInsets={viewportInsets} />
+      {focusedTrip && <FocusTrip trip={focusedTrip} coords={focusedCoords} viewportInsets={viewportInsets} />}
+      {transportTrips.map(trip => (
         <TripRoute
           key={`route-${trip.id}`}
           trip={trip}
           settings={settings}
           onTripClick={onTripClick}
           onCoordsChange={onCoordsChange}
+          focused={trip.id === focusedTrip?.id}
         />
       ))}
       <StationClusters
@@ -409,9 +540,12 @@ export default function TripMap({ trips, settings, mapStyle = 'dark', focusedTri
         settings={settings}
         onTripClick={onTripClick}
       />
-      {displayTrips.filter(t => SPECIAL_CATEGORIES.includes(t.category)).map(trip => (
-        <SpecialMarker key={`special-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} />
+      {specialTrips.map(trip => (
+        <SpecialMarker key={`special-${trip.id}`} trip={trip} settings={settings} onTripClick={onTripClick} focused={trip.id === focusedTrip?.id} />
       ))}
     </MapContainer>
   );
-}
+});
+
+/** @type {import('react').ComponentType<any>} */
+export default TripMap;

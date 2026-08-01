@@ -1,21 +1,50 @@
 import db from '@/api/localDb';
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
-import { BarChart3, Maximize2, Settings, Trash2 } from 'lucide-react';
+import { GripHorizontal, Maximize2 } from 'lucide-react';
 import TripList from '../components/TripList';
 import TripMap from '../components/TripMap';
-import TripForm from '../components/TripForm';
 import MapStylePicker from '../components/MapStylePicker';
 import MapFilter from '../components/MapFilter';
-import TextImportModal from '../components/TextImportModal';
-import DataPortalModal from '../components/DataPortalModal';
-import TripGroupModal from '../components/TripGroupModal';
-import TrashBinModal from '../components/TrashBinModal';
-import { isFutureTrip, calcDurationMinutes } from '../lib/tripHelpers';
+import { getTransportFilterGroups, getTripTransportType, isFutureTrip, isTripVisibleByTransportFilters, calcDurationMinutes } from '../lib/tripHelpers';
 import { filterActiveTrips, filterTrashedTrips } from '../lib/trashTrips';
 import TripDetail from '../components/TripDetail';
-import { getTheme, setTheme } from '../lib/theme';
+import { setTheme } from '../lib/theme';
+import {
+  clampPanelWidth,
+  getMapViewportInsets,
+  getMobilePanelHeights,
+  resolveMobilePanelSnap,
+} from '../lib/responsiveLayout';
+import IconButton from '../components/design/IconButton';
+import LoadingState from '../components/design/LoadingState';
+
+const TripForm = lazy(() => import('../components/TripForm'));
+const TextImportModal = lazy(() => import('../components/TextImportModal'));
+const DataPortalModal = lazy(() => import('../components/DataPortalModal'));
+const TripGroupModal = lazy(() => import('../components/TripGroupModal'));
+const TrashBinModal = lazy(() => import('../components/TrashBinModal'));
+
+function recordVersion(record) {
+  if (!record) return '';
+  const version = record.updated_date || record.created_date;
+  return version
+    ? `${record.id || ''}:${version}`
+    : JSON.stringify(record);
+}
+
+function recordsVersion(records = []) {
+  return records.map(recordVersion).sort().join('|');
+}
+
+function sharedPayloadVersion(payloads = []) {
+  return payloads.map(payload => [
+    payload.token,
+    recordVersion(payload.share),
+    recordsVersion(payload.trips),
+    recordVersion(payload.group),
+  ].join(':')).sort().join('|');
+}
 
 function makeSharedTrips(payloads) {
   return payloads.flatMap((payload) => {
@@ -36,50 +65,81 @@ function makeSharedTrips(payloads) {
   });
 }
 
+function decorateTripTransportIds(trip, settings) {
+  const type = getTripTransportType(trip, settings);
+  if (type.subtype?.id?.startsWith('orphan-')) return trip;
+  return {
+    ...trip,
+    category_id: trip.category_id || type.subtype.id,
+    main_category_id: trip.main_category_id || type.main.id,
+  };
+}
+
 export default function Home() {
   const [trips, setTrips] = useState([]);
   const [trashedTrips, setTrashedTrips] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [editTrip, setEditTrip] = useState(null);
   const [detailTrip, setDetailTrip] = useState(null);
   const [showForm, setShowForm] = useState(false);
-  const [panelWidth, setPanelWidth] = useState(400);
+  const [panelWidth, setPanelWidth] = useState(() => {
+    const stored = typeof window !== 'undefined' ? window.localStorage.getItem('trip-list-width') : null;
+    return clampPanelWidth(stored || 400);
+  });
   const dragging = useRef(false);
   const startX = useRef(0);
   const startW = useRef(0);
+  const panelRef = useRef(null);
+  const panelWidthRef = useRef(panelWidth);
   const settingsApplied = useRef(false);
   const loadingData = useRef(false);
-  const [mapStyle, setMapStyle] = useState('dark');
+  const tripVersionRef = useRef(null);
+  const trashedVersionRef = useRef(null);
+  const settingsVersionRef = useRef(null);
+  const [mapStyle, setMapStyle] = useState(() => document.documentElement.dataset.theme === 'light' ? 'plain' : 'dark');
   const [showFuture, setShowFuture] = useState(true);
   const [showTextImport, setShowTextImport] = useState(false);
   const [showDataPortal, setShowDataPortal] = useState(false);
   const [showTrashBin, setShowTrashBin] = useState(false);
   const [activeGroupName, setActiveGroupName] = useState(null);
-  const [theme, setThemeState] = useState(getTheme);
   const [hiddenCategories, setHiddenCategories] = useState(new Set());
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [mobilePanelMode, setMobilePanelMode] = useState('half');
+  const [viewportHeight, setViewportHeight] = useState(window.innerHeight);
+  const [mobilePanelDragHeight, setMobilePanelDragHeight] = useState(null);
   const [mapResetSignal, setMapResetSignal] = useState(0);
-  const mobilePanelDrag = useRef({ active: false, startY: 0, startHeight: 0 });
+  const mobilePanelDrag = useRef({ active: false, startY: 0, startHeight: 0, lastY: 0, lastTime: 0, velocity: 0, moved: false });
 
   useEffect(() => {
-    const handler = () => setIsMobile(window.innerWidth < 768);
+    const handler = () => {
+      setIsMobile(window.innerWidth < 768);
+      setViewportWidth(window.innerWidth);
+      setViewportHeight(window.innerHeight);
+    };
     window.addEventListener('resize', handler);
     return () => window.removeEventListener('resize', handler);
   }, []);
+
+  useEffect(() => {
+    panelWidthRef.current = panelWidth;
+    window.localStorage.setItem('trip-list-width', String(panelWidth));
+  }, [panelWidth]);
 
   const loadData = useCallback(async () => {
     if (loadingData.current) return;
     loadingData.current = true;
     try {
+      setLoadError('');
       const [tripsData, settingsData] = await Promise.all([
         db.entities.Trip.list('-date'),
         db.entities.TripSettings.list('-created_date', 1),
       ]);
       const sharePayloads = await db.shares.listJoinedSharePayloads();
+      const activeSettings = settingsData[0] || null;
       let ownedTrips = filterActiveTrips(tripsData);
-      setTrashedTrips(filterTrashedTrips(tripsData));
       // Auto-calculate missing durations (sequential, max 10 per load to avoid rate limits)
       const toUpdate = ownedTrips.filter(t =>
         !t.duration_minutes && t.departure_time && t.arrival_time
@@ -94,35 +154,55 @@ export default function Home() {
         }
         const refreshedTrips = await db.entities.Trip.list('-date');
         ownedTrips = filterActiveTrips(refreshedTrips);
-        setTrashedTrips(filterTrashedTrips(refreshedTrips));
       }
-      const nextTrips = [...ownedTrips, ...makeSharedTrips(sharePayloads)];
+      const sharedTrips = makeSharedTrips(sharePayloads);
+      const nextTrips = [
+        ...ownedTrips.map(trip => decorateTripTransportIds(trip, activeSettings)),
+        ...sharedTrips.map(trip => decorateTripTransportIds(trip, activeSettings)),
+      ];
+      const nextTrashedTrips = filterTrashedTrips(tripsData)
+        .map(trip => decorateTripTransportIds(trip, activeSettings));
+      const nextSettingsVersion = recordVersion(activeSettings);
+      const nextTripsVersion = `${recordsVersion(ownedTrips)}::${recordsVersion(sharedTrips)}::${sharedPayloadVersion(sharePayloads)}::${nextSettingsVersion}`;
+      const nextTrashedVersion = recordsVersion(nextTrashedTrips);
 
-      setTrips(nextTrips);
-      setDetailTrip(prev => {
-        if (!prev) return prev;
-        return nextTrips.find(t => t.id === prev.id) || null;
-      });
-      setEditTrip(prev => {
-        if (!prev) return prev;
-        const synced = nextTrips.find(t => t.id === prev.id);
-        if (!synced) {
-          setShowForm(false);
-          return null;
-        }
-        return synced;
-      });
+      // Polling still detects edits made in another tab, but unchanged records
+      // keep their existing references so Leaflet and the list do not redraw.
+      if (nextTripsVersion !== tripVersionRef.current) {
+        tripVersionRef.current = nextTripsVersion;
+        setTrips(nextTrips);
+        setDetailTrip(prev => {
+          if (!prev) return prev;
+          return nextTrips.find(t => t.id === prev.id) || null;
+        });
+        setEditTrip(prev => {
+          if (!prev) return prev;
+          const synced = nextTrips.find(t => t.id === prev.id);
+          if (!synced) {
+            setShowForm(false);
+            return null;
+          }
+          return synced;
+        });
+      }
+      if (nextTrashedVersion !== trashedVersionRef.current) {
+        trashedVersionRef.current = nextTrashedVersion;
+        setTrashedTrips(nextTrashedTrips);
+      }
 
-      if (settingsData.length > 0) {
-        setSettings(settingsData[0]);
-        const s = settingsData[0];
+      if (nextSettingsVersion !== settingsVersionRef.current) {
+        settingsVersionRef.current = nextSettingsVersion;
+        setSettings(activeSettings);
+        const s = activeSettings;
         // Apply saved theme once; repeated server syncs should not reset a user's temporary map picker choice.
-        if (!settingsApplied.current) {
+        if (s && !settingsApplied.current) {
           settingsApplied.current = true;
           if (s.theme) {
-            setTheme(s.theme);
-            setThemeState(s.theme);
-            setMapStyle(s.theme === 'light' ? 'plain' : (s.map_style || 'dark'));
+            const preference = setTheme(s.theme);
+            const resolvedTheme = preference === 'system'
+              ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+              : preference;
+            setMapStyle(resolvedTheme === 'light' ? 'plain' : (s.map_style || 'dark'));
           } else if (s.map_style) {
             setMapStyle(s.map_style);
           }
@@ -130,6 +210,7 @@ export default function Home() {
       }
     } catch (error) {
       console.error('Failed to sync trip data:', error);
+      setLoadError(error.message || '暫時無法同步行程資料。');
     } finally {
       loadingData.current = false;
       setLoading(false);
@@ -157,60 +238,80 @@ export default function Home() {
     dragging.current = true;
     startX.current = e.clientX;
     startW.current = panelWidth;
+    panelRef.current?.style.setProperty('transition', 'none');
     const onMove = (ev) => {
       if (!dragging.current) return;
       const delta = ev.clientX - startX.current;
-      setPanelWidth(Math.min(640, Math.max(280, startW.current + delta)));
+      const nextWidth = clampPanelWidth(startW.current + delta);
+      panelWidthRef.current = nextWidth;
+      panelRef.current?.style.setProperty('width', `${nextWidth}px`);
+      panelRef.current?.parentElement?.style.setProperty('--trip-panel-width', `${nextWidth}px`);
     };
-    const onUp = () => { dragging.current = false; window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    const onUp = () => {
+      dragging.current = false;
+      setPanelWidth(panelWidthRef.current);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   }, [panelWidth]);
 
-  const mobilePanelHeight = {
-    full: '100dvh',
-    half: '55dvh',
-    hidden: '18px',
-  }[mobilePanelMode];
+  const mobilePanelHeights = getMobilePanelHeights(viewportHeight, 62);
+  const mobilePanelHeight = mobilePanelDragHeight ?? mobilePanelHeights[mobilePanelMode];
 
   const handleMobilePanelPointerDown = useCallback((e) => {
     if (!isMobile) return;
-    const heightMap = {
-      full: window.innerHeight,
-      half: window.innerHeight * 0.55,
-      hidden: 18,
-    };
     mobilePanelDrag.current = {
       active: true,
       startY: e.clientY,
-      startHeight: heightMap[mobilePanelMode],
+      startHeight: getMobilePanelHeights(window.innerHeight, 62)[mobilePanelMode],
+      lastY: e.clientY,
+      lastTime: performance.now(),
+      velocity: 0,
+      moved: false,
     };
+    const startHeight = getMobilePanelHeights(window.innerHeight, 62)[mobilePanelMode];
+    setMobilePanelDragHeight(startHeight);
+    panelRef.current?.style.setProperty('height', `${startHeight}px`);
     e.currentTarget.setPointerCapture?.(e.pointerId);
   }, [isMobile, mobilePanelMode]);
 
-  const resolveMobilePanelMode = useCallback((height) => {
-    const fullCutoff = window.innerHeight * 0.72;
-    const hiddenCutoff = window.innerHeight * 0.28;
-    if (height >= fullCutoff) return 'full';
-    if (height <= hiddenCutoff) return 'hidden';
-    return 'half';
-  }, []);
-
   const handleMobilePanelPointerMove = useCallback((e) => {
     if (!mobilePanelDrag.current.active) return;
-    const { startY, startHeight } = mobilePanelDrag.current;
-    setMobilePanelMode(resolveMobilePanelMode(startHeight + (startY - e.clientY)));
-  }, [resolveMobilePanelMode]);
+    const dragState = mobilePanelDrag.current;
+    const heights = getMobilePanelHeights(window.innerHeight, 62);
+    const nextHeight = Math.min(heights.full, Math.max(heights.hidden, dragState.startHeight + (dragState.startY - e.clientY)));
+    const now = performance.now();
+    const elapsed = Math.max(1, now - dragState.lastTime);
+    dragState.velocity = ((e.clientY - dragState.lastY) / elapsed) * 1000;
+    dragState.lastY = e.clientY;
+    dragState.lastTime = now;
+    dragState.moved = dragState.moved || Math.abs(e.clientY - dragState.startY) > 4;
+    panelRef.current?.style.setProperty('height', `${nextHeight}px`);
+  }, []);
 
   const handleMobilePanelPointerUp = useCallback((e) => {
     if (!mobilePanelDrag.current.active) return;
-    const { startY, startHeight } = mobilePanelDrag.current;
-    mobilePanelDrag.current.active = false;
-    const nextHeight = startHeight + (startY - e.clientY);
-    setMobilePanelMode(resolveMobilePanelMode(nextHeight));
-  }, [resolveMobilePanelMode]);
+    const dragState = mobilePanelDrag.current;
+    dragState.active = false;
+    const heights = getMobilePanelHeights(window.innerHeight, 62);
+    if (!dragState.moved) {
+      setMobilePanelMode(current => current === 'hidden' ? 'half' : current === 'half' ? 'full' : 'half');
+      setMobilePanelDragHeight(null);
+      return;
+    }
+    const nextHeight = Math.min(heights.full, Math.max(heights.hidden, dragState.startHeight + (dragState.startY - e.clientY)));
+    setMobilePanelMode(resolveMobilePanelSnap({
+      height: nextHeight,
+      velocity: dragState.velocity,
+      viewportHeight: window.innerHeight,
+      tabBarHeight: 62,
+    }));
+    setMobilePanelDragHeight(null);
+  }, []);
 
-  const handleSave = (savedDate) => {
+  const handleSave = useCallback((savedDate) => {
     setShowForm(false);
     setEditTrip(null);
     loadData();
@@ -220,44 +321,90 @@ export default function Home() {
       today.setHours(0, 0, 0, 0);
       if (new Date(savedDate) < today) setShowFuture(false);
     }
-  };
+  }, [loadData]);
 
-  const handleTripClick = (trip) => {
+  const handleTripClick = useCallback((trip) => {
     setDetailTrip(trip);
-  };
+  }, []);
 
-  const handleMapTripClick = (trip) => {
+  const handleMapTripClick = useCallback((trip) => {
     setShowForm(false);
     setEditTrip(null);
     setDetailTrip(trip);
     if (isMobile) setMobilePanelMode('half');
-  };
+  }, [isMobile]);
 
-  const handleAddTrip = () => {
+  const handleAddTrip = useCallback(() => {
     setEditTrip(null);
     setShowForm(true);
-  };
+  }, []);
 
-  const handleFitAllTrips = () => {
+  const handleFitAllTrips = useCallback(() => {
     setDetailTrip(null);
     setMapResetSignal(signal => signal + 1);
-  };
+  }, []);
 
-  const allCategories = [...new Set(trips.map(t => t.category).filter(Boolean))];
-  const mapTrips = trips
+  const openTextImport = useCallback(() => setShowTextImport(true), []);
+  const openDataPortal = useCallback(() => setShowDataPortal(true), []);
+  const openTrashBin = useCallback(() => setShowTrashBin(true), []);
+  const closeTextImport = useCallback(() => setShowTextImport(false), []);
+  const closeDataPortal = useCallback(() => setShowDataPortal(false), []);
+  const closeTrashBin = useCallback(() => setShowTrashBin(false), []);
+  const closeGroupModal = useCallback(() => setActiveGroupName(null), []);
+  const closeInspector = useCallback(() => {
+    setShowForm(false);
+    setEditTrip(null);
+    setDetailTrip(null);
+  }, []);
+  const editDetailTrip = useCallback((trip) => {
+    setEditTrip(trip);
+    setShowForm(true);
+  }, []);
+  const deleteDetailTrip = useCallback(() => {
+    setDetailTrip(null);
+    loadData();
+  }, [loadData]);
+  const importedText = useCallback(() => {
+    setShowTextImport(false);
+    loadData();
+  }, [loadData]);
+  const importedDataPortal = useCallback(() => {
+    loadData();
+  }, [loadData]);
+
+  const transportTypes = useMemo(() => getTransportFilterGroups(settings, trips), [settings, trips]);
+  const mapTrips = useMemo(() => trips
     .filter(t => showFuture ? isFutureTrip(t) : !isFutureTrip(t))
-    .filter(t => !hiddenCategories.has(t.category));
+    .filter(t => isTripVisibleByTransportFilters(t, hiddenCategories, settings)), [hiddenCategories, settings, showFuture, trips]);
+  const inspectorOpen = Boolean(detailTrip || showForm);
+  const inspectorWidth = inspectorOpen ? (showForm ? 520 : 440) : 0;
+  const inspectorAdjacent = !isMobile && inspectorOpen && viewportWidth >= 1280;
+  const mapViewportInsets = useMemo(() => getMapViewportInsets({
+    isMobile,
+    panelWidth,
+    mobilePanelHeight,
+    inspectorWidth: isMobile ? 0 : inspectorWidth,
+    inspectorSide: inspectorAdjacent ? 'left' : 'right',
+  }), [inspectorAdjacent, inspectorWidth, isMobile, mobilePanelHeight, panelWidth]);
 
   if (loading) {
-    return (
-      <div className="fixed inset-0 bg-app-bg flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-app-fg/20 border-t-blue-500 rounded-full animate-spin" />
-      </div>
-    );
+    return <LoadingState label="正在整理你的行程…" />;
   }
 
+  const shellStyle = /** @type {import('react').CSSProperties} */ ({
+    '--trip-panel-width': `${panelWidth}px`,
+  });
+  const panelStyle = /** @type {import('react').CSSProperties} */ ({
+    ...(isMobile
+      ? { height: `${mobilePanelHeight}px` }
+      : { width: `${panelWidth}px`, height: '100%' }),
+    transition: dragging.current || mobilePanelDragHeight !== null
+      ? 'none'
+      : 'height 220ms cubic-bezier(0.2, 0.8, 0.2, 1), width 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+  });
+
   return (
-    <div className="fixed inset-0 bg-app-bg flex">
+    <div className="absolute inset-0 overflow-hidden bg-app-bg" style={shellStyle}>
       {/* Map — always rendered so Leaflet can initialize correctly; panel covers it on mobile */}
       <div className="absolute inset-0 z-0">
         <TripMap
@@ -267,70 +414,63 @@ export default function Home() {
           focusedTrip={detailTrip || editTrip}
           resetSignal={mapResetSignal}
           onTripClick={handleMapTripClick}
+          viewportInsets={mapViewportInsets}
         />
       </div>
 
       {/* Map controls top-right */}
-      <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
+      <div
+        className="app-glass absolute right-3 top-3 z-30 flex gap-0.5 rounded-2xl p-1 shadow-lg sm:right-4 sm:top-4"
+        aria-label="地圖控制"
+      >
         <MapStylePicker value={mapStyle} onChange={setMapStyle} />
-        <MapFilter categories={allCategories} hiddenCategories={hiddenCategories} onChange={setHiddenCategories} settings={settings} />
-        <button onClick={handleFitAllTrips}
-          className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="縮放至全部行程">
-          <Maximize2 className="w-4 h-4" />
-        </button>
-
-        <Link to="/dashboard" className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow">
-          <BarChart3 className="w-4 h-4" />
-        </Link>
-        <Link to="/settings" className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow">
-          <Settings className="w-4 h-4" />
-        </Link>
-        <button onClick={() => setShowTrashBin(true)}
-          className="relative bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="垃圾桶">
-          <Trash2 className="w-4 h-4" />
-          {trashedTrips.length > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">
-              {trashedTrips.length > 99 ? '99+' : trashedTrips.length}
-            </span>
-          )}
-        </button>
-        <button onClick={() => setShowTextImport(true)}
-          className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="文字匯入">
-          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-        </button>
-        <button onClick={() => setShowDataPortal(true)}
-          className="bg-app-panel border border-app-fg/20 rounded-lg p-2 text-app-fg/60 hover:text-app-fg transition-colors shadow" title="匯出/匯入">
-          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-        </button>
+        <MapFilter trips={trips} transportTypes={transportTypes} hiddenCategories={hiddenCategories} onChange={setHiddenCategories} settings={settings} />
+        <IconButton label="縮放至全部行程" onClick={handleFitAllTrips}>
+          <Maximize2 className="h-[18px] w-[18px]" aria-hidden="true" />
+        </IconButton>
       </div>
 
       {/* Trip list panel */}
-      <div
-        className={`
-          fixed bottom-0 left-0 right-0 z-20 bg-app-panel border-t border-app-fg/10 flex flex-col
-          md:relative md:border-t-0 md:border-r md:z-10 md:flex-shrink-0
-        `}
-        style={isMobile ? { height: mobilePanelHeight } : { width: '100%', maxWidth: panelWidth + 'px' }}
+      <section
+        ref={panelRef}
+        aria-label="行程列表"
+        className="app-glass absolute bottom-0 left-0 right-0 z-20 flex flex-col overflow-visible rounded-t-[22px] border-x-0 border-b-0 md:inset-y-0 md:right-auto md:rounded-none md:border-y-0 md:border-l-0 md:bg-app-panel"
+        style={panelStyle}
       >
-        <div
+        <button
+          type="button"
           onPointerDown={handleMobilePanelPointerDown}
           onPointerMove={handleMobilePanelPointerMove}
           onPointerUp={handleMobilePanelPointerUp}
           onPointerCancel={handleMobilePanelPointerUp}
-          className="h-[18px] flex-shrink-0 cursor-row-resize touch-none items-center justify-center md:hidden flex"
-          title="拖曳調整列表高度"
+          className="flex h-11 flex-shrink-0 touch-none items-center justify-center text-app-tertiary md:hidden"
+          aria-label="拖曳或點按調整行程列表高度"
+          aria-expanded={mobilePanelMode === 'full'}
         >
-          <div className="h-1 w-12 rounded-full bg-app-fg/25" />
-        </div>
+          <GripHorizontal className="h-5 w-8" aria-hidden="true" />
+        </button>
         {/* Resize handle */}
         <div
           onMouseDown={handleMouseDown}
-          className="absolute -right-2 top-0 bottom-0 w-4 cursor-col-resize z-30 hidden md:flex items-center justify-center group"
+          onKeyDown={event => {
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+              event.preventDefault();
+              setPanelWidth(width => clampPanelWidth(width + (event.key === 'ArrowRight' ? 16 : -16)));
+            }
+          }}
+          role="separator"
+          aria-label="調整行程列表寬度"
+          aria-orientation="vertical"
+          aria-valuemin={340}
+          aria-valuemax={520}
+          aria-valuenow={Math.round(panelWidth)}
+          tabIndex={0}
+          className="group absolute bottom-0 left-full top-0 z-30 hidden w-3 cursor-col-resize items-center justify-center md:flex"
           title="拖曳調整列表寬度"
         >
-          <div className="w-1 h-14 bg-app-fg/15 group-hover:bg-blue-500/70 rounded-full transition-colors" />
+          <div className="h-14 w-1 rounded-full bg-app-separator/50 transition-colors group-hover:bg-app-accent/80 group-focus:bg-app-accent/80" />
         </div>
-        <div className={`flex-1 overflow-hidden flex-col ${mobilePanelMode === 'hidden' || showForm || detailTrip ? 'hidden' : 'flex'}`}>
+        <div className={`min-h-0 flex-1 overflow-hidden flex-col ${mobilePanelMode === 'hidden' ? 'hidden' : 'flex'}`}>
           <TripList
             trips={trips}
             settings={settings}
@@ -340,62 +480,80 @@ export default function Home() {
             onToggle={setShowFuture}
             onDeleted={loadData}
             onGroupClick={setActiveGroupName}
+            trashedCount={trashedTrips.length}
+            onOpenTrash={openTrashBin}
+            onOpenTextImport={openTextImport}
+            onOpenDataPortal={openDataPortal}
+            focusedTripId={detailTrip?.id || editTrip?.id || null}
+            syncError={loadError}
+            onRetry={loadData}
           />
         </div>
+      </section>
 
-        {/* Inline trip detail */}
-        {mobilePanelMode !== 'hidden' && detailTrip && !showForm && (
-          <div className="flex-1 overflow-hidden flex flex-col">
-            <TripDetail
-              trip={detailTrip}
-              settings={settings}
-              onClose={() => setDetailTrip(null)}
-              onEdit={(t) => { setDetailTrip(null); setEditTrip(t); setShowForm(true); }}
-              onDelete={() => { setDetailTrip(null); loadData(); }}
-              inline
-            />
-          </div>
+      {inspectorOpen && (
+          <aside
+            key={showForm ? `form-${editTrip?.id || 'new'}` : `detail-${detailTrip?.id}`}
+            className={`absolute inset-0 z-40 overflow-hidden bg-app-panel shadow-2xl md:bottom-0 md:left-[var(--trip-panel-width)] md:right-0 md:top-0 xl:bottom-3 xl:left-[calc(var(--trip-panel-width)+12px)] xl:right-auto xl:top-3 xl:rounded-2xl xl:border xl:border-app-separator/35 ${showForm ? 'xl:w-[520px]' : 'xl:w-[440px]'}`}
+            aria-label={showForm ? (editTrip ? '編輯行程' : '新增行程') : '行程詳情'}
+          >
+            {detailTrip && !showForm && (
+              <TripDetail
+                trip={detailTrip}
+                settings={settings}
+                onClose={closeInspector}
+                onEdit={editDetailTrip}
+                onDelete={deleteDetailTrip}
+                inline
+              />
+            )}
+            {showForm && (
+              <Suspense fallback={<LoadingState label="正在載入表單…" />}>
+                <TripForm
+                  trip={editTrip}
+                  settings={settings}
+                  trips={trips}
+                  onClose={closeInspector}
+                  onSave={handleSave}
+                  inline
+                />
+              </Suspense>
+            )}
+          </aside>
         )}
-
-        {/* Inline edit/add form */}
-        {mobilePanelMode !== 'hidden' && showForm && (
-          <div className="flex-1 overflow-hidden flex flex-col">
-            <TripForm
-              trip={editTrip}
-              settings={settings}
-              trips={trips}
-              onClose={() => { setShowForm(false); setEditTrip(null); }}
-              onSave={handleSave}
-              inline
-            />
-          </div>
-        )}
-      </div>
 
       {showTextImport && (
-        <TextImportModal existingTrips={trips} onClose={() => setShowTextImport(false)} onImported={() => { setShowTextImport(false); loadData(); }} />
+        <Suspense fallback={null}>
+          <TextImportModal existingTrips={trips} onClose={closeTextImport} onImported={importedText} />
+        </Suspense>
       )}
 
       {showDataPortal && (
-        <DataPortalModal existingTrips={trips} onClose={() => setShowDataPortal(false)} onImported={() => { loadData(); }} />
+        <Suspense fallback={null}>
+          <DataPortalModal existingTrips={trips} onClose={closeDataPortal} onImported={importedDataPortal} />
+        </Suspense>
       )}
 
       {showTrashBin && (
-        <TrashBinModal
-          trips={trashedTrips}
-          settings={settings}
-          onClose={() => setShowTrashBin(false)}
-          onChanged={loadData}
-        />
+        <Suspense fallback={null}>
+          <TrashBinModal
+            trips={trashedTrips}
+            settings={settings}
+            onClose={closeTrashBin}
+            onChanged={loadData}
+          />
+        </Suspense>
       )}
 
       {activeGroupName && (
-        <TripGroupModal
-          groupName={activeGroupName}
-          trips={trips}
-          settings={settings}
-          onClose={() => setActiveGroupName(null)}
-        />
+        <Suspense fallback={null}>
+          <TripGroupModal
+            groupName={activeGroupName}
+            trips={trips}
+            settings={settings}
+            onClose={closeGroupModal}
+          />
+        </Suspense>
       )}
     </div>
   );

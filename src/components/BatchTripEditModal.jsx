@@ -1,18 +1,16 @@
 import db from '@/api/localDb';
 import { useMemo, useState } from 'react';
-import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { calcDurationMinutes, getCategories, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
+import { calcDurationMinutes, getTransportTypes, isSpecialCategory, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { normalizeCountryCode } from '../lib/countryCodes';
+import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
 
 const UNCHANGED = '__unchanged__';
-const SPECIAL_CATEGORIES = ['住宿', '觀光'];
-
 const INITIAL_FORM = {
   trip_name: '',
   date: '',
@@ -83,20 +81,16 @@ function isFilled(value) {
 }
 
 export default function BatchTripEditModal({ trips, settings, onClose, onSaved }) {
-  const categories = getCategories(settings);
+  const transportTypes = getTransportTypes(settings);
+  const subtypeOptions = transportTypes.flatMap(main => main.subtypes.map(subtype => ({ ...subtype, main_id: main.id })));
   const [form, setForm] = useState(INITIAL_FORM);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(null);
 
-  const isDark = !document.documentElement.classList.contains('theme-light');
-  const inputCls = isDark
-    ? 'bg-white/5 border-white/10 text-white placeholder:text-white/20 h-9 text-sm'
-    : 'bg-black/5 border-black/10 text-slate-900 placeholder:text-slate-400 h-9 text-sm';
-  const inputErrCls = isDark
-    ? 'bg-red-500/10 border-red-500/50 text-white placeholder:text-white/20 h-9 text-sm'
-    : 'bg-red-50 border-red-400 text-slate-900 placeholder:text-slate-400 h-9 text-sm';
-  const labelCls = isDark ? 'text-white/50 text-xs' : 'text-slate-500 text-xs';
+  const inputCls = 'text-app-fg';
+  const inputErrCls = 'border-app-danger/70 bg-app-danger/[0.07] text-app-fg';
+  const labelCls = 'text-[13px] text-app-secondary';
 
   const selectedNames = useMemo(() => trips.map(t => t.service_name || `${t.departure_station || ''} → ${t.arrival_station || ''}`).filter(Boolean).slice(0, 3), [trips]);
 
@@ -115,7 +109,7 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
         placeholder={placeholder}
         className={errors[key] ? inputErrCls : inputCls}
       />
-      {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
+      {errors[key] && <p className="mt-1 text-[12px] text-app-danger">{errors[key]}</p>}
     </div>
   );
 
@@ -129,7 +123,7 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
         maxLength={2}
         className={errors[key] ? inputErrCls : inputCls}
       />
-      {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
+      {errors[key] && <p className="mt-1 text-[12px] text-app-danger">{errors[key]}</p>}
     </div>
   );
 
@@ -141,7 +135,14 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
       if (isFilled(form[key])) updates[key] = form[key];
     });
 
-    if (form.category !== UNCHANGED) updates.category = form.category;
+    if (form.category !== UNCHANGED) {
+      const selected = subtypeOptions.find(subtype => subtype.id === form.category);
+      updates.category = selected?.name || form.category;
+      if (selected) {
+        updates.category_id = selected.id;
+        updates.main_category_id = selected.main_id;
+      }
+    }
 
     COUNTRY_FIELDS.forEach(key => {
       if (!isFilled(form[key])) return;
@@ -190,9 +191,9 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
     try {
       for (let i = 0; i < trips.length; i++) {
         const trip = trips[i];
-        const data = { ...updates };
+        const data = /** @type {any} */ ({ ...updates });
         const merged = { ...trip, ...data };
-        const isSpecial = SPECIAL_CATEGORIES.includes(merged.category);
+        const isSpecial = isSpecialCategory(merged, settings);
 
         if (isSpecial && (data.service_name || data.category) && merged.service_name) {
           data.departure_station = merged.service_name;
@@ -226,33 +227,30 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
     }
   };
 
+  const footer = (
+    <div className="grid grid-cols-2 gap-3">
+      <Button variant="outline" onClick={onClose} disabled={saving}>取消</Button>
+      <Button onClick={handleSubmit} disabled={saving}>{saving ? '更新中…' : `套用至 ${trips.length} 筆`}</Button>
+    </div>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && !saving && onClose()}>
-      <div className="bg-app-panel border border-app-fg/10 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
-        <div className="flex items-center justify-between p-4 border-b border-app-fg/10">
-          <div>
-            <h2 className="text-lg font-bold text-app-fg">批次編輯行程</h2>
-            <p className="text-xs text-app-fg/45 mt-1">
-              套用至 {trips.length} 筆；留空的欄位不會變更。
-              {selectedNames.length > 0 ? ` ${selectedNames.join('、')}${trips.length > selectedNames.length ? '...' : ''}` : ''}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={saving}
-            className="text-app-fg/40 hover:text-app-fg transition-colors p-3 -mr-2 rounded-xl min-h-[44px] min-w-[44px] flex items-center justify-center disabled:opacity-40"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <ResponsiveTaskSurface
+      title="批次編輯行程"
+      description={`套用至 ${trips.length} 筆；留空欄位保持不變${selectedNames.length ? ` · ${selectedNames.join('、')}${trips.length > selectedNames.length ? '…' : ''}` : ''}`}
+      onClose={saving ? () => {} : onClose}
+      size="md"
+      busy={saving}
+      footer={footer}
+      bodyClassName="p-4 sm:p-5"
+    >
+        <div className="space-y-4">
+          {errors.form && <p role="alert" className="rounded-xl border border-app-danger/20 bg-app-danger/10 px-3 py-2.5 text-[12px] text-app-danger">{errors.form}</p>}
 
-        <div className="p-4 space-y-4 overflow-y-auto flex-1">
-          {errors.form && <p className="text-red-400 text-xs rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2">{errors.form}</p>}
-
-          <div className="space-y-3">
-            <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">基本資料</h3>
+          <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
+            <h3 className="text-[15px] font-semibold text-app-fg">基本資料</h3>
             {field('行程名稱', 'trip_name', 'text', '留空不變')}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {field('日期', 'date', 'date')}
               <div>
                 <Label className={labelCls}>類型</Label>
@@ -262,45 +260,50 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={UNCHANGED}>不變</SelectItem>
-                    {categories.map(c => <SelectItem key={c.name} value={c.name}>{c.name}</SelectItem>)}
+                    {transportTypes.map(main => (
+                      <SelectGroup key={main.id}>
+                        <SelectLabel className="text-app-secondary">{main.name}</SelectLabel>
+                        {main.subtypes.map(subtype => <SelectItem key={subtype.id} value={subtype.id}>{subtype.name}</SelectItem>)}
+                      </SelectGroup>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
             {field('航空名/列車名/住宿或景點名稱', 'service_name')}
-          </div>
+          </section>
 
-          <div className="space-y-3 border-t border-app-fg/10 pt-4">
-            <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">站點與時間</h3>
-            <div className="grid grid-cols-2 gap-3">
+          <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
+            <h3 className="text-[15px] font-semibold text-app-fg">站點與時間</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
               {field('出發站', 'departure_station')}
               {field('到達站', 'arrival_station')}
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {countryField('出發國家', 'departure_country')}
               {countryField('到達國家', 'arrival_country')}
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {field('出發時間', 'departure_time', 'text', 'HH:MM；留空不變')}
               {field('出發時區', 'departure_tz_offset', 'number', '例如 8；留空不變')}
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid gap-3 sm:grid-cols-3">
               {field('到達時間', 'arrival_time', 'text', 'HH:MM')}
               {field('日偏移', 'arrival_day_offset', 'number', '例如 1')}
               {field('到達時區', 'arrival_tz_offset', 'number', '例如 9')}
             </div>
-          </div>
+          </section>
 
-          <div className="space-y-3 border-t border-app-fg/10 pt-4">
-            <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座位、費用與備註</h3>
-            <div className="grid grid-cols-4 gap-3">
+          <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
+            <h3 className="text-[15px] font-semibold text-app-fg">座位、費用與備註</h3>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {field('座席等級', 'seat_class')}
               {field('車廂', 'car_number')}
               {field('行', 'row_number')}
               {field('席', 'seat_number')}
             </div>
             {field('經由線路', 'route')}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {field('車型/機型', 'vehicle_model')}
               {field('里程 (km)', 'distance_km', 'number')}
             </div>
@@ -314,7 +317,7 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
                   maxLength={3}
                   className={errors.fare_currency ? inputErrCls : inputCls}
                 />
-                {errors.fare_currency && <p className="text-red-400 text-[11px] mt-0.5">{errors.fare_currency}</p>}
+                {errors.fare_currency && <p className="mt-1 text-[12px] text-app-danger">{errors.fare_currency}</p>}
               </div>
               <div className="col-span-2">
                 {field('票價/費用', 'fare')}
@@ -329,40 +332,32 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
                 placeholder="留空不變；填寫後會覆蓋所有選取行程的備注"
               />
             </div>
-          </div>
+          </section>
 
-          <div className="space-y-3 border-t border-app-fg/10 pt-4">
-            <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標與附件網址</h3>
-            <div className="grid grid-cols-2 gap-3">
+          <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
+            <h3 className="text-[15px] font-semibold text-app-fg">座標與附件網址</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
               {field('出發緯度', 'departure_lat', 'number')}
               {field('出發經度', 'departure_lng', 'number')}
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {field('到達緯度', 'arrival_lat', 'number')}
               {field('到達經度', 'arrival_lng', 'number')}
             </div>
             {field('訂位確認書 URL', 'booking_pdf_url')}
             {field('KML/GeoJSON URL', 'kml_url')}
-          </div>
+          </section>
 
           {progress && (
-            <div className="rounded-lg border border-app-fg/10 bg-app-fg/5 px-3 py-2 space-y-2">
-              <div className="flex items-center justify-between text-xs text-app-fg/50">
+            <div className="space-y-2 rounded-xl bg-app-fg/[0.045] p-3" role="status">
+              <div className="flex items-center justify-between text-[12px] text-app-secondary">
                 <span>更新行程</span>
                 <span>{progress.current}/{progress.total}</span>
               </div>
-              <Progress value={progress.total ? Math.round((progress.current / progress.total) * 100) : 0} className="bg-app-fg/10 [&>div]:bg-blue-500" />
+              <Progress value={progress.total ? Math.round((progress.current / progress.total) * 100) : 0} className="bg-app-fg/10 [&>div]:bg-app-accent" />
             </div>
           )}
         </div>
-
-        <div className="flex gap-3 p-4 border-t border-app-fg/10">
-          <Button variant="ghost" onClick={onClose} disabled={saving} className="flex-1 text-app-fg/60">取消</Button>
-          <Button onClick={handleSubmit} disabled={saving} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white">
-            {saving ? '更新中...' : `套用至 ${trips.length} 筆`}
-          </Button>
-        </div>
-      </div>
-    </div>
+    </ResponsiveTaskSurface>
   );
 }

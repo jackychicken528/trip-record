@@ -17,7 +17,7 @@
     "theme": {
       "type": "string",
       "title": "\u4e3b\u984c",
-      "default": "dark"
+      "default": "system"
     },
     "map_style": {
       "type": "string",
@@ -76,6 +76,34 @@
           },
           "is_default": {
             "type": "boolean"
+          }
+        }
+      }
+    },
+    "transport_types": {
+      "type": "array",
+      "title": "\u4e3b\u985e\u578b\u8207\u5b50\u985e\u578b",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "icon": { "type": "string" },
+          "is_default": { "type": "boolean" },
+          "subtypes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "main_id": { "type": "string" },
+                "name": { "type": "string" },
+                "color": { "type": "string" },
+                "icon": { "type": "string" },
+                "is_default": { "type": "boolean" },
+                "legacy_names": { "type": "array" }
+              }
+            }
           }
         }
       }

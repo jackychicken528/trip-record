@@ -1,17 +1,26 @@
-import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
 import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
-import { useState } from 'react';
-import PageNotFound from './lib/PageNotFound';
+import { lazy, Suspense, useState } from 'react';
+import { Compass, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { Toaster } from 'sonner';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
+import { ThemeProvider, useTheme } from '@/lib/ThemeContext';
+import { UnsavedChangesProvider } from '@/lib/UnsavedChangesContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import Home from './pages/Home';
-import Dashboard from './pages/Dashboard';
-import Settings from './pages/Settings';
-import JoinTrip from './pages/JoinTrip';
+import AppShell from '@/components/AppShell';
+import LoadingState from '@/components/design/LoadingState';
+
+// Keep route pages out of the authentication and shell bundle. Dashboard and
+// settings also pull in sizeable chart/form dependencies that are not needed
+// on the map screen.
+const Home = lazy(() => import('./pages/Home'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Settings = lazy(() => import('./pages/Settings'));
+const JoinTrip = lazy(() => import('./pages/JoinTrip'));
+const PageNotFound = lazy(() => import('./lib/PageNotFound'));
 
 const getAuthErrorMessage = (err, mode) => {
   if (err?.status === 401) return 'Email 或密碼不正確，請重新輸入。';
@@ -72,38 +81,58 @@ const AuthScreen = () => {
   };
 
   return (
-    <div className="fixed inset-0 bg-app-bg flex items-center justify-center px-4">
-      <form onSubmit={submit} noValidate className="w-full max-w-sm bg-app-panel border border-app-fg/10 rounded-xl p-5 shadow-xl">
-        <h1 className="text-xl font-bold text-app-fg mb-1">Trip Record</h1>
-        <p className="text-sm text-app-fg/50 mb-5">{mode === 'register' ? '建立帳戶以同步你的行程' : '登入以讀取你的行程資料'}</p>
+    <div className="fixed inset-0 flex items-center justify-center overflow-y-auto bg-app-bg px-4 py-8">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(circle_at_top,rgb(var(--app-accent)/0.13),transparent_68%)]" />
+      <form onSubmit={submit} noValidate className="app-surface relative w-full max-w-[420px] p-6 sm:p-8">
+        <div className="mb-7 flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-app-accent-fill text-white shadow-sm">
+            <Compass className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="text-[24px] font-bold tracking-[-0.02em] text-app-fg">Trip Record</h1>
+            <p className="text-[13px] text-app-secondary">把每一段旅程好好收藏</p>
+          </div>
+        </div>
+
+        <h2 className="text-[17px] font-semibold text-app-fg">{mode === 'register' ? '建立帳戶' : '歡迎回來'}</h2>
+        <p className="mb-6 mt-1 text-sm text-app-secondary">{mode === 'register' ? '建立帳戶以安全同步你的行程。' : '登入以讀取你的行程資料。'}</p>
 
         {mode === 'register' && (
-          <div className="mb-3">
-            <label className="text-xs text-app-fg/50 block mb-1">名稱</label>
-            <Input value={fullName} onChange={(event) => { setFullName(event.target.value); setError(''); }} autoComplete="name" />
+          <div className="mb-4">
+            <label htmlFor="auth-name" className="mb-1.5 block text-[13px] font-medium text-app-secondary">名稱</label>
+            <div className="relative">
+              <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-tertiary" aria-hidden="true" />
+              <Input id="auth-name" className="pl-10" value={fullName} onChange={(event) => { setFullName(event.target.value); setError(''); }} autoComplete="name" />
+            </div>
           </div>
         )}
 
-        <div className="mb-3">
-          <label className="text-xs text-app-fg/50 block mb-1">Email</label>
-          <Input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setError(''); }} autoComplete="email" aria-invalid={!!error} required />
-        </div>
-
         <div className="mb-4">
-          <label className="text-xs text-app-fg/50 block mb-1">密碼</label>
-          <Input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(''); }} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} aria-invalid={!!error} required />
+          <label htmlFor="auth-email" className="mb-1.5 block text-[13px] font-medium text-app-secondary">Email</label>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-tertiary" aria-hidden="true" />
+            <Input id="auth-email" className="pl-10" type="email" value={email} onChange={(event) => { setEmail(event.target.value); setError(''); }} autoComplete="email" aria-invalid={!!error} required />
+          </div>
         </div>
 
-        {error && <p role="alert" className="text-sm text-red-400 mb-3">{error}</p>}
+        <div className="mb-5">
+          <label htmlFor="auth-password" className="mb-1.5 block text-[13px] font-medium text-app-secondary">密碼</label>
+          <div className="relative">
+            <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-tertiary" aria-hidden="true" />
+            <Input id="auth-password" className="pl-10" type="password" value={password} onChange={(event) => { setPassword(event.target.value); setError(''); }} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} aria-invalid={!!error} aria-describedby={error ? 'auth-error' : undefined} required />
+          </div>
+        </div>
 
-        <Button type="submit" className="w-full" disabled={submitting}>
+        {error && <p id="auth-error" role="alert" className="mb-4 rounded-xl border border-app-danger/25 bg-app-danger/10 px-3 py-2.5 text-sm text-app-danger">{error}</p>}
+
+        <Button type="submit" className="w-full bg-app-accent-fill text-white hover:bg-app-accent-fill/90" disabled={submitting}>
           {submitting ? '處理中...' : mode === 'register' ? '建立帳戶' : '登入'}
         </Button>
 
         <button
           type="button"
           onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setError(''); }}
-          className="w-full text-sm text-app-fg/50 hover:text-app-fg mt-4"
+          className="mt-3 min-h-11 w-full rounded-xl text-sm font-medium text-app-accent hover:bg-app-accent/10"
         >
           {mode === 'register' ? '已有帳戶？登入' : '沒有帳戶？建立新帳戶'}
         </button>
@@ -117,11 +146,7 @@ const AuthenticatedApp = () => {
 
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {
-    return (
-      <div className="fixed inset-0 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin"></div>
-      </div>
-    );
+    return <LoadingState label="正在準備你的行程…" fullScreen />;
   }
 
   // Handle authentication errors
@@ -137,27 +162,40 @@ const AuthenticatedApp = () => {
 
   // Render the main app
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/dashboard" element={<Dashboard />} />
-      <Route path="/settings" element={<Settings />} />
-      <Route path="/join" element={<JoinTrip />} />
-      <Route path="*" element={<PageNotFound />} />
-    </Routes>
+    <AppShell>
+      <Suspense fallback={<LoadingState label="正在載入頁面…" />}>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/join" element={<JoinTrip />} />
+          <Route path="*" element={<PageNotFound />} />
+        </Routes>
+      </Suspense>
+    </AppShell>
   );
 };
+
+function AppToaster() {
+  const { resolvedTheme } = useTheme();
+  return <Toaster theme={resolvedTheme} position="top-center" closeButton />;
+}
 
 function App() {
 
   return (
-    <AuthProvider>
-      <QueryClientProvider client={queryClientInstance}>
-        <Router>
-          <AuthenticatedApp />
-        </Router>
-        <Toaster />
-      </QueryClientProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <QueryClientProvider client={queryClientInstance}>
+          <Router>
+            <UnsavedChangesProvider>
+              <AuthenticatedApp />
+            </UnsavedChangesProvider>
+          </Router>
+          <AppToaster />
+        </QueryClientProvider>
+      </AuthProvider>
+    </ThemeProvider>
   )
 }
 

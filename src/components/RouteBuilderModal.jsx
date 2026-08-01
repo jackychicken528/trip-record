@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, CircleMarker, Marker, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
-import { Car, LoaderCircle, MapPin, PencilLine, Search, TrainFront, Trash2, Undo2, X } from 'lucide-react';
+import { Car, LoaderCircle, MapPin, PencilLine, Search, TrainFront, Trash2, Undo2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@ import {
   normalizeLatLng,
   searchOsmPlaces,
 } from '../lib/routeBuilder';
+import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
 
 const MODE_ICONS = {
   road: Car,
@@ -130,8 +131,8 @@ function MapInteraction({ mode, activeEndpoint, suppressMapClickRef, onPoint }) 
 function FitRoute({ points, fitKey }) {
   const map = useMap();
   useEffect(() => {
-    if (points.length >= 2) map.fitBounds(points, { padding: [34, 34], maxZoom: 14 });
-    else if (points.length === 1) map.setView(points[0], 12);
+    if (points.length >= 2) map.fitBounds(points, { padding: [34, 34], maxZoom: 14, animate: false });
+    else if (points.length === 1) map.setView(points[0], 12, { animate: false });
   }, [fitKey, map]);
   return null;
 }
@@ -174,14 +175,6 @@ export default function RouteBuilderModal({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const suppressMapClickRef = useRef(false);
-  const isDark = !document.documentElement.classList.contains('theme-light');
-  const themedInputCls = isDark
-    ? 'border-white/15 bg-white/5 text-white placeholder:text-white/30'
-    : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400';
-  const themedOutlineButtonCls = isDark
-    ? 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white'
-    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900';
-
   const routeLine = useMemo(() => {
     if (mode === 'custom') return customPoints;
     return routeResult?.coordinates?.map(([lng, lat]) => [lat, lng]) || [];
@@ -367,16 +360,12 @@ export default function RouteBuilderModal({
     const isActive = activeEndpoint === endpoint;
     const searching = searchState.loading && searchState.endpoint === endpoint;
     return (
-      <div className={`rounded-xl border p-3 space-y-2 ${isActive
-        ? isDark ? 'border-blue-400/70 bg-blue-500/15' : 'border-blue-600/50 bg-blue-50'
-        : isDark ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-slate-50'}`}>
-        <button type="button" onClick={() => setActiveEndpoint(endpoint)} className="w-full flex items-center justify-between text-left">
-          <span className="text-xs font-medium text-app-fg flex items-center gap-1.5">
-            <MapPin className={`w-3.5 h-3.5 ${endpoint === 'start'
-              ? isDark ? 'text-emerald-400' : 'text-emerald-600'
-              : isDark ? 'text-red-400' : 'text-red-600'}`} /> {label}
+      <section className={`space-y-2 rounded-2xl border p-3 ${isActive ? 'border-app-accent/45 bg-app-accent/10' : 'border-app-separator/30 bg-app-fg/[0.035]'}`}>
+        <button type="button" onClick={() => setActiveEndpoint(endpoint)} aria-pressed={isActive} className="flex min-h-10 w-full items-center justify-between gap-3 rounded-lg text-left">
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold text-app-fg">
+            <MapPin className={`h-4 w-4 ${endpoint === 'start' ? 'text-app-success' : 'text-app-danger'}`} aria-hidden="true" />{label}
           </span>
-          <span className="text-[10px] text-app-fg/60">{isActive ? '下一次地圖點選' : '設為點選目標'}</span>
+          <span className="text-[12px] text-app-secondary">{isActive ? '地圖點選目標' : '設為目標'}</span>
         </button>
         <div className="flex gap-2">
           <Input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
@@ -384,25 +373,25 @@ export default function RouteBuilderModal({
               event.preventDefault();
               handleSearch(endpoint);
             }
-          }} placeholder={endpoint === 'start' ? '搜尋出發地點或車站' : '搜尋到達地點或車站'} className={`h-8 text-xs ${themedInputCls}`} />
-          <Button type="button" size="sm" variant="outline" onClick={() => handleSearch(endpoint)} disabled={searchState.loading} className={`h-8 px-2.5 ${themedOutlineButtonCls}`}>
-            {searching ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+          }} placeholder={endpoint === 'start' ? '搜尋出發地點或車站' : '搜尋到達地點或車站'} aria-label={`搜尋${label}`} />
+          <Button type="button" size="icon" variant="outline" onClick={() => handleSearch(endpoint)} disabled={searchState.loading} aria-label={`搜尋${label}`} title={`搜尋${label}`}>
+            {searching ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
           </Button>
         </div>
         {searchState.endpoint === endpoint && searchState.results.length > 0 && (
-          <div className={`rounded-lg border overflow-hidden ${isDark ? 'border-white/10 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+          <div className="app-scrollbar max-h-40 overflow-y-auto rounded-xl border border-app-separator/30 bg-app-surface" role="listbox" aria-label={`${label}搜尋結果`}>
             {searchState.results.map(result => (
-              <button key={result.id} type="button" onClick={() => selectSearchResult(endpoint, result)} className={`block w-full px-3 py-2 text-left text-[11px] text-app-fg/80 border-b last:border-b-0 ${isDark ? 'border-white/5 hover:bg-blue-500/15' : 'border-slate-100 hover:bg-blue-50'}`}>
+              <button key={result.id} type="button" role="option" aria-selected="false" onClick={() => selectSearchResult(endpoint, result)} className="block min-h-11 w-full border-b border-app-separator/25 px-3 py-2 text-left text-[12px] leading-relaxed text-app-secondary last:border-b-0 hover:bg-app-accent/10 hover:text-app-fg">
                 {result.label}
               </button>
             ))}
           </div>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <Input type="number" step="any" value={coordinateInputs.lat} onChange={event => updateCoordinate(endpoint, 0, event.target.value)} placeholder="緯度" className={`h-7 text-[11px] ${themedInputCls}`} />
-          <Input type="number" step="any" value={coordinateInputs.lng} onChange={event => updateCoordinate(endpoint, 1, event.target.value)} placeholder="經度" className={`h-7 text-[11px] ${themedInputCls}`} />
+          <Input type="number" step="any" value={coordinateInputs.lat} onChange={event => updateCoordinate(endpoint, 0, event.target.value)} placeholder="緯度" aria-label={`${label}緯度`} className="text-[13px]" />
+          <Input type="number" step="any" value={coordinateInputs.lng} onChange={event => updateCoordinate(endpoint, 1, event.target.value)} placeholder="經度" aria-label={`${label}經度`} className="text-[13px]" />
         </div>
-      </div>
+      </section>
     );
   };
 
@@ -412,57 +401,83 @@ export default function RouteBuilderModal({
     ? calculateRouteDistanceKm(customPoints.map(([lat, lng]) => [lng, lat]))
     : routeResult?.distanceKm;
 
-  return (
-    <div className="fixed inset-0 z-[80] bg-black/75 flex items-center justify-center p-2 sm:p-4" onClick={event => event.target === event.currentTarget && onClose()}>
-      <div className="w-full max-w-5xl max-h-[96vh] overflow-y-auto rounded-2xl border border-app-fg/10 bg-app-panel shadow-2xl">
-        <div className="sticky top-0 z-[90] flex items-center justify-between px-4 py-3 border-b border-app-fg/10 bg-app-panel">
-          <div>
-            <h2 className="text-base font-bold text-app-fg">從地圖建立路線</h2>
-            <p className="text-[11px] text-app-fg/60 mt-0.5">產生後會以 GeoJSON 儲存到目前的檔案儲存空間</p>
-          </div>
-          <button type="button" onClick={onClose} className="p-2 text-app-fg/40 hover:text-app-fg"><X className="w-5 h-5" /></button>
-        </div>
+  const serviceNote = mode === 'road'
+    ? '道路路線由 OSRM 使用 OpenStreetMap 道路資料計算；公用服務不保證可用性。'
+    : mode === 'train'
+      ? '鐵路路線由 signal.eu.org 的 OSRM 鐵路服務計算；結果可能受鐵路資料完整度影響。'
+      : customPoints.length >= 2
+        ? `自訂路線約 ${shownDistance.toFixed(1)} km。`
+        : '點選至少兩個位置即可建立自訂路線。';
+  const footer = (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="min-w-[200px] flex-1 text-[12px] leading-relaxed text-app-secondary">
+        {serviceNote}{mode !== 'custom' && routeResult ? ` 路線距離約 ${routeResult.distanceKm.toFixed(1)} km。` : ''}
+      </p>
+      {mode !== 'custom' && (
+        <Button type="button" variant="outline" onClick={() => generateRoute()} disabled={working}>
+          {working && !routeReady ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <ModeIcon aria-hidden="true" />}{routeResult ? '重新產生' : '產生路線'}
+        </Button>
+      )}
+      <Button type="button" onClick={useRoute} disabled={!routeReady || working}>
+        {working && routeReady && <LoaderCircle className="animate-spin" aria-hidden="true" />}使用並儲存路線
+      </Button>
+    </div>
+  );
 
-        <div className="p-4 space-y-4">
-          <div className="grid grid-cols-3 gap-2">
+  return (
+    <ResponsiveTaskSurface
+      title="從地圖建立路線"
+      description="產生後會以 GeoJSON 儲存；搜尋位置不會更改站名。"
+      onClose={working ? () => {} : onClose}
+      size="full"
+      busy={working}
+      footer={footer}
+      bodyClassName="p-4 sm:p-5"
+    >
+      <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-stretch">
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-1 rounded-2xl bg-app-fg/[0.07] p-1" role="tablist" aria-label="路線模式">
             {Object.entries(ROUTE_MODES).map(([key, config]) => {
               const Icon = MODE_ICONS[key];
               return (
-                <button key={key} type="button" onClick={() => chooseMode(key)} className={`rounded-xl border px-3 py-2.5 text-xs font-medium flex items-center justify-center gap-2 transition-colors ${mode === key
-                  ? isDark ? 'border-blue-400 bg-blue-500/20 text-blue-300' : 'border-blue-600 bg-blue-50 text-blue-700'
-                  : isDark ? 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900'}`}>
-                  <Icon className="w-4 h-4" /> {config.label}
+                <button key={key} type="button" role="tab" aria-selected={mode === key} onClick={() => chooseMode(key)} className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-[12px] font-semibold transition-colors ${mode === key ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-secondary hover:text-app-fg'}`}>
+                  <Icon className="h-4 w-4" aria-hidden="true" />{config.label}
                 </button>
               );
             })}
           </div>
 
           {mode === 'custom' ? (
-            <div className="rounded-xl border border-app-fg/10 bg-app-fg/5 p-3 flex flex-wrap items-center gap-2">
-              <p className="text-xs text-app-fg/60 flex-1 min-w-[220px]">依次點擊地圖加入路線節點。目前有 {customPoints.length} 個點。</p>
-              <Button type="button" size="sm" variant="outline" onClick={() => setCustomPoints(points => points.slice(0, -1))} disabled={customPoints.length === 0} className={`h-8 text-xs ${themedOutlineButtonCls}`}><Undo2 className="w-3.5 h-3.5 mr-1" />復原</Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setCustomPoints([])} disabled={customPoints.length === 0} className={`h-8 text-xs ${themedOutlineButtonCls} ${isDark ? 'text-red-300' : 'text-red-700'}`}><Trash2 className="w-3.5 h-3.5 mr-1" />清除</Button>
+            <div className="rounded-2xl bg-app-fg/[0.045] p-4">
+              <p className="text-[13px] leading-relaxed text-app-secondary">依次點擊地圖加入路線節點。目前有 {customPoints.length} 個點。</p>
+              <div className="mt-3 flex gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => setCustomPoints(points => points.slice(0, -1))} disabled={customPoints.length === 0}><Undo2 aria-hidden="true" />復原</Button>
+                <Button type="button" size="sm" variant="ghost" className="text-app-danger" onClick={() => setCustomPoints([])} disabled={customPoints.length === 0}><Trash2 aria-hidden="true" />清除</Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="grid sm:grid-cols-2 gap-3">
-                {endpointEditor('start', '起點', startCoordinateInputs, startQuery, setStartQuery)}
-                {endpointEditor('end', '終點', endCoordinateInputs, endQuery, setEndQuery)}
-              </div>
-              <div className="rounded-xl border border-app-fg/10 bg-app-fg/5 p-3 flex flex-wrap items-center gap-2">
-                <p className="text-xs text-app-fg/60 flex-1 min-w-[240px]">
+              {endpointEditor('start', '起點', startCoordinateInputs, startQuery, setStartQuery)}
+              {endpointEditor('end', '終點', endCoordinateInputs, endQuery, setEndQuery)}
+              <div className="rounded-2xl bg-app-fg/[0.045] p-3">
+                <p className="text-[12px] leading-relaxed text-app-secondary">
                   {routeResult
                     ? `可拖曳綠色起點、紅色終點或橙色途經點；拖曳路線可加入途經點。目前有 ${viaPoints.length} 個途經點。`
                     : '搜尋只會定位座標，不會更改站名。可拖曳綠色起點及紅色終點；產生路線後也可拖曳路線加入途經點。'}
                 </p>
-                <Button type="button" size="sm" variant="outline" onClick={() => updateViaPoints(viaPoints.slice(0, -1))} disabled={viaPoints.length === 0 || working} className={`h-8 text-xs ${themedOutlineButtonCls}`}><Undo2 className="w-3.5 h-3.5 mr-1" />移除上一個</Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => updateViaPoints([])} disabled={viaPoints.length === 0 || working} className={`h-8 text-xs ${themedOutlineButtonCls} ${isDark ? 'text-red-300' : 'text-red-700'}`}><Trash2 className="w-3.5 h-3.5 mr-1" />清除途經點</Button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => updateViaPoints(viaPoints.slice(0, -1))} disabled={viaPoints.length === 0 || working}><Undo2 aria-hidden="true" />移除上一個</Button>
+                  <Button type="button" size="sm" variant="ghost" className="text-app-danger" onClick={() => updateViaPoints([])} disabled={viaPoints.length === 0 || working}><Trash2 aria-hidden="true" />清除途經點</Button>
+                </div>
               </div>
             </div>
           )}
 
-          <div className="h-[360px] sm:h-[440px] rounded-xl overflow-hidden border border-app-fg/10 relative z-0">
-            <MapContainer center={mapPoints[0] || [30, 120]} zoom={mapPoints.length ? 8 : 3} className="w-full h-full">
+          {error && <p role="alert" className="rounded-xl border border-app-danger/20 bg-app-danger/10 px-3 py-2.5 text-[12px] leading-relaxed text-app-danger">{error}</p>}
+        </div>
+
+        <div className="relative z-0 h-[420px] overflow-hidden rounded-2xl border border-app-separator/30 lg:h-[min(650px,calc(88dvh-180px))] lg:min-h-[480px]">
+            <MapContainer center={mapPoints[0] || [30, 120]} zoom={mapPoints.length ? 8 : 3} className="h-full w-full" preferCanvas zoomAnimation={false} fadeAnimation={false} markerZoomAnimation={false}>
               <TileLayer
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -526,31 +541,8 @@ export default function RouteBuilderModal({
               {mode !== 'custom' && draftViaPoint && <Marker position={draftViaPoint} icon={VIA_ICON} interactive={false} />}
               {mode === 'custom' && customPoints.map((point, index) => <CircleMarker key={`${point.join(',')}-${index}`} center={point} radius={index === 0 || index === customPoints.length - 1 ? 6 : 3} pathOptions={{ color: '#78350f', fillColor: '#f59e0b', fillOpacity: 1, weight: 1 }} />)}
             </MapContainer>
-          </div>
-
-          {error && <p className={`text-xs border rounded-lg px-3 py-2 ${isDark ? 'text-red-300 bg-red-500/10 border-red-400/20' : 'text-red-700 bg-red-50 border-red-200'}`}>{error}</p>}
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <p className="text-[11px] text-app-fg/60 flex-1">
-              {mode === 'road' && '道路路線由 OSRM 使用 OpenStreetMap 道路資料計算；公用服務不保證可用性。'}
-              {mode === 'train' && '鐵路路線由 signal.eu.org 的 OSRM 鐵路服務計算；結果可能受鐵路資料完整度影響。'}
-              {mode === 'custom' && (customPoints.length >= 2 ? `自訂路線約 ${shownDistance.toFixed(1)} km。` : '點選至少兩個位置即可建立自訂路線。')}
-              {mode !== 'custom' && routeResult && ` 路線距離約 ${routeResult.distanceKm.toFixed(1)} km。`}
-            </p>
-            <div className="flex gap-2">
-              {mode !== 'custom' && (
-                <Button type="button" variant="outline" onClick={() => generateRoute()} disabled={working} className={themedOutlineButtonCls}>
-                  {working && !routeReady ? <LoaderCircle className="w-4 h-4 mr-1.5 animate-spin" /> : <ModeIcon className="w-4 h-4 mr-1.5" />}
-                  {routeResult ? '重新產生' : '產生路線'}
-                </Button>
-              )}
-              <Button type="button" onClick={useRoute} disabled={!routeReady || working} className={isDark ? 'bg-blue-600 hover:bg-blue-500 text-white' : 'bg-blue-700 hover:bg-blue-600 text-white'}>
-                {working && routeReady && <LoaderCircle className="w-4 h-4 mr-1.5 animate-spin" />}使用並儲存路線
-              </Button>
-            </div>
-          </div>
         </div>
       </div>
-    </div>
+    </ResponsiveTaskSurface>
   );
 }

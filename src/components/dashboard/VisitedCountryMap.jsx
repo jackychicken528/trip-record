@@ -7,7 +7,7 @@ import 'leaflet/dist/leaflet.css';
 const VISITED_STYLE = {
   color: 'rgba(15,23,42,0.55)',
   weight: 0.6,
-  fillColor: '#38bdf8',
+  fillColor: '#409cff',
   fillOpacity: 0.8,
 };
 
@@ -46,7 +46,7 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
   };
 
   return (
-    <div className={`h-72 md:h-80 overflow-hidden rounded-lg border border-app-fg/10 bg-sky-950/20 ${className}`}>
+    <div className={`h-72 overflow-hidden rounded-2xl border border-app-separator/25 bg-app-fg/[0.035] md:h-80 ${className}`} role="region" aria-label={`到訪國家地圖，共 ${visitedSet.size} 個國家或地區`}>
       <MapContainer
         center={[22, 20]}
         zoom={1.45}
@@ -57,6 +57,9 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
         scrollWheelZoom={false}
         attributionControl={false}
         worldCopyJump
+        preferCanvas
+        zoomAnimation={false}
+        fadeAnimation={false}
       >
         <GeoJSON key={[...visitedSet].sort().join('-')} data={countries} style={styleFeature} onEachFeature={onEachFeature} />
       </MapContainer>

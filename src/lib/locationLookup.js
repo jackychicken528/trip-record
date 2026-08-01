@@ -67,6 +67,7 @@ export function lookupStationCoordinates(station) {
 }
 
 export function isFlightTrip(trip) {
+  if (trip?.main_category_id === 'main-air') return true;
   const category = compact(trip?.category);
   return ['航空', '飛機', '飞机', 'flight', 'air', 'airplane', 'plane'].some((term) => category.includes(compact(term)));
 }

@@ -27,6 +27,14 @@
       "type": "string",
       "title": "\u9805\u76ee"
     },
+    "main_category_id": {
+      "type": "string",
+      "title": "\u4e3b\u985e\u578b ID"
+    },
+    "category_id": {
+      "type": "string",
+      "title": "\u5b50\u985e\u578b ID"
+    },
     "service_name": {
       "type": "string",
       "title": "\u822a\u7a7a\u540d/\u5217\u8eca\u540d"

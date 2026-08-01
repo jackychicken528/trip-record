@@ -1,61 +1,87 @@
-import { useState } from 'react';
 import { Filter } from 'lucide-react';
-import { getCategoryColor } from '../lib/tripHelpers';
+import { getTransportFilterGroups } from '../lib/tripHelpers';
+import IconButton from './design/IconButton';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
 
-export default function MapFilter({ categories, hiddenCategories, onChange, settings }) {
-  const [open, setOpen] = useState(false);
+function itemKeys(item) {
+  return [item.key, ...(item.kind === 'sub' ? [item.name, ...(item.legacy_names || [])] : [])].filter(Boolean);
+}
 
-  const toggle = (name) => {
+export default function MapFilter({ trips = [], hiddenCategories, onChange, settings, transportTypes: providedTransportTypes }) {
+  const transportTypes = providedTransportTypes || getTransportFilterGroups(settings, trips);
+  const allKeys = transportTypes.flatMap(main => [main.key, ...main.subtypes.map(subtype => subtype.key)]);
+  const toggle = item => {
+    const keys = itemKeys(item);
     const next = new Set(hiddenCategories);
-    next.has(name) ? next.delete(name) : next.add(name);
+    const hidden = keys.some(key => next.has(key));
+    if (hidden) keys.forEach(key => next.delete(key));
+    else next.add(item.key);
     onChange(next);
   };
-
-  const allVisible = hiddenCategories.size === 0;
-  const toggleAll = () => onChange(allVisible ? new Set(categories) : new Set());
+  const allVisible = allKeys.every(key => !hiddenCategories.has(key))
+    && transportTypes.every(main => main.subtypes.every(subtype => itemKeys(subtype).every(key => !hiddenCategories.has(key))));
 
   return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className={`bg-app-panel border rounded-lg p-2 transition-colors shadow ${hiddenCategories.size > 0 ? 'border-blue-500/60 text-blue-400' : 'border-app-fg/20 text-app-fg/60 hover:text-app-fg'}`}
-        title="篩選交通類型"
-      >
-        <Filter className="w-4 h-4" />
-      </button>
-
-      {open && (
-        <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-10 z-20 bg-app-panel border border-app-fg/20 rounded-xl p-3 shadow-lg min-w-[160px]">
-            <div className="flex items-center justify-between mb-2 pb-2 border-b border-app-fg/10">
-              <span className="text-xs font-medium text-app-fg/60">交通類型</span>
-              <button onClick={toggleAll} className="text-[10px] text-blue-500 hover:text-blue-400">
-                {allVisible ? '全部隱藏' : '全部顯示'}
-              </button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton label="篩選地圖行程類型" active={!allVisible}>
+          <Filter className="h-[18px] w-[18px]" aria-hidden="true" />
+        </IconButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="app-scrollbar max-h-[min(70vh,32rem)] min-w-64 overflow-y-auto rounded-2xl border-app-separator/40 bg-app-elevated p-1.5 text-app-fg">
+        <div className="flex items-center justify-between gap-3 px-2 py-1">
+          <DropdownMenuLabel className="p-0 text-[13px] text-app-secondary">地圖顯示類型</DropdownMenuLabel>
+          <button
+            type="button"
+            onClick={() => onChange(allVisible ? new Set(allKeys) : new Set())}
+            className="min-h-11 rounded-lg px-2 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10 md:min-h-8"
+          >
+            {allVisible ? '全部隱藏' : '全部顯示'}
+          </button>
+        </div>
+        <DropdownMenuSeparator className="bg-app-separator/30" />
+        {transportTypes.map(main => {
+          const mainVisible = !hiddenCategories.has(main.key);
+          return (
+            <div key={main.id} className="mb-1 last:mb-0">
+              <DropdownMenuCheckboxItem
+                checked={mainVisible}
+                onCheckedChange={() => toggle(main)}
+                onSelect={event => event.preventDefault()}
+                className="min-h-10 rounded-xl pl-9 text-[13px] font-semibold focus:bg-app-fg/[0.08] focus:text-app-fg"
+              >
+                <span className="mr-1 h-2.5 w-2.5 rounded-full bg-app-secondary" aria-hidden="true" />
+                {main.name}
+                <span className="ml-auto text-[11px] font-normal text-app-tertiary">主類型</span>
+              </DropdownMenuCheckboxItem>
+              <div className="ml-3 border-l border-app-separator/25 pl-1">
+                {main.subtypes.map(subtype => {
+                  const visible = mainVisible && itemKeys(subtype).every(key => !hiddenCategories.has(key));
+                  return (
+                    <DropdownMenuCheckboxItem
+                      key={subtype.id}
+                      checked={visible}
+                      onCheckedChange={() => toggle(subtype)}
+                      onSelect={event => event.preventDefault()}
+                      className="min-h-10 rounded-xl pl-9 text-[12px] text-app-secondary focus:bg-app-fg/[0.08] focus:text-app-fg"
+                    >
+                      <span className="mr-1 h-2.5 w-2.5 rounded-full" style={{ backgroundColor: visible ? subtype.color : 'rgb(var(--app-tertiary))' }} aria-hidden="true" />
+                      {subtype.name}
+                    </DropdownMenuCheckboxItem>
+                  );
+                })}
+              </div>
             </div>
-            {categories.map(cat => {
-              const color = getCategoryColor(cat, settings);
-              const visible = !hiddenCategories.has(cat);
-              return (
-                <label key={cat} className="flex items-center gap-2 py-1.5 cursor-pointer group">
-                  <input
-                    type="checkbox"
-                    checked={visible}
-                    onChange={() => toggle(cat)}
-                    className="hidden"
-                  />
-                  <div className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors`}
-                    style={{ borderColor: color, backgroundColor: visible ? color : 'transparent' }}>
-                    {visible && <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 10 10"><path d="M1.5 5l2.5 2.5 4.5-4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-                  </div>
-                  <span className={`text-xs transition-colors ${visible ? 'text-app-fg' : 'text-app-fg/30'}`}>{cat}</span>
-                </label>
-              );
-            })}
-          </div>
-        </>
-      )}
-    </div>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

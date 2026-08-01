@@ -1,88 +1,118 @@
-import { useMemo } from 'react';
-import { Calendar, Clock, ChevronRight } from 'lucide-react';
+import { memo, useMemo } from 'react';
+import { CalendarDays, ChevronRight, Clock3, Share2 } from 'lucide-react';
 
 function getGroupStatus(startDate, endDate) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const s = new Date(startDate);
-  const e = new Date(endDate);
-  if (e < today) return 'past';
-  if (s > today) return 'future';
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T00:00:00`);
+  if (end < today) return 'past';
+  if (start > today) return 'future';
   return 'current';
 }
 
 function getDurationDays(startDate, endDate) {
-  const s = new Date(startDate);
-  const e = new Date(endDate);
-  return Math.round((e - s) / (1000 * 60 * 60 * 24)) + 1;
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T00:00:00`);
+  return Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
 }
 
-export default function TripGroupList({ trips, onGroupClick }) {
+function formatCompactDate(value) {
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('zh-HK', { month: 'short', day: 'numeric' }).format(date);
+}
+
+const STATUS_META = {
+  current: { label: '進行中', dot: 'bg-app-success' },
+  future: { label: '未來行程', dot: 'bg-app-accent' },
+  past: { label: '過去行程', dot: 'bg-app-tertiary' },
+};
+
+const MemoTripGroupList = memo(function TripGroupList(/** @type {any} */ props) {
+  const { trips, onGroupClick } = props;
   const groups = useMemo(() => {
-    const map = {};
-    trips.forEach(t => {
-      if (!t.trip_name) return;
-      const key = t._groupKey || t.trip_name;
-      const displayName = t._shared ? `共享：${t._groupLabel || t.trip_name}` : t.trip_name;
-      if (!map[key]) map[key] = { key, name: displayName, dates: [], shared: Boolean(t._shared) };
-      map[key].dates.push(t.date);
+    const grouped = {};
+    trips.forEach(trip => {
+      if (!trip.trip_name) return;
+      const key = trip._groupKey || trip.trip_name;
+      const displayName = trip._shared ? `共享：${trip._groupLabel || trip.trip_name}` : trip.trip_name;
+      if (!grouped[key]) grouped[key] = { key, name: displayName, dates: [], shared: Boolean(trip._shared) };
+      grouped[key].dates.push(trip.date);
     });
-    return Object.values(map).map(g => {
-      const sorted = [...g.dates].sort();
-      const start = sorted[0];
-      const end = sorted[sorted.length - 1];
-      return { key: g.key, name: g.name, shared: g.shared, startDate: start, endDate: end, status: getGroupStatus(start, end), days: getDurationDays(start, end) };
+    return Object.values(grouped).map(group => {
+      const sortedDates = [...group.dates].sort();
+      const startDate = sortedDates[0];
+      const endDate = sortedDates[sortedDates.length - 1];
+      return {
+        key: group.key,
+        name: group.name,
+        shared: group.shared,
+        startDate,
+        endDate,
+        status: getGroupStatus(startDate, endDate),
+        days: getDurationDays(startDate, endDate),
+      };
     });
   }, [trips]);
 
-  const future = groups.filter(g => g.status === 'future').sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const current = groups.filter(g => g.status === 'current').sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const past = groups.filter(g => g.status === 'past').sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const sections = [
+    { status: 'current', items: groups.filter(group => group.status === 'current').sort((a, b) => a.startDate.localeCompare(b.startDate)) },
+    { status: 'future', items: groups.filter(group => group.status === 'future').sort((a, b) => a.startDate.localeCompare(b.startDate)) },
+    { status: 'past', items: groups.filter(group => group.status === 'past').sort((a, b) => b.startDate.localeCompare(a.startDate)) },
+  ];
 
   if (groups.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-40 text-app-fg/30">
-        <p className="text-sm">尚無行程名稱</p>
-        <p className="text-xs mt-1">在新增行程時填入「行程名稱」即可建立</p>
+      <div className="flex min-h-56 flex-col items-center justify-center px-6 text-center">
+        <CalendarDays className="mb-3 h-8 w-8 text-app-tertiary" aria-hidden="true" />
+        <p className="text-[15px] font-semibold text-app-fg">尚未建立行程分組</p>
+        <p className="mt-1 max-w-64 text-[13px] leading-relaxed text-app-secondary">在新增行程時填入「行程名稱」，相關項目便會自動整理在一起。</p>
       </div>
     );
   }
 
-  const Section = ({ title, items, accent }) => items.length === 0 ? null : (
-    <div>
-      <div className="px-4 py-1.5 bg-app-fg/5 border-b border-app-fg/5">
-        <span className={`text-[11px] font-semibold uppercase tracking-wider ${accent}`}>{title}</span>
-      </div>
-      {items.map(g => (
-        <button key={g.key} onClick={() => onGroupClick(g.key)}
-          className="w-full text-left px-4 py-3 hover:bg-app-fg/5 transition-colors border-b border-app-fg/5 flex items-center gap-3">
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-app-fg truncate">
-              {g.name}
-              {g.shared && <span className="ml-2 text-[10px] text-cyan-400 font-bold">共享</span>}
-            </p>
-            <div className="flex items-center gap-3 mt-1">
-              <span className="flex items-center gap-1 text-[11px] text-app-fg/60">
-                <Calendar className="w-3 h-3" />
-                {g.startDate} → {g.endDate}
+  return sections.map(section => {
+    if (section.items.length === 0) return null;
+    const meta = STATUS_META[section.status];
+    return (
+      <section key={section.status} aria-labelledby={`group-${section.status}`}>
+        <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-app-separator/25 bg-app-panel px-4 py-2">
+          <span className={`h-2 w-2 rounded-full ${meta.dot}`} aria-hidden="true" />
+          <h2 id={`group-${section.status}`} className="text-[12px] font-semibold text-app-secondary">{meta.label}</h2>
+          <span className="text-[12px] tabular-nums text-app-tertiary">{section.items.length}</span>
+        </div>
+        {section.items.map(group => (
+          <button
+            type="button"
+            key={group.key}
+            onClick={() => onGroupClick(group.key)}
+            className="flex min-h-[78px] w-full items-center gap-3 border-b border-app-separator/25 px-4 py-3 text-left transition-colors hover:bg-app-fg/[0.045] active:bg-app-fg/[0.075]"
+          >
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-app-fg/[0.06] text-app-secondary">
+              <CalendarDays className="h-[19px] w-[19px]" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="truncate text-[15px] font-semibold text-app-fg">{group.name}</span>
+                {group.shared && (
+                  <span className="inline-flex flex-none items-center gap-1 text-[12px] text-app-secondary">
+                    <Share2 className="h-3.5 w-3.5" aria-hidden="true" />共享
+                  </span>
+                )}
               </span>
-              <span className="flex items-center gap-1 text-[11px] text-app-fg/60">
-                <Clock className="w-3 h-3" />
-                {g.days} 天
+              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-app-secondary">
+                <span>{formatCompactDate(group.startDate)} → {formatCompactDate(group.endDate)}</span>
+                <span className="inline-flex items-center gap-1"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" />{group.days} 天</span>
               </span>
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-app-fg/30 flex-shrink-0" />
-        </button>
-      ))}
-    </div>
-  );
+            </span>
+            <ChevronRight className="h-4 w-4 flex-none text-app-tertiary" aria-hidden="true" />
+          </button>
+        ))}
+      </section>
+    );
+  });
+});
 
-  return (
-    <div className="flex-1 overflow-y-auto">
-      <Section title="進行中" items={current} accent="text-green-400" />
-      <Section title="未來行程" items={future} accent="text-blue-400" />
-      <Section title="過去行程" items={past} accent="text-app-fg/40" />
-    </div>
-  );
-}
+/** @type {import('react').ComponentType<any>} */
+export default MemoTripGroupList;

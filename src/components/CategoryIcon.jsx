@@ -52,9 +52,9 @@ const icons = {
   ),
 };
 
-export default function CategoryIcon({ icon, className = 'w-5 h-5', style }) {
+export default function CategoryIcon({ icon, className = 'w-5 h-5', style = {} }) {
   return (
-    <span className={className} style={style}>
+    <span className={className} style={style} aria-hidden="true">
       {icons[icon] || icons.circle}
     </span>
   );

@@ -3,11 +3,11 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { MapPinned, Search, X, Upload, Trash2 } from 'lucide-react';
+import { CheckCircle2, MapPinned, Search, Upload, Trash2 } from 'lucide-react';
 
-import { getCategories, calcDurationMinutes, formatDuration, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
+import { getCategories, getTransportTypes, getTripTransportType, isAccommodationCategory, isAttractionCategory, isSpecialCategory, calcDurationMinutes, formatDuration, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { lookupStationCoordinates } from '../lib/locationLookup';
 import { normalizeCountryCode } from '../lib/countryCodes';
 import { findReusablePlaceCoordinates, normalizePlaceName } from '../lib/placeCoordinateReuse';
@@ -15,15 +15,30 @@ import { createGeneratedRouteFileName, resolveTripDistanceKm, ROUTE_MODES } from
 import { serializeTripFormData } from '../lib/tripFormData';
 import PlaceLocationPickerModal from './PlaceLocationPickerModal';
 import RouteBuilderModal from './RouteBuilderModal';
-
-const SPECIAL_CATEGORIES = ['住宿', '觀光'];
+import FormSection from './design/FormSection';
+import DisclosureSection from './design/DisclosureSection';
+import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
+import { useUnsavedChanges } from '../lib/UnsavedChangesContext';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './ui/alert-dialog';
 
 export default function TripForm({ trip, settings, trips = [], onClose, onSave, inline = false }) {
+  const transportTypes = getTransportTypes(settings);
   const categories = getCategories(settings);
+  const subtypeOptions = transportTypes.flatMap(main => main.subtypes.map(subtype => ({ ...subtype, main_name: main.name, main_id: main.id })));
+  const { setDirty } = useUnsavedChanges();
 
   const [form, setForm] = useState({
     trip_name: '',
-    date: '', category: categories[0]?.name || '普通', service_name: '',
+    date: '', category: categories[0]?.name || '普通', category_id: categories[0]?.id || '', main_category_id: categories[0]?.main_id || '', service_name: '',
     departure_station: '', departure_time: '', departure_tz_offset: '',
     departure_country: '',
     arrival_station: '', arrival_time: '', arrival_day_offset: '', arrival_tz_offset: '',
@@ -45,11 +60,20 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   const [placeLocationPickerOpen, setPlaceLocationPickerOpen] = useState(false);
   const [generatedRouteMode, setGeneratedRouteMode] = useState(null);
   const [coordLookupMsg, setCoordLookupMsg] = useState('');
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const placeCoordinateLookupKeyRef = useRef('');
+  const initialFormSnapshotRef = useRef(null);
 
-  const isSpecial = SPECIAL_CATEGORIES.includes(form.category);
-  const isAccommodation = form.category === '住宿';
-  const isAttraction = form.category === '觀光';
+  const isSpecial = isSpecialCategory(form, settings);
+  const isAccommodation = isAccommodationCategory(form, settings);
+  const isAttraction = isAttractionCategory(form, settings);
+
+  useEffect(() => {
+    if (!trip?.id && initialFormSnapshotRef.current === null) {
+      initialFormSnapshotRef.current = JSON.stringify(form);
+    }
+  }, []);
 
   // Find existing trips with same route that have a KML
   const similarKmlTrips = trips.filter(t => {
@@ -122,9 +146,21 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
         }
       }
       Object.keys(data).forEach(k => { if (data[k] === null || data[k] === undefined) data[k] = ''; });
+      const type = getTripTransportType(data, settings);
+      if (!data.category_id && type.subtype?.id && !type.subtype.id.startsWith('orphan-')) data.category_id = type.subtype.id;
+      if (!data.main_category_id && type.main?.id && type.main.id !== 'main-unclassified') data.main_category_id = type.main.id;
+      initialFormSnapshotRef.current = JSON.stringify(data);
       setForm(data);
     }
-  }, [trip?.id]);
+  }, [settings, trip?.id]);
+
+  const hasUnsavedChanges = initialFormSnapshotRef.current !== null && JSON.stringify(form) !== initialFormSnapshotRef.current;
+
+  useEffect(() => {
+    setDirty(hasUnsavedChanges);
+  }, [hasUnsavedChanges, setDirty]);
+
+  useEffect(() => () => setDirty(false), [setDirty]);
 
   useEffect(() => {
     if (!isSpecial || !form.service_name?.trim()) {
@@ -146,6 +182,9 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     const reusable = findReusablePlaceCoordinates(trips, {
       serviceName: form.service_name,
       category: form.category,
+      categoryAliases: isSpecial ? getTripTransportType(form, settings).subtype?.legacy_names || [] : [],
+      categoryId: isSpecial ? form.category_id : '',
+      mainCategoryId: isSpecial ? form.main_category_id : '',
       excludeId: trip?.id,
     });
     if (!reusable) return;
@@ -166,6 +205,18 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     if (['departure_station', 'arrival_station', 'departure_lat', 'departure_lng', 'arrival_lat', 'arrival_lng'].includes(key)) {
       setCoordLookupMsg('');
     }
+  };
+
+  const selectCategory = subtypeId => {
+    const selected = subtypeOptions.find(subtype => subtype.id === subtypeId);
+    if (!selected) return;
+    setForm(previous => ({
+      ...previous,
+      category: selected.name,
+      category_id: selected.id,
+      main_category_id: selected.main_id,
+    }));
+    if (errors.category) setErrors(previous => ({ ...previous, category: null }));
   };
 
   const computedDuration = useMemo(() => {
@@ -305,11 +356,14 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     const errs = validate();
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
+      const firstField = Object.keys(errs)[0];
+      window.requestAnimationFrame(() => document.getElementById(`trip-${firstField}`)?.focus());
       return;
     }
+    setSaveError('');
     setSaving(true);
     try {
-      const data = { ...form };
+      const data = /** @type {any} */ ({ ...form });
       // For special categories, set departure/arrival station to service_name to satisfy entity requirements
       if (isSpecial) {
         data.departure_station = form.service_name;
@@ -339,390 +393,337 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       } else {
         await db.entities.Trip.create(serializedData);
       }
+      initialFormSnapshotRef.current = JSON.stringify(form);
+      setDirty(false);
       onSave(serializedData.date);
+    } catch (error) {
+      console.error('Failed to save trip:', error);
+      setSaveError(error.message || '儲存失敗，請稍後再試。');
     } finally {
       setSaving(false);
     }
   };
 
-  const isDark = !document.documentElement.classList.contains('theme-light');
-  const inputCls = isDark
-    ? 'bg-white/5 border-white/10 text-white placeholder:text-white/20 h-9 text-sm'
-    : 'bg-black/5 border-black/10 text-slate-900 placeholder:text-slate-400 h-9 text-sm';
-  const inputErrCls = isDark
-    ? 'bg-red-500/10 border-red-500/50 text-white placeholder:text-white/20 h-9 text-sm'
-    : 'bg-red-50 border-red-400 text-slate-900 placeholder:text-slate-400 h-9 text-sm';
-  const labelCls = isDark ? 'text-white/50 text-xs' : 'text-slate-500 text-xs';
+  const inputClass = 'text-app-fg';
+  const inputErrorClass = 'border-app-danger/70 bg-app-danger/[0.07] text-app-fg focus-visible:ring-app-danger/25';
 
-  const field = (label, key, type = 'text', placeholder = '') => (
-    <div>
-      <Label className={labelCls}>{label}</Label>
-      <Input
-        type={type}
-        value={form[key] ?? ''}
-        onChange={e => set(key, e.target.value)}
-        placeholder={placeholder}
-        className={errors[key] ? inputErrCls : inputCls}
-      />
-      {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
-    </div>
-  );
+  const field = (label, key, type = 'text', placeholder = '', required = false) => {
+    const inputId = `trip-${key}`;
+    const errorId = `${inputId}-error`;
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={inputId}>{label}{required && <span className="ml-1 text-app-danger" aria-hidden="true">＊</span>}</Label>
+        <Input
+          id={inputId}
+          type={type}
+          value={form[key] ?? ''}
+          onChange={event => set(key, event.target.value)}
+          placeholder={placeholder}
+          required={required}
+          aria-invalid={Boolean(errors[key])}
+          aria-describedby={errors[key] ? errorId : undefined}
+          className={errors[key] ? inputErrorClass : inputClass}
+        />
+        {errors[key] && <p id={errorId} role="alert" className="text-[12px] text-app-danger">{errors[key]}</p>}
+      </div>
+    );
+  };
 
-  const countryField = (label, key) => (
-    <div>
-      <Label className={labelCls}>{label}</Label>
-      <Input
-        value={form[key] ?? ''}
-        onChange={e => set(key, e.target.value.toUpperCase().slice(0, 2))}
-        placeholder="HK"
-        maxLength={2}
-        className={errors[key] ? inputErrCls : inputCls}
-      />
-      {errors[key] && <p className="text-red-400 text-[11px] mt-0.5">{errors[key]}</p>}
-    </div>
-  );
+  const countryField = (label, key) => {
+    const inputId = `trip-${key}`;
+    const errorId = `${inputId}-error`;
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={inputId}>{label}</Label>
+        <Input
+          id={inputId}
+          value={form[key] ?? ''}
+          onChange={event => set(key, event.target.value.toUpperCase().slice(0, 2))}
+          placeholder="HK"
+          maxLength={2}
+          autoCapitalize="characters"
+          aria-invalid={Boolean(errors[key])}
+          aria-describedby={errors[key] ? errorId : undefined}
+          className={errors[key] ? inputErrorClass : inputClass}
+        />
+        {errors[key] && <p id={errorId} role="alert" className="text-[12px] text-app-danger">{errors[key]}</p>}
+      </div>
+    );
+  };
 
   const fareFields = (fareLabel, farePlaceholder) => (
-    <div className="grid grid-cols-3 gap-3">
-      <div>
-        <Label className={labelCls}>貨幣</Label>
+    <div className="grid gap-3 sm:grid-cols-[minmax(100px,0.7fr)_minmax(0,1.3fr)]">
+      <div className="space-y-1.5">
+        <Label htmlFor="trip-fare_currency">貨幣</Label>
         <Input
+          id="trip-fare_currency"
           value={form.fare_currency || ''}
-          onChange={e => set('fare_currency', e.target.value.toUpperCase().slice(0, 3))}
+          onChange={event => set('fare_currency', event.target.value.toUpperCase().slice(0, 3))}
           placeholder="HKD"
           maxLength={3}
-          className={errors.fare_currency ? inputErrCls : inputCls}
+          autoCapitalize="characters"
+          aria-invalid={Boolean(errors.fare_currency)}
+          aria-describedby={errors.fare_currency ? 'trip-fare_currency-error' : undefined}
+          className={errors.fare_currency ? inputErrorClass : inputClass}
         />
-        {errors.fare_currency && <p className="text-red-400 text-[11px] mt-0.5">{errors.fare_currency}</p>}
+        {errors.fare_currency && <p id="trip-fare_currency-error" role="alert" className="text-[12px] text-app-danger">{errors.fare_currency}</p>}
       </div>
-      <div className="col-span-2">
-        <Label className={labelCls}>{fareLabel}</Label>
-        <Input
-          value={form.fare || ''}
-          onChange={e => set('fare', e.target.value)}
-          placeholder={farePlaceholder}
-          className={inputCls}
-        />
+      <div className="space-y-1.5">
+        <Label htmlFor="trip-fare">{fareLabel}</Label>
+        <Input id="trip-fare" inputMode="decimal" value={form.fare || ''} onChange={event => set('fare', event.target.value)} placeholder={farePlaceholder} />
       </div>
     </div>
   );
 
-  const containerCls = inline
-    ? 'flex flex-col h-full'
-    : 'fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4';
-  const panelCls = inline
-    ? 'flex flex-col h-full bg-app-panel'
-    : 'bg-slate-900 border border-white/10 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto';
+  const closeImmediately = () => {
+    setShowDiscardConfirm(false);
+    setDirty(false);
+    onClose();
+  };
+  const requestClose = () => hasUnsavedChanges ? setShowDiscardConfirm(true) : closeImmediately();
+
+  if (routeBuilderOpen) {
+    return (
+      <RouteBuilderModal
+        initialStart={[form.departure_lat, form.departure_lng]}
+        initialEnd={[form.arrival_lat, form.arrival_lng]}
+        initialStartName={form.departure_station}
+        initialEndName={form.arrival_station}
+        onClose={() => setRouteBuilderOpen(false)}
+        onUseRoute={handleGeneratedRoute}
+      />
+    );
+  }
+
+  if (placeLocationPickerOpen) {
+    return (
+      <PlaceLocationPickerModal
+        placeName={form.service_name}
+        category={form.category}
+        isAccommodation={isAccommodation}
+        initialPoint={[form.departure_lat, form.departure_lng]}
+        onClose={() => setPlaceLocationPickerOpen(false)}
+        onUseLocation={handlePlaceLocation}
+      />
+    );
+  }
+
+  const pdfAttachment = (
+    <div className="flex min-h-12 flex-wrap items-center gap-3 rounded-xl bg-app-fg/[0.04] p-3">
+      <span className="min-w-0 flex-1 text-[13px] font-medium text-app-fg">訂位確認書</span>
+      {form.booking_pdf_url ? (
+        <>
+          <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-[12px] text-app-success" title={uploadName('pdf')}>
+            <CheckCircle2 className="h-4 w-4 flex-none" aria-hidden="true" />
+            <span className="truncate">{uploadName('pdf') || '已上傳 PDF'}</span>
+          </span>
+          <Button type="button" size="sm" variant="ghost" className="text-app-danger" onClick={() => clearUpload('pdf')}><Trash2 aria-hidden="true" />移除</Button>
+        </>
+      ) : (
+        <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-app-separator/40 bg-app-surface px-3 text-[13px] font-semibold text-app-fg hover:bg-app-fg/[0.06]">
+          <input type="file" accept=".pdf" className="sr-only" onChange={event => handleFileUpload(event, 'pdf')} disabled={uploadingPdf} />
+          <Upload className="h-4 w-4" aria-hidden="true" />{uploadingPdf ? '上傳中…' : '上傳 PDF'}
+        </label>
+      )}
+    </div>
+  );
+
+  const footer = (
+    <div className="grid grid-cols-2 gap-3">
+      <Button type="button" variant="outline" onClick={requestClose}>取消</Button>
+      <Button type="submit" form="trip-editor" disabled={saving}>{saving ? '儲存中…' : (trip?.id ? '儲存變更' : '新增行程')}</Button>
+    </div>
+  );
 
   return (
-    <div className={containerCls} onClick={!inline ? (e => e.target === e.currentTarget && onClose()) : undefined}>
-      <div className={panelCls}>
-        <div className="flex items-center justify-between p-4 border-b border-app-fg/10 sticky top-0 bg-app-panel z-10">
-          <h2 className="text-lg font-bold text-app-fg">{trip?.id ? '編輯行程' : '新增行程'}</h2>
-          <button onClick={onClose} className="text-app-fg/40 hover:text-app-fg transition-colors p-3 -mr-2 rounded-xl touch-manipulation min-h-[44px] min-w-[44px] flex items-center justify-center">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <>
+      <ResponsiveTaskSurface
+        title={trip?.id ? '編輯行程' : '新增行程'}
+        description="必填欄位以＊標示"
+        onClose={requestClose}
+        footer={footer}
+        size="md"
+        inline={inline}
+        busy={saving}
+        bodyClassName="p-4 sm:p-5"
+      >
+        <form id="trip-editor" onSubmit={event => { event.preventDefault(); handleSubmit(); }} className="space-y-4" noValidate>
+          {saveError && <div role="alert" className="rounded-xl border border-app-danger/25 bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{saveError}</div>}
 
-        <div className="p-4 space-y-4 overflow-y-auto flex-1">
-          {/* Trip Name */}
-          <div>
-            <Label className={labelCls}>行程名稱（選填，用於分組）</Label>
-            <Input
-              value={form.trip_name || ''}
-              onChange={e => set('trip_name', e.target.value)}
-              placeholder="例：2025 日本春遊"
-              className={inputCls}
-            />
-          </div>
-
-          {/* Date + Category — always shown */}
-          <div className="grid grid-cols-2 gap-3">
-            {field('日期', 'date', 'date')}
-            <div>
-              <Label className={labelCls}>類型</Label>
-              <Select value={form.category} onValueChange={v => { set('category', v); }}>
-                <SelectTrigger className={(errors.category ? inputErrCls : inputCls) + ' flex items-center'}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map(c => <SelectItem key={c.name} value={c.name}>{c.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              {errors.category && <p className="text-red-400 text-[11px] mt-0.5">{errors.category}</p>}
-            </div>
-          </div>
-
-          {/* Name field — label changes by category */}
-          <div>
-            <Label className={labelCls}>
-              {isAccommodation ? '住宿名稱' : isAttraction ? '景點名稱' : '航空名/列車名'}
-            </Label>
-            <Input
-              value={form.service_name || ''}
-              onChange={e => set('service_name', e.target.value)}
-              placeholder={isAccommodation ? '例：東京新宿 APA 飯店' : isAttraction ? '例：淺草寺' : '例：樂桃航空 MM68 大阪関西行'}
-              className={errors.service_name ? inputErrCls : inputCls}
-            />
-            {errors.service_name && <p className="text-red-400 text-[11px] mt-0.5">{errors.service_name}</p>}
-          </div>
-
-          {/* Special category fields (住宿 / 觀光) */}
-          {isSpecial && (
-            <>
-              {isAttraction && (
-                <div>
-                  <Label className={labelCls + ' mb-1 block'}>參觀時間</Label>
-                  <Input value={form.departure_time || ''} onChange={e => set('departure_time', e.target.value)}
-                    placeholder="HH:MM" className={inputCls} />
+          <FormSection title="基本資料" description="先填日期、類型和主要名稱；其他細節可稍後補充。">
+            <div className="space-y-4">
+              {field('行程名稱（用於分組）', 'trip_name', 'text', '例：2026 日本春遊')}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {field('日期', 'date', 'date', '', true)}
+                <div className="space-y-1.5">
+                  <Label htmlFor="trip-category">類型<span className="ml-1 text-app-danger" aria-hidden="true">＊</span></Label>
+                  <Select value={form.category_id || subtypeOptions.find(subtype => subtype.name === form.category)?.id || ''} onValueChange={selectCategory}>
+                    <SelectTrigger id="trip-category" aria-invalid={Boolean(errors.category)} aria-describedby={errors.category ? 'trip-category-error' : undefined} className={errors.category ? inputErrorClass : undefined}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {transportTypes.map(main => (
+                        <SelectGroup key={main.id}>
+                          <SelectLabel className="text-app-secondary">{main.name}</SelectLabel>
+                          {main.subtypes.map(subtype => <SelectItem key={subtype.id} value={subtype.id}>{subtype.name}</SelectItem>)}
+                        </SelectGroup>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {errors.category && <p id="trip-category-error" role="alert" className="text-[12px] text-app-danger">{errors.category}</p>}
                 </div>
+              </div>
+              {field(
+                isAccommodation ? '住宿名稱' : isAttraction ? '景點名稱' : '航班／列車名稱',
+                'service_name',
+                'text',
+                isAccommodation ? '例：東京新宿飯店' : isAttraction ? '例：淺草寺' : '例：MM68 或 Nozomi 12',
+                true,
               )}
-              {field(isAccommodation ? '房型' : '票種', 'seat_class', 'text', isAccommodation ? '豪華雙人房' : '成人票')}
-              {fareFields('費用', isAccommodation ? '12,000/晚' : '500')}
-              <div>
-                <Label className={labelCls}>備注</Label>
-                <Textarea value={form.notes || ''} onChange={e => set('notes', e.target.value)}
-                  className={`${inputCls} min-h-[56px]`}
-                  placeholder={isAccommodation ? '早餐含、退房12:00' : '需提前購票'} />
-              </div>
-              <div className="border-t border-app-fg/10 pt-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標（用於地圖）</h3>
-                  <button
-                    type="button"
-                    onClick={() => setPlaceLocationPickerOpen(true)}
-                    className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-lg transition-colors"
-                    title={`使用 OpenStreetMap 搜尋${isAccommodation ? '住宿' : '景點'}位置`}
-                  >
-                    <Search className="w-3 h-3" /> OSM 搜尋位置
-                  </button>
-                </div>
-                {coordLookupMsg && (
-                  <p className="text-[11px] text-app-fg/40">{coordLookupMsg}</p>
-                )}
-                <div>
-                  {countryField('國家代碼（選填）', 'departure_country')}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {field('緯度', 'departure_lat', 'number', '35.714')}
-                  {field('經度', 'departure_lng', 'number', '139.796')}
-                </div>
-              </div>
-              <div className="border-t border-app-fg/10 pt-4 space-y-3">
-                <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">附件</h3>
-                {uploadError && <p className="text-red-400 text-[11px]">{uploadError}</p>}
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-app-fg/40 w-20">訂位確認書</span>
-                  {form.booking_pdf_url ? (
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="text-xs text-green-400 flex-1 truncate" title={uploadName('pdf')}>已上傳{uploadName('pdf') ? `：${uploadName('pdf')}` : ''}</span>
-                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => clearUpload('pdf')}><Trash2 className="w-3 h-3" /></Button>
+              {!isSpecial && (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {field('出發站', 'departure_station', 'text', 'HKG 香港', true)}
+                    {field('到達站', 'arrival_station', 'text', 'KIX 大阪關西', true)}
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {countryField('出發國家（2 字母）', 'departure_country')}
+                    {countryField('到達國家（2 字母）', 'arrival_country')}
+                  </div>
+                </>
+              )}
+            </div>
+          </FormSection>
+
+          <FormSection title="時間與座位" description={isSpecial ? '加入參觀時間、房型或票種。' : '時區以 UTC 偏移小時填寫，跨日抵達可設定日偏移。'}>
+            <div className="space-y-4">
+              {isSpecial ? (
+                <>
+                  {isAttraction && field('參觀時間', 'departure_time', 'time')}
+                  {field(isAccommodation ? '房型' : '票種', 'seat_class', 'text', isAccommodation ? '豪華雙人房' : '成人票')}
+                </>
+              ) : (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="trip-departure_time">出發時間</Label>
+                      <Input id="trip-departure_time" type="time" value={form.departure_time || ''} onChange={event => set('departure_time', event.target.value)} />
                     </div>
-                  ) : (
-                    <label className="cursor-pointer">
-                      <input type="file" accept=".pdf" className="hidden" onChange={e => handleFileUpload(e, 'pdf')} />
-                      <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-3 py-1.5 rounded-lg border border-app-fg/10">
-                        {uploadingPdf ? '上傳中...' : <><Upload className="w-3 h-3" /> 上傳 PDF</>}
-                      </span>
-                    </label>
-                  )}
-                </div>
+                    {field('出發 UTC 偏移', 'departure_tz_offset', 'number', '例：8')}
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="trip-arrival_time">到達時間</Label>
+                      <Input id="trip-arrival_time" type="time" value={form.arrival_time || ''} onChange={event => set('arrival_time', event.target.value)} />
+                    </div>
+                    {field('抵達日偏移', 'arrival_day_offset', 'number', '例：1')}
+                    {field('到達 UTC 偏移', 'arrival_tz_offset', 'number', '例：9')}
+                  </div>
+                  <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-app-fg/[0.045] px-3 py-2" role="status">
+                    <span className="text-[13px] text-app-secondary">計算交通時間</span>
+                    <span className={`text-[14px] font-semibold tabular-nums ${computedDuration ? 'text-app-success' : 'text-app-tertiary'}`}>{computedDuration || '尚未能計算'}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                    {field('座席等級', 'seat_class', 'text', '經濟艙')}
+                    {field('車廂', 'car_number', 'text', '9')}
+                    {field('行', 'row_number', 'text', 'E')}
+                    {field('座位', 'seat_number', 'text', '12A')}
+                  </div>
+                </>
+              )}
+            </div>
+          </FormSection>
+
+          <FormSection title="費用與備註">
+            <div className="space-y-4">
+              {!isSpecial && (
+                <>
+                  {field('經由線路', 'route', 'text', '例：JR 關西機場線')}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {field('車型／機型', 'vehicle_model', 'text', 'A320')}
+                    {field('里程（km）', 'distance_km', 'number', '2477.0')}
+                  </div>
+                </>
+              )}
+              {fareFields(isSpecial ? '費用' : '票價', isAccommodation ? '12000' : '1287.8')}
+              <div className="space-y-1.5">
+                <Label htmlFor="trip-notes">備註</Label>
+                <Textarea id="trip-notes" value={form.notes || ''} onChange={event => set('notes', event.target.value)} placeholder={isAccommodation ? '例：包含早餐、12:00 退房' : isAttraction ? '例：需要提前購票' : '例：轉乘提示或延誤紀錄'} className="min-h-24" />
               </div>
-            </>
-          )}
+            </div>
+          </FormSection>
 
-          {/* Transit-only fields */}
-          {!isSpecial && (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className={labelCls}>出發站</Label>
-                  <Input value={form.departure_station || ''} onChange={e => set('departure_station', e.target.value)}
-                    placeholder="HKG 香港" className={errors.departure_station ? inputErrCls : inputCls} />
-                  {errors.departure_station && <p className="text-red-400 text-[11px] mt-0.5">{errors.departure_station}</p>}
-                </div>
-                <div>
-                  <Label className={labelCls}>到達站</Label>
-                  <Input value={form.arrival_station || ''} onChange={e => set('arrival_station', e.target.value)}
-                    placeholder="KIX 大阪関西" className={errors.arrival_station ? inputErrCls : inputCls} />
-                  {errors.arrival_station && <p className="text-red-400 text-[11px] mt-0.5">{errors.arrival_station}</p>}
-                </div>
+          <DisclosureSection title="位置與路線" description="用於地圖顯示；可搜尋、重用或手動輸入座標。" defaultOpen={Boolean(form.departure_lat || form.arrival_lat)}>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[12px] leading-relaxed text-app-secondary">站名與座標分開保存，搜尋不會改寫名稱。</p>
+                <Button type="button" variant="outline" size="sm" onClick={isSpecial ? () => setPlaceLocationPickerOpen(true) : autoFillCoords}>
+                  <Search aria-hidden="true" />{isSpecial ? '搜尋位置' : '查詢機場座標'}
+                </Button>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                {countryField('出發國家（2 字母）', 'departure_country')}
-                {countryField('到達國家（2 字母）', 'arrival_country')}
+              {coordLookupMsg && <p role="status" className="rounded-xl bg-app-accent/10 px-3 py-2.5 text-[12px] leading-relaxed text-app-secondary">{coordLookupMsg}</p>}
+              {isSpecial && countryField('國家代碼（2 字母）', 'departure_country')}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {field(isSpecial ? '緯度' : '出發緯度', 'departure_lat', 'number', isSpecial ? '35.714' : '22.308')}
+                {field(isSpecial ? '經度' : '出發經度', 'departure_lng', 'number', isSpecial ? '139.796' : '113.918')}
               </div>
-
-              <div>
-                <Label className={labelCls + ' mb-1 block'}>出發時間</Label>
-                <div className="grid grid-cols-2 gap-3">
-                  <Input value={form.departure_time || ''} onChange={e => set('departure_time', e.target.value)}
-                    placeholder="HH:MM" className={inputCls} />
-                  <Input type="number" value={form.departure_tz_offset ?? ''} onChange={e => set('departure_tz_offset', e.target.value)}
-                    placeholder="時區 (如 8)" className={inputCls} />
-                </div>
-              </div>
-
-              <div>
-                <Label className={labelCls + ' mb-1 block'}>到達時間</Label>
-                <div className="grid grid-cols-3 gap-3">
-                  <Input value={form.arrival_time || ''} onChange={e => set('arrival_time', e.target.value)}
-                    placeholder="HH:MM" className={inputCls} />
-                  <Input type="number" value={form.arrival_day_offset ?? ''} onChange={e => set('arrival_day_offset', e.target.value)}
-                    placeholder="日偏移 (如 1)" className={inputCls} />
-                  <Input type="number" value={form.arrival_tz_offset ?? ''} onChange={e => set('arrival_tz_offset', e.target.value)}
-                    placeholder="時區 (如 9)" className={inputCls} />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 px-3 py-2 bg-app-fg/5 rounded-lg border border-app-fg/10">
-                <span className="text-xs text-app-fg/40">計算乘車時間：</span>
-                <span className={`text-sm font-mono font-medium ${computedDuration ? 'text-green-400' : 'text-app-fg/20'}`}>
-                  {computedDuration || '— 請填入時間'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-4 gap-3">
-                {field('座席等級', 'seat_class', 'text', '經濟艙')}
-                {field('車廂', 'car_number', 'text', '9')}
-                {field('行', 'row_number', 'text', 'E')}
-                {field('席', 'seat_number', 'text', '/')}
-              </div>
-
-              {field('經由線路', 'route', 'text', '[JR] 関西空港線')}
-
-              <div className="grid grid-cols-2 gap-3">
-                {field('車型/機型', 'vehicle_model', 'text', 'A320')}
-                {field('里程 (km)', 'distance_km', 'number', '2477.0')}
-              </div>
-
-              {fareFields('票價', '1,287.8')}
-
-              <div>
-                <Label className={labelCls}>備注</Label>
-                <Textarea value={form.notes || ''} onChange={e => set('notes', e.target.value)}
-                  className={`${inputCls} min-h-[56px]`}
-                  placeholder="延遲30分鐘" />
-              </div>
-
-              <div className="border-t border-app-fg/10 pt-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">座標（用於地圖）</h3>
-                  <button
-                    type="button"
-                    onClick={autoFillCoords}
-                    className="flex items-center gap-1 text-xs text-blue-500 hover:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-lg transition-colors"
-                    title="使用離線機場資料查詢座標"
-                  >
-                    <Search className="w-3 h-3" /> 查詢座標
-                  </button>
-                </div>
-                {coordLookupMsg && (
-                  <p className="text-[11px] text-app-fg/40">{coordLookupMsg}</p>
-                )}
-                <div className="grid grid-cols-2 gap-3">
-                  {field('出發緯度', 'departure_lat', 'number', '22.308')}
-                  {field('出發經度', 'departure_lng', 'number', '113.918')}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
+              {!isSpecial && (
+                <div className="grid gap-4 sm:grid-cols-2">
                   {field('到達緯度', 'arrival_lat', 'number', '34.434')}
                   {field('到達經度', 'arrival_lng', 'number', '135.244')}
                 </div>
-              </div>
+              )}
+            </div>
+          </DisclosureSection>
 
-              <div className="border-t border-app-fg/10 pt-4 space-y-3">
-                <h3 className="text-xs font-medium text-app-fg/40 uppercase tracking-wider">附件</h3>
-                {uploadError && <p className="text-red-400 text-[11px]">{uploadError}</p>}
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-app-fg/40 w-20">訂位確認書</span>
-                  {form.booking_pdf_url ? (
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="text-xs text-green-400 flex-1 truncate" title={uploadName('pdf')}>已上傳{uploadName('pdf') ? `：${uploadName('pdf')}` : ''}</span>
-                      <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => clearUpload('pdf')}><Trash2 className="w-3 h-3" /></Button>
+          <DisclosureSection title="附件" description={isSpecial ? '加入訂位確認 PDF。' : '加入訂位文件，或上傳／建立地圖路線。'} defaultOpen={Boolean(form.booking_pdf_url || form.kml_url)}>
+            <div className="space-y-3">
+              {uploadError && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[12px] text-app-danger">{uploadError}</p>}
+              {pdfAttachment}
+              {!isSpecial && (
+                <div className="rounded-xl bg-app-fg/[0.04] p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 text-[13px] font-medium text-app-fg">KML／GeoJSON 路線</span>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setRouteBuilderOpen(true)} disabled={uploadingKml}><MapPinned aria-hidden="true" />在地圖建立</Button>
+                  </div>
+                  {form.kml_url ? (
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-app-separator/25 pt-3">
+                      <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-[12px] text-app-success" title={uploadName('kml')}>
+                        <CheckCircle2 className="h-4 w-4 flex-none" aria-hidden="true" />
+                        <span className="truncate">{autoReusedFrom ? '已自動重用相同行程路線' : generatedRouteMode ? `已產生：${ROUTE_MODES[generatedRouteMode].label}` : uploadName('kml') || '已有路線檔案'}</span>
+                      </span>
+                      <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10">
+                        <input type="file" accept=".kml,.geojson" className="sr-only" onChange={event => handleFileUpload(event, 'kml')} disabled={uploadingKml} />
+                        <Upload className="h-4 w-4" aria-hidden="true" />{uploadingKml ? '上傳中…' : '更換'}
+                      </label>
+                      <Button type="button" size="sm" variant="ghost" className="text-app-danger" onClick={() => clearUpload('kml')}><Trash2 aria-hidden="true" />移除</Button>
                     </div>
                   ) : (
-                    <label className="cursor-pointer">
-                      <input type="file" accept=".pdf" className="hidden" onChange={e => handleFileUpload(e, 'pdf')} />
-                      <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-3 py-1.5 rounded-lg border border-app-fg/10">
-                        {uploadingPdf ? '上傳中...' : <><Upload className="w-3 h-3" /> 上傳 PDF</>}
-                      </span>
+                    <label className="mt-3 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-app-separator/40 bg-app-surface px-3 text-[13px] font-semibold text-app-fg hover:bg-app-fg/[0.06]">
+                      <input type="file" accept=".kml,.geojson" className="sr-only" onChange={event => handleFileUpload(event, 'kml')} disabled={uploadingKml} />
+                      <Upload className="h-4 w-4" aria-hidden="true" />{uploadingKml ? '上傳中…' : '上傳路線檔案'}
                     </label>
                   )}
-                </div>
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-app-fg/40 w-20">路線檔案</span>
-                    {form.kml_url ? (
-                      <div className="flex items-center gap-2 flex-1 min-w-0">
-                        <span className={`text-xs flex-1 truncate ${isDark ? 'text-green-400' : 'text-green-700'}`} title={uploadName('kml')}>
-                          {autoReusedFrom
-                            ? '自動重用'
-                            : generatedRouteMode
-                              ? `已產生：${ROUTE_MODES[generatedRouteMode].label}`
-                              : `已上傳${uploadName('kml') ? `：${uploadName('kml')}` : ''}`}
-                        </span>
-                        <label className="cursor-pointer">
-                          <input type="file" accept=".kml,.geojson" className="hidden" onChange={e => handleFileUpload(e, 'kml')} />
-                          <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-2 py-1 rounded-lg border border-app-fg/10">
-                            {uploadingKml ? '上傳中...' : <><Upload className="w-3 h-3" /> 更換</>}
-                          </span>
-                        </label>
-                        <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-300 h-7" onClick={() => clearUpload('kml')}><Trash2 className="w-3 h-3" /></Button>
-                      </div>
-                    ) : (
-                      <label className="cursor-pointer">
-                        <input type="file" accept=".kml,.geojson" className="hidden" onChange={e => handleFileUpload(e, 'kml')} />
-                        <span className="inline-flex items-center gap-1 text-xs text-app-fg/40 hover:text-app-fg/70 bg-app-fg/5 px-3 py-1.5 rounded-lg border border-app-fg/10">
-                          {uploadingKml ? '上傳中...' : <><Upload className="w-3 h-3" /> 上傳 KML/GeoJSON</>}
-                        </span>
-                      </label>
-                    )}
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs flex-shrink-0 border-app-fg/15 bg-app-fg/5 text-app-fg/70 hover:bg-app-fg/10 hover:text-app-fg" onClick={() => setRouteBuilderOpen(true)} disabled={uploadingKml}>
-                      <MapPinned className="w-3.5 h-3.5 mr-1" /> 地圖建立
-                    </Button>
-                  </div>
                   {autoReusedFrom && (
-                    <div className="ml-0 flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 rounded-lg px-3 py-2">
-                      <span className="text-[10px] text-blue-400/70 uppercase tracking-wider flex-shrink-0">重用來源</span>
-                      <div className="flex-1 min-w-0">
-                        <span className="text-xs text-blue-300 font-medium">{autoReusedFrom.departure_station} → {autoReusedFrom.arrival_station}</span>
-                        <span className="text-[10px] text-blue-400/60 ml-2">{autoReusedFrom.date}{autoReusedFrom.service_name ? ` · ${autoReusedFrom.service_name}` : ''}</span>
-                      </div>
-                    </div>
+                    <p className="mt-3 text-[12px] leading-relaxed text-app-secondary">來源：{autoReusedFrom.departure_station} → {autoReusedFrom.arrival_station} · {autoReusedFrom.date}{autoReusedFrom.service_name ? ` · ${autoReusedFrom.service_name}` : ''}</p>
                   )}
                 </div>
-              </div>
-            </>
-          )}
-        </div>
+              )}
+            </div>
+          </DisclosureSection>
+        </form>
+      </ResponsiveTaskSurface>
 
-        <div className="flex gap-3 p-4 border-t border-app-fg/10 sticky bottom-0 bg-app-panel">
-          <Button variant="ghost" onClick={onClose} className="flex-1 text-app-fg/60">取消</Button>
-          <Button onClick={handleSubmit} disabled={saving} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white">
-            {saving ? '儲存中...' : '儲存'}
-          </Button>
-        </div>
-      </div>
-      {routeBuilderOpen && (
-        <RouteBuilderModal
-          initialStart={[form.departure_lat, form.departure_lng]}
-          initialEnd={[form.arrival_lat, form.arrival_lng]}
-          initialStartName={form.departure_station}
-          initialEndName={form.arrival_station}
-          onClose={() => setRouteBuilderOpen(false)}
-          onUseRoute={handleGeneratedRoute}
-        />
-      )}
-      {placeLocationPickerOpen && (
-        <PlaceLocationPickerModal
-          placeName={form.service_name}
-          category={form.category}
-          initialPoint={[form.departure_lat, form.departure_lng]}
-          onClose={() => setPlaceLocationPickerOpen(false)}
-          onUseLocation={handlePlaceLocation}
-        />
-      )}
-    </div>
+      <AlertDialog open={showDiscardConfirm} onOpenChange={setShowDiscardConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>捨棄尚未儲存的變更？</AlertDialogTitle>
+            <AlertDialogDescription>這次在行程表單中的修改將不會保留。</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>繼續編輯</AlertDialogCancel>
+            <AlertDialogAction onClick={closeImmediately} className="bg-app-danger text-white hover:bg-app-danger/90">捨棄變更</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

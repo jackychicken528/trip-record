@@ -1,8 +1,10 @@
 import db from '@/api/localDb';
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Textarea } from '@/components/ui/textarea';
+import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
 import { fillAirportCoordinatesForTrip } from '../lib/locationLookup';
 import { findDuplicateTrips } from '../lib/importDuplicate';
 import { parseTextImportLine } from '../lib/textImport';
@@ -16,126 +18,118 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState(null);
   const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
   const progressValue = progress?.total ? Math.round((progress.current / progress.total) * 100) : 0;
 
   const handleParse = async () => {
     setImporting(true);
+    setError('');
     setProgress(null);
-    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-    const parsed = [];
-    setProgress({ label: '解析行程', current: 0, total: lines.length });
-    for (let i = 0; i < lines.length; i++) {
-      const trip = parseTextImportLine(lines[i]);
-      if (trip) parsed.push(fillAirportCoordinatesForTrip(trip));
-      setProgress({ label: '解析行程', current: i + 1, total: lines.length });
-      if (i % 20 === 0) await new Promise(resolve => requestAnimationFrame(resolve));
+    try {
+      const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
+      const parsed = [];
+      setProgress({ label: '解析行程', current: 0, total: lines.length });
+      for (let i = 0; i < lines.length; i++) {
+        const trip = parseTextImportLine(lines[i]);
+        if (trip) parsed.push(fillAirportCoordinatesForTrip(trip));
+        setProgress({ label: '解析行程', current: i + 1, total: lines.length });
+        if (i % 20 === 0) await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      const baselineTrips = existingTrips.length > 0 ? existingTrips : filterActiveTrips(await db.entities.Trip.list('-date'));
+      const { unique, duplicates } = findDuplicateTrips(parsed, baselineTrips);
+      setPreview(unique);
+      setDuplicatePreview(duplicates);
+      if (parsed.length === 0) setError('沒有找到可匯入的行程，請檢查欄位次序與 Tab 分隔。');
+    } catch (parseError) {
+      console.error('Failed to parse trip text:', parseError);
+      setError(parseError.message || '解析失敗，請檢查文字格式。');
+    } finally {
+      setProgress(null);
+      setImporting(false);
     }
-    const baselineTrips = existingTrips.length > 0 ? existingTrips : filterActiveTrips(await db.entities.Trip.list('-date'));
-    const { unique, duplicates } = findDuplicateTrips(parsed, baselineTrips);
-    setPreview(unique);
-    setDuplicatePreview(duplicates);
-    setProgress(null);
-    setImporting(false);
   };
 
   const handleImport = async () => {
     if (preview.length === 0) return;
     setImporting(true);
+    setError('');
     setProgress({ label: '匯入行程', current: 0, total: preview.length });
-    for (let i = 0; i < preview.length; i++) {
-      const trip = preview[i];
-      await db.entities.Trip.create(trip);
-      setProgress({ label: '匯入行程', current: i + 1, total: preview.length });
+    try {
+      for (let i = 0; i < preview.length; i++) {
+        await db.entities.Trip.create(preview[i]);
+        setProgress({ label: '匯入行程', current: i + 1, total: preview.length });
+      }
+      setDone(true);
+      onImported();
+    } catch (importError) {
+      console.error('Failed to import parsed trips:', importError);
+      setError(importError.message || '匯入失敗，請稍後再試。');
+    } finally {
+      setImporting(false);
+      setProgress(null);
     }
-    setImporting(false);
-    setProgress(null);
-    setDone(true);
-    onImported();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="bg-slate-900 border border-white/10 rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto flex flex-col">
-        <div className="flex items-center justify-between p-4 border-b border-white/10">
-          <h2 className="text-lg font-bold text-white">文字匯入行程</h2>
-          <button onClick={onClose} className="text-white/40 hover:text-white"><X className="w-5 h-5" /></button>
-        </div>
-
-        {done ? (
-          <div className="p-6 text-center">
-            <p className="text-green-400 text-sm font-medium">成功匯入 {preview.length} 筆行程！</p>
-            <Button onClick={onClose} className="mt-4 bg-blue-600 hover:bg-blue-500 text-white">關閉</Button>
-          </div>
-        ) : (
-          <div className="p-4 space-y-4 flex flex-col flex-1">
-            <p className="text-xs text-white/40">貼入以 Tab 分隔的行程記錄（每行一筆）。可匯入交通、住宿、觀光格式；住宿/觀光可使用：<br/>
-              <code className="text-white/60 text-[10px]">日期 星期 住宿/觀光 名稱 房型/票種 距離km 貨幣 費用 備注</code><br/>
-              Excel 行程表格式可使用：<br/>
-              <code className="text-white/60 text-[10px]">日期 星期 類型 服務名 出發站 出發時間 → 到達站 到達時間 乘車時間 路線 座席 距離km 貨幣 費用 備注</code><br/>
-              交通建議在站名後加入 2 字母國家代碼，舊格式仍可使用：<br/>
-              <code className="text-white/60 text-[10px]">日期 類型 服務名 出發站 出發國家 出發時間 → 到達站 到達國家 到達時間 乘車時間 座席 車廂# 車 行# 行 席# 席 路線 車型 距離km 累積km 票價(XXX nnnn) 備注</code>
-            </p>
-            <textarea
-              value={text}
-              onChange={e => { setText(e.target.value); setPreview([]); setDuplicatePreview([]); }}
-              placeholder="貼上行程文字..."
-              className="w-full h-32 bg-white/5 border border-white/10 rounded-lg p-3 text-xs text-white placeholder:text-white/20 resize-none focus:outline-none focus:border-white/20"
-            />
-
-            {preview.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs text-white/50">預覽（{preview.length} 筆）：</p>
-                <div className="space-y-1 max-h-48 overflow-y-auto">
-                  {preview.map((t, i) => (
-                    <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-xs text-white/70">
-                      <span className="text-white font-medium">{t.date}</span>
-                      <span className="mx-1 text-white/30">|</span>
-                      <span>{t.category}</span>
-                      <span className="mx-1 text-white/30">|</span>
-                      <span>{t.departure_station} → {t.arrival_station}</span>
-                      {t.service_name && <span className="ml-1 text-white/40">({t.service_name})</span>}
-                      {formatFare(t) && <span className="ml-1 text-white/40">{formatFare(t)}</span>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {progress && (
-              <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 space-y-2">
-                <div className="flex items-center justify-between text-xs text-white/60">
-                  <span>{progress.label}</span>
-                  <span>{progress.current}/{progress.total}</span>
-                </div>
-                <Progress value={progressValue} className="bg-white/10 [&>div]:bg-blue-500" />
-              </div>
-            )}
-
-            {duplicatePreview.length > 0 && (
-              <div className="rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2">
-                <p className="text-xs text-amber-200">
-                  已略過 {duplicatePreview.length} 筆重複行程：
-                  {duplicatePreview.slice(0, 3).map(t => `${t.date || ''} ${t.service_name || ''}`.trim()).filter(Boolean).join('、')}
-                  {duplicatePreview.length > 3 ? '…' : ''}
-                </p>
-              </div>
-            )}
-
-            <div className="flex gap-3 mt-auto">
-              <Button variant="ghost" onClick={onClose} className="flex-1 text-white/60">取消</Button>
-              {preview.length === 0 ? (
-                <Button onClick={handleParse} disabled={!text.trim() || importing} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white">
-                  {importing ? '解析中...' : '解析預覽'}
-                </Button>
-              ) : (
-                <Button onClick={handleImport} disabled={importing} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white">
-                  {importing ? '匯入中...' : `匯入 ${preview.length} 筆`}
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+  const footer = done ? (
+    <Button onClick={onClose} className="w-full">完成</Button>
+  ) : (
+    <div className="grid grid-cols-2 gap-3">
+      <Button variant="outline" onClick={onClose}>取消</Button>
+      {preview.length === 0
+        ? <Button onClick={handleParse} disabled={!text.trim() || importing}>{importing ? '解析中…' : '解析預覽'}</Button>
+        : <Button onClick={handleImport} disabled={importing}>{importing ? '匯入中…' : `匯入 ${preview.length} 筆`}</Button>}
     </div>
+  );
+
+  return (
+    <ResponsiveTaskSurface title="文字匯入" description="貼上試算表或舊版格式，每行代表一筆行程。" onClose={onClose} size="md" busy={importing} footer={footer} bodyClassName="p-4 sm:p-5">
+      {done ? (
+        <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
+          <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-success/12 text-app-success"><CheckCircle2 className="h-6 w-6" aria-hidden="true" /></span>
+          <h3 className="text-[17px] font-semibold text-app-fg">匯入完成</h3>
+          <p className="mt-2 text-[14px] text-app-secondary">已成功加入 {preview.length} 筆行程。</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {error && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] leading-relaxed text-app-danger">{error}</p>}
+          <div className="rounded-2xl bg-app-fg/[0.045] p-4 text-[12px] leading-relaxed text-app-secondary">
+            <p>支援交通、住宿與觀光格式。欄位以 Tab 分隔；交通站名後可加入 2 字母國家代碼。</p>
+            <details className="mt-2">
+              <summary className="min-h-9 cursor-pointer font-semibold text-app-accent">查看格式範例</summary>
+              <div className="mt-2 space-y-2 overflow-x-auto">
+                <code className="block min-w-max rounded-lg bg-app-bg/60 p-2 text-[12px] text-app-secondary">日期　星期　住宿/觀光　名稱　房型/票種　距離km　貨幣　費用　備註</code>
+                <code className="block min-w-max rounded-lg bg-app-bg/60 p-2 text-[12px] text-app-secondary">日期　星期　類型　服務名　出發站　出發時間　→　到達站　到達時間　乘車時間　路線　座席　距離km　貨幣　費用　備註</code>
+              </div>
+            </details>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="text-import-source" className="text-[13px] font-medium text-app-secondary">行程文字</label>
+            <Textarea id="text-import-source" value={text} onChange={event => { setText(event.target.value); setPreview([]); setDuplicatePreview([]); }} placeholder="在這裡貼上行程文字…" className="min-h-40 font-mono text-[13px]" />
+          </div>
+
+          {preview.length > 0 && (
+            <section aria-labelledby="import-preview-title">
+              <h3 id="import-preview-title" className="mb-2 text-[13px] font-semibold text-app-secondary">預覽（{preview.length} 筆）</h3>
+              <div className="app-scrollbar max-h-56 space-y-1.5 overflow-y-auto rounded-2xl border border-app-separator/25 p-2">
+                {preview.map((trip, index) => (
+                  <div key={`${trip.date}-${trip.service_name}-${index}`} className="rounded-xl bg-app-fg/[0.045] px-3 py-2.5 text-[12px] text-app-secondary">
+                    <span className="font-semibold text-app-fg">{trip.date}</span><span className="mx-1.5 text-app-tertiary">·</span>{trip.category}<span className="mx-1.5 text-app-tertiary">·</span>{trip.departure_station} → {trip.arrival_station}
+                    {trip.service_name && <span className="ml-1">（{trip.service_name}）</span>}{formatFare(trip) && <span className="ml-1">{formatFare(trip)}</span>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {progress && (
+            <div className="space-y-2 rounded-xl bg-app-fg/[0.045] p-3" role="status">
+              <div className="flex items-center justify-between text-[12px] text-app-secondary"><span>{progress.label}</span><span className="tabular-nums">{progress.current}/{progress.total}</span></div>
+              <Progress value={progressValue} className="bg-app-fg/10 [&>div]:bg-app-accent" />
+            </div>
+          )}
+          {duplicatePreview.length > 0 && <p role="status" className="rounded-xl bg-app-warning/10 px-3 py-2.5 text-[12px] leading-relaxed text-app-warning">已略過 {duplicatePreview.length} 筆重複行程：{duplicatePreview.slice(0, 3).map(trip => `${trip.date || ''} ${trip.service_name || ''}`.trim()).filter(Boolean).join('、')}{duplicatePreview.length > 3 ? '…' : ''}</p>}
+        </div>
+      )}
+    </ResponsiveTaskSurface>
   );
 }

@@ -1,38 +1,100 @@
 import db from '@/api/localDb';
-import { useState, useEffect } from 'react';
-import { FileText, X, Plus, Trash2, Check, Edit2, Save, Share2, Download } from 'lucide-react';
-const CheckIcon = Check;
-
-import { getCategoryColor, getCategoryIcon, formatDuration, formatFare } from '../lib/tripHelpers';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  Download,
+  Edit2,
+  FileText,
+  ListChecks,
+  Luggage,
+  Plus,
+  Save,
+  Share2,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
+import { getCategoryColor, getCategoryIcon, isSpecialCategory, isAccommodationCategory, formatDuration, formatFare } from '../lib/tripHelpers';
 import { exportGroupedTripPdf } from '../lib/groupTripPdfExport';
+import BookingViewer from './BookingViewer';
 import CategoryIcon from './CategoryIcon';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import PdfPreview from './PdfPreview';
+import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
+import SegmentedControl from './design/SegmentedControl';
+import { Input } from './ui/input';
+import { Button } from './ui/button';
+import { Label } from './ui/label';
 
 const TABS = [
-  { key: 'itinerary', label: '行程' },
-  { key: 'travellers', label: '旅客' },
-  { key: 'luggage', label: '行李' },
-  { key: 'todos', label: '待辦' },
+  { value: 'itinerary', label: '行程' },
+  { value: 'travellers', label: '旅客', icon: <UserRound className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'luggage', label: '行李', icon: <Luggage className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'todos', label: '待辦', icon: <ListChecks className="h-4 w-4" aria-hidden="true" /> },
 ];
-
-const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const SPECIAL = ['住宿', '觀光'];
-
-function getDayName(dateStr) {
-  return DAY_NAMES[new Date(dateStr).getDay()];
-}
-
-function getDurationDays(startDate, endDate) {
-  return Math.round((new Date(endDate) - new Date(startDate)) / (1000 * 60 * 60 * 24)) + 1;
-}
-
 const EMPTY_TRAVELLER = {
   name: '', name_en: '', gender: '', dob: '', nationality: '',
-  passport: '', passport_expiry: '', phone: '', email: '', frequent_flyer: '', notes: ''
+  passport: '', passport_expiry: '', phone: '', email: '', frequent_flyer: '', notes: '',
 };
+const TRAVELLER_FIELDS = [
+  { key: 'name', label: '中文姓名', required: true, placeholder: '陳大文' },
+  { key: 'name_en', label: '英文姓名（護照）', placeholder: 'CHAN TAI MAN' },
+  { key: 'gender', label: '性別', type: 'gender' },
+  { key: 'dob', label: '出生日期', type: 'date' },
+  { key: 'nationality', label: '國籍', placeholder: '香港特別行政區' },
+  { key: 'passport', label: '護照號碼', placeholder: 'K12345678' },
+  { key: 'passport_expiry', label: '護照有效期', type: 'date' },
+  { key: 'phone', label: '聯絡電話', type: 'tel', placeholder: '+852 9123 4567' },
+  { key: 'email', label: '電郵地址', type: 'email', placeholder: 'name@email.com' },
+  { key: 'frequent_flyer', label: '常旅客號碼', placeholder: 'CX-123456789' },
+  { key: 'notes', label: '備註', placeholder: '飲食要求、特殊需要…', wide: true },
+];
+
+function getDurationDays(startDate, endDate) {
+  return Math.round((new Date(`${endDate}T00:00:00`) - new Date(`${startDate}T00:00:00`)) / 86400000) + 1;
+}
+
+function formatDateHeading(value) {
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('zh-HK', { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
+}
+
+function TravellerEditor({ idPrefix, value, onChange, onSave, onCancel, saving, saveLabel }) {
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {TRAVELLER_FIELDS.map(field => {
+          const id = `${idPrefix}-${field.key}`;
+          return (
+            <div key={field.key} className={field.wide ? 'sm:col-span-2' : undefined}>
+              <Label htmlFor={id}>{field.label}{field.required && <span className="ml-1 text-app-danger" aria-hidden="true">＊</span>}</Label>
+              {field.type === 'gender' ? (
+                <select id={id} value={value[field.key] || ''} onChange={event => onChange({ ...value, [field.key]: event.target.value })} className="mt-1.5 flex h-11 w-full rounded-xl border border-app-separator/45 bg-app-fg/[0.045] px-3 text-[15px] text-app-fg md:h-9 md:text-[14px]">
+                  <option value="">未設定</option><option value="男">男</option><option value="女">女</option><option value="其他">其他</option>
+                </select>
+              ) : (
+                <Input id={id} className="mt-1.5" type={field.type || 'text'} value={value[field.key] || ''} onChange={event => onChange({ ...value, [field.key]: event.target.value })} placeholder={field.placeholder} required={field.required} />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Button type="button" variant="outline" onClick={onCancel}>取消</Button>
+        <Button type="button" onClick={onSave} disabled={saving || !value.name?.trim()}><Save aria-hidden="true" />{saveLabel}</Button>
+      </div>
+    </div>
+  );
+}
+
+function TripCategory({ trip, settings }) {
+  const color = getCategoryColor(trip, settings);
+  const icon = getCategoryIcon(trip, settings);
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-app-secondary">
+      <CategoryIcon icon={icon} className="h-4 w-4" style={{ color }} aria-hidden="true" />{trip.category}
+    </span>
+  );
+}
 
 export default function TripGroupModal({ groupName, trips, settings, onClose }) {
   const [tab, setTab] = useState('itinerary');
@@ -42,47 +104,44 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
   const [shareMsg, setShareMsg] = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
-
   const [travellers, setTravellers] = useState([]);
   const [luggage, setLuggage] = useState([]);
   const [todos, setTodos] = useState([]);
   const [expandedTraveller, setExpandedTraveller] = useState(null);
-  const [editingTraveller, setEditingTraveller] = useState(null); // index being edited
+  const [editingTraveller, setEditingTraveller] = useState(null);
   const [editForm, setEditForm] = useState({});
-
   const [pdfUrl, setPdfUrl] = useState(null);
-
-  // Add form visibility toggles
   const [showAddTraveller, setShowAddTraveller] = useState(false);
   const [showAddLuggage, setShowAddLuggage] = useState(false);
   const [showAddTodo, setShowAddTodo] = useState(false);
-
   const [newTraveller, setNewTraveller] = useState({ ...EMPTY_TRAVELLER });
   const [newLuggage, setNewLuggage] = useState({ item: '', qty: 1 });
   const [newTodo, setNewTodo] = useState('');
+  const [error, setError] = useState('');
 
-  const isLight = document.documentElement.classList.contains('theme-light');
-
-  const groupTrips = trips
-    .filter(t => t.trip_name === groupName)
-    .sort((a, b) => {
-      const dc = a.date.localeCompare(b.date);
-      if (dc !== 0) return dc;
-      // accommodation always last within a date
-      const aIsAccom = a.category === '住宿' ? 1 : 0;
-      const bIsAccom = b.category === '住宿' ? 1 : 0;
-      if (aIsAccom !== bIsAccom) return aIsAccom - bIsAccom;
-      return (a.departure_time || '99:99').localeCompare(b.departure_time || '99:99');
-    });
-  const sharedTrip = groupTrips.find(t => t._shared);
+  const groupTrips = useMemo(() => trips
+    .filter(trip => trip.trip_name === groupName)
+    .sort((first, second) => {
+      const dateComparison = first.date.localeCompare(second.date);
+      if (dateComparison !== 0) return dateComparison;
+      const firstAccommodation = isAccommodationCategory(first, settings) ? 1 : 0;
+      const secondAccommodation = isAccommodationCategory(second, settings) ? 1 : 0;
+      if (firstAccommodation !== secondAccommodation) return firstAccommodation - secondAccommodation;
+      return (first.departure_time || '99:99').localeCompare(second.departure_time || '99:99');
+    }), [groupName, settings, trips]);
+  const sharedTrip = groupTrips.find(trip => trip._shared);
   const isShared = Boolean(sharedTrip);
   const sharedGroup = sharedTrip?._sharedGroup || null;
   const displayGroupName = sharedTrip?._groupLabel || groupName;
-
-  const dates = groupTrips.map(t => t.date).sort();
+  const dates = groupTrips.map(trip => trip.date).sort();
   const startDate = dates[0];
   const endDate = dates[dates.length - 1];
   const totalDays = startDate && endDate ? getDurationDays(startDate, endDate) : 0;
+  const tripsByDate = useMemo(() => groupTrips.reduce((result, trip) => {
+    if (!result[trip.date]) result[trip.date] = [];
+    result[trip.date].push(trip);
+    return result;
+  }, {}), [groupTrips]);
 
   useEffect(() => {
     if (isShared) {
@@ -92,30 +151,36 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       setTodos(sharedGroup?.todos || []);
       return;
     }
-
+    let cancelled = false;
     db.entities.TripGroup.filter({ name: groupName }, '-created_date', 1).then(data => {
-      if (data.length > 0) {
-        const g = data[0];
-        setGroup(g);
-        setTravellers(g.travellers || []);
-        setLuggage(g.luggage || []);
-        setTodos(g.todos || []);
-      }
+      if (cancelled || data.length === 0) return;
+      const savedGroup = data[0];
+      setGroup(savedGroup);
+      setTravellers(savedGroup.travellers || []);
+      setLuggage(savedGroup.luggage || []);
+      setTodos(savedGroup.todos || []);
+    }).catch(loadError => {
+      if (!cancelled) setError(loadError.message || '讀取行程資料失敗。');
     });
+    return () => { cancelled = true; };
   }, [groupName, isShared, sharedGroup]);
 
-  const save = async (updates) => {
+  const save = async updates => {
     if (isShared) return;
     setSaving(true);
-    const data = { name: groupName, ...updates };
-    if (group?.id) {
-      const updated = await db.entities.TripGroup.update(group.id, data);
-      setGroup(updated);
-    } else {
-      const created = await db.entities.TripGroup.create(data);
-      setGroup(created);
+    setError('');
+    try {
+      const data = { name: groupName, ...updates };
+      const savedGroup = group?.id
+        ? await db.entities.TripGroup.update(group.id, data)
+        : await db.entities.TripGroup.create(data);
+      setGroup(savedGroup);
+    } catch (saveError) {
+      console.error('Failed to save trip group:', saveError);
+      setError(saveError.message || '儲存行程分組失敗。');
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleShare = async () => {
@@ -124,10 +189,10 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
     try {
       const share = await db.shares.createOrReuseGroupShare(groupName);
       const url = new URL(`/join?token=${share.token}`, window.location.origin).toString();
-      await navigator.clipboard?.writeText(url);
+      if (navigator.clipboard) await navigator.clipboard.writeText(url);
       setShareMsg(navigator.clipboard ? '分享連結已複製' : url);
-    } catch (error) {
-      setShareMsg(error.message || '建立分享連結失敗');
+    } catch (shareError) {
+      setShareMsg(shareError.message || '建立分享連結失敗');
     } finally {
       setSharing(false);
     }
@@ -137,16 +202,11 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
     setExportingPdf(true);
     setExportMsg('');
     try {
-      await exportGroupedTripPdf({
-        displayGroupName,
-        groupTrips,
-        travellers,
-        settings,
-      });
+      await exportGroupedTripPdf({ displayGroupName, groupTrips, travellers, settings });
       setExportMsg('PDF 已開始下載');
-    } catch (error) {
-      console.error('Failed to export grouped trip PDF:', error);
-      setExportMsg(error.message || '匯出 PDF 失敗');
+    } catch (pdfError) {
+      console.error('Failed to export grouped trip PDF:', pdfError);
+      setExportMsg(pdfError.message || '匯出 PDF 失敗');
     } finally {
       setExportingPdf(false);
     }
@@ -160,20 +220,17 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
     setShowAddTraveller(false);
     await save({ travellers: next, luggage, todos });
   };
-
-  const updateTraveller = async (i) => {
-    const next = travellers.map((t, idx) => idx === i ? { ...editForm } : t);
+  const updateTraveller = async index => {
+    const next = travellers.map((traveller, travellerIndex) => travellerIndex === index ? { ...editForm } : traveller);
     setTravellers(next);
     setEditingTraveller(null);
     await save({ travellers: next, luggage, todos });
   };
-
-  const removeTraveller = async (i) => {
-    const next = travellers.filter((_, idx) => idx !== i);
+  const removeTraveller = async index => {
+    const next = travellers.filter((_, travellerIndex) => travellerIndex !== index);
     setTravellers(next);
     await save({ travellers: next, luggage, todos });
   };
-
   const addLuggage = async () => {
     if (!newLuggage.item.trim()) return;
     const next = [...luggage, { item: newLuggage.item.trim(), qty: newLuggage.qty || 1, packed: false }];
@@ -182,19 +239,16 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
     setShowAddLuggage(false);
     await save({ travellers, luggage: next, todos });
   };
-
-  const toggleLuggage = async (i) => {
-    const next = luggage.map((l, idx) => idx === i ? { ...l, packed: !l.packed } : l);
+  const toggleLuggage = async index => {
+    const next = luggage.map((item, itemIndex) => itemIndex === index ? { ...item, packed: !item.packed } : item);
     setLuggage(next);
     await save({ travellers, luggage: next, todos });
   };
-
-  const removeLuggage = async (i) => {
-    const next = luggage.filter((_, idx) => idx !== i);
+  const removeLuggage = async index => {
+    const next = luggage.filter((_, itemIndex) => itemIndex !== index);
     setLuggage(next);
     await save({ travellers, luggage: next, todos });
   };
-
   const addTodo = async () => {
     if (!newTodo.trim()) return;
     const next = [...todos, { task: newTodo.trim(), done: false }];
@@ -203,420 +257,195 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
     setShowAddTodo(false);
     await save({ travellers, luggage, todos: next });
   };
-
-  const toggleTodo = async (i) => {
-    const next = todos.map((t, idx) => idx === i ? { ...t, done: !t.done } : t);
+  const toggleTodo = async index => {
+    const next = todos.map((item, itemIndex) => itemIndex === index ? { ...item, done: !item.done } : item);
+    setTodos(next);
+    await save({ travellers, luggage, todos: next });
+  };
+  const removeTodo = async index => {
+    const next = todos.filter((_, itemIndex) => itemIndex !== index);
     setTodos(next);
     await save({ travellers, luggage, todos: next });
   };
 
-  const removeTodo = async (i) => {
-    const next = todos.filter((_, idx) => idx !== i);
-    setTodos(next);
-    await save({ travellers, luggage, todos: next });
-  };
-
-  // Theme-aware styles
-  const bg = isLight ? 'bg-white' : 'bg-slate-900';
-  const border = isLight ? 'border-black/10' : 'border-white/10';
-  const textPrimary = isLight ? 'text-slate-900' : 'text-white';
-  const textSecondary = isLight ? 'text-slate-500' : 'text-white/50';
-  const rowHover = isLight ? 'hover:bg-slate-50' : 'hover:bg-white/5';
-  const cellBg = isLight ? 'bg-slate-50' : 'bg-white/5';
-  const dateSepBg = isLight ? 'bg-blue-50' : 'bg-blue-900/30';
-  const dateSepBorder = isLight ? 'border-blue-300' : 'border-blue-500/60';
-  const dateSepText = isLight ? 'text-blue-700' : 'text-blue-300';
-  const inputCls = isLight
-    ? 'bg-black/5 border-black/10 text-slate-900 placeholder:text-slate-400 h-8 text-xs'
-    : 'bg-white/5 border-white/10 text-white placeholder:text-white/20 h-8 text-xs';
-  const labelCls = isLight ? 'text-slate-500 text-[10px]' : 'text-white/40 text-[10px]';
-
-  // Group trips by date for separator rows
-  const itineraryRows = [];
-  let lastDate = null;
-  groupTrips.forEach(trip => {
-    if (trip.date !== lastDate) {
-      itineraryRows.push({ type: 'sep', date: trip.date });
-      lastDate = trip.date;
-    }
-    itineraryRows.push({ type: 'trip', trip });
-  });
+  if (pdfUrl) return <BookingViewer url={pdfUrl} onClose={() => setPdfUrl(null)} />;
 
   return (
-    <>
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.6)' }}
-      onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className={`w-full ${bg} border ${border} rounded-t-2xl sm:rounded-2xl flex flex-col`}
-        style={{ maxHeight: '92vh', maxWidth: 'min(100vw, 1400px)', margin: '0 auto' }}>
+    <ResponsiveTaskSurface
+      title={displayGroupName}
+      description={startDate ? `${startDate} → ${endDate} · ${totalDays} 天 · ${groupTrips.length} 個項目${isShared ? ' · 共享唯讀' : ''}` : '尚未加入行程項目'}
+      onClose={onClose}
+      size="wide"
+      busy={saving || sharing || exportingPdf}
+      bodyScrollable={false}
+      bodyClassName="p-4 sm:p-5"
+      footer={<Button variant="outline" onClick={onClose} className="w-full">關閉</Button>}
+    >
+      <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
+        <div className="flex flex-none flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" onClick={handleExportPdf} disabled={exportingPdf}><Download aria-hidden="true" />{exportingPdf ? '匯出中…' : '匯出 PDF'}</Button>
+          {isShared
+            ? <span className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-app-fg/[0.055] px-3 text-[13px] text-app-secondary"><Share2 className="h-4 w-4" aria-hidden="true" />共享行程</span>
+            : <Button type="button" variant="outline" onClick={handleShare} disabled={sharing}><Share2 aria-hidden="true" />{sharing ? '建立中…' : '複製分享連結'}</Button>}
+          {(shareMsg || exportMsg) && <p role="status" className="min-w-[180px] flex-1 text-[12px] text-app-secondary">{shareMsg || exportMsg}</p>}
+        </div>
+        {error && <p role="alert" className="flex-none rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{error}</p>}
 
-        {/* Header */}
-        <div className={`flex items-start justify-between px-5 pt-4 pb-3 border-b ${border} flex-shrink-0`}>
-          <div>
-            <h2 className={`text-base font-bold ${textPrimary}`}>{displayGroupName}</h2>
-            {startDate && (
-              <div className={`flex items-center gap-3 mt-1 text-xs ${textSecondary}`}>
-                <span>{startDate} → {endDate}</span>
-                <span>·</span>
-                <span>{totalDays} 天</span>
-                <span>·</span>
-                <span>{groupTrips.length} 個行程項目</span>
-                {isShared && (
-                  <>
-                    <span>·</span>
-                    <span>共享唯讀</span>
-                  </>
-                )}
-              </div>
-            )}
-            {shareMsg && <p className="text-xs text-blue-400 mt-1">{shareMsg}</p>}
-            {exportMsg && <p className="text-xs text-blue-400 mt-1">{exportMsg}</p>}
-          </div>
-          <div className="flex items-center gap-2 mt-0.5">
-            <button onClick={handleExportPdf} disabled={exportingPdf} title="匯出完整行程及旅客名單 PDF"
-              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary} hover:text-emerald-400 hover:border-emerald-500/50 transition-colors disabled:opacity-50`}>
-              <Download className="w-3 h-3" /> {exportingPdf ? '匯出中...' : '匯出 PDF'}
-            </button>
-            {isShared ? (
-              <span className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary}`}>
-                共享行程
-              </span>
-            ) : (
-              <button onClick={handleShare} disabled={sharing} title="建立可同步的唯讀分享連結"
-                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${border} ${textSecondary} hover:text-blue-400 hover:border-blue-500/50 transition-colors disabled:opacity-50`}>
-                <Share2 className="w-3 h-3" /> {sharing ? '建立中...' : '分享'}
-              </button>
-            )}
-            <button onClick={onClose} className={`${textSecondary} p-1`}><X className="w-5 h-5" /></button>
-          </div>
+        <div className="flex-none">
+          <SegmentedControl value={tab} onChange={setTab} options={TABS} label="行程分組內容" />
         </div>
 
-        {/* Tabs */}
-        <div className={`flex px-5 border-b ${border} flex-shrink-0`}>
-          {TABS.map(t => (
-            <button key={t.key} onClick={() => setTab(t.key)}
-              className={`px-4 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                tab === t.key
-                  ? `border-blue-500 ${isLight ? 'text-blue-600' : 'text-white'}`
-                  : `border-transparent ${textSecondary}`
-              }`}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-auto">
-
-          {/* ── Itinerary Table ── */}
-          {tab === 'itinerary' && (
-            groupTrips.length === 0
-              ? <p className={`text-sm ${textSecondary} text-center py-12`}>此行程尚無記錄</p>
-              : (
-                <div className="overflow-x-auto">
-                  <table className="text-xs border-collapse" style={{ minWidth: 1100, width: '100%' }}>
-                    <thead>
-                      <tr className={`${cellBg} border-b ${border}`}>
-                        {['項目', '航班/班次', '起始站', '發時', '', '終點站', '到時', '乘坐時間', '經由路線', '坐席/房型', '里程', '費用', '訂位確認', '備注'].map((h, i) => (
-                          <th key={i} className={`px-2.5 py-2 text-left font-semibold ${textSecondary} whitespace-nowrap`}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {itineraryRows.map((row, idx) => {
-                        if (row.type === 'sep') {
+        {tab === 'itinerary' && (
+          <section role="tabpanel" aria-label="行程" className="min-h-0 min-w-0 flex-1">
+            {groupTrips.length === 0 ? <p className="py-12 text-center text-[14px] text-app-secondary">此分組尚無行程記錄</p> : (
+              <>
+                <div className="app-scrollbar h-full space-y-4 overflow-y-auto overscroll-contain md:hidden">
+                  {Object.entries(tripsByDate).map(([date, dateTrips]) => (
+                    <section key={date} className="overflow-hidden rounded-2xl border border-app-separator/25 bg-app-fg/[0.025]">
+                      <h3 className="border-b border-app-separator/25 bg-app-accent/8 px-4 py-2.5 text-[13px] font-semibold text-app-fg">{formatDateHeading(date)} <span className="ml-1 font-normal tabular-nums text-app-secondary">{date}</span></h3>
+                      <div className="divide-y divide-app-separator/25">
+                        {dateTrips.map(trip => {
+                          const special = isSpecialCategory(trip, settings);
+                          const title = special ? trip.service_name : `${trip.departure_station} → ${trip.arrival_station}`;
+                          const timing = [trip.departure_time, trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? ` +${trip.arrival_day_offset} 日` : ''}` : null, formatDuration(trip.duration_minutes)].filter(Boolean).join(' ');
                           return (
-                            <tr key={`sep-${row.date}`} className={`border-t-2 ${dateSepBorder} border-b ${border} ${dateSepBg}`}>
-                              <td colSpan={15} className={`px-2.5 py-1.5 font-bold text-[11px] uppercase tracking-widest ${dateSepText}`}>
-                                {row.date} &nbsp; {getDayName(row.date)}
-                              </td>
-                            </tr>
+                            <article key={trip.id} className="p-4">
+                              <div className="flex items-center gap-2"><TripCategory trip={trip} settings={settings} /><span className="ml-auto text-[12px] text-app-secondary">{formatFare(trip)}</span></div>
+                              <h4 className="mt-2 text-[15px] font-semibold leading-snug text-app-fg">{title}</h4>
+                              <p className="mt-1 text-[12px] leading-relaxed text-app-secondary">{[trip.service_name !== title ? trip.service_name : null, timing, trip.seat_class, trip.distance_km ? `${trip.distance_km} km` : null].filter(Boolean).join(' · ')}</p>
+                              <div className="mt-2 flex items-center gap-3">
+                                {trip.booking_pdf_url && <button type="button" onClick={() => setPdfUrl(trip.booking_pdf_url)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10"><FileText className="h-4 w-4" aria-hidden="true" />確認書</button>}
+                                {trip.notes && <p className="min-w-0 flex-1 text-[12px] text-app-secondary">{trip.notes}</p>}
+                              </div>
+                            </article>
                           );
-                        }
-                        const { trip } = row;
-                        const color = getCategoryColor(trip.category, settings);
-                        const icon = getCategoryIcon(trip.category, settings);
-                        const isSpecial = SPECIAL.includes(trip.category);
-                        const dur = formatDuration(trip.duration_minutes);
+                        })}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+
+                <div
+                  className="app-scrollbar hidden h-full w-full max-w-full overflow-auto overscroll-contain rounded-2xl border border-app-separator/25 md:block"
+                  tabIndex={0}
+                  aria-label="行程表格，可上下及左右捲動"
+                >
+                  <table className="w-full min-w-[1800px] border-collapse text-[12px]">
+                    <thead className="sticky top-0 z-10 bg-app-elevated text-app-secondary shadow-[0_1px_0_rgb(var(--app-separator)/0.3)]">
+                      <tr>{['日期', '類型', '航班／班次', '起點', '出發', '終點', '到達', '時間', '路線', '座席／房型', '里程', '費用', '確認書', '備註'].map(label => <th key={label} className="whitespace-nowrap px-3 py-2.5 text-left font-semibold">{label}</th>)}</tr>
+                    </thead>
+                    <tbody className="divide-y divide-app-separator/25">
+                      {groupTrips.map(trip => {
+                        const special = isSpecialCategory(trip, settings);
                         return (
-                          <tr key={trip.id} className={`border-b ${border} ${rowHover} transition-colors`}>
-                            <td className="px-2.5 py-2 whitespace-nowrap">
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                                style={{ backgroundColor: color + '25', color }}>
-                                <CategoryIcon icon={icon} className="w-3 h-3" />
-                                {trip.category}
-                              </span>
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textPrimary}`}>
-                              <span className="block truncate">{trip.service_name}</span>
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textPrimary}`}>
-                              {isSpecial ? <span className={textSecondary}>—</span> : trip.departure_station}
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap font-mono ${textPrimary}`}>
-                              {trip.departure_time || (isSpecial ? '' : '—')}
-                            </td>
-                            <td className={`px-1 py-2 whitespace-nowrap ${textSecondary}`}>
-                              {!isSpecial && trip.departure_time && trip.arrival_time && '→'}
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textPrimary}`}>
-                              {isSpecial ? <span className={textSecondary}>—</span> : trip.arrival_station}
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap font-mono ${textPrimary}`}>
-                              {trip.arrival_time
-                                ? <>{trip.arrival_time}{trip.arrival_day_offset ? <span className="text-amber-400 ml-0.5">+{trip.arrival_day_offset}</span> : null}</>
-                                : (isSpecial ? '' : '—')}
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap font-mono ${textPrimary}`}>{dur || '—'}</td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textSecondary}`}>
-                              <span className="block truncate">{trip.route || '—'}</span>
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textPrimary}`}>{trip.seat_class || '—'}</td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textSecondary}`}>
-                              {trip.distance_km ? `${trip.distance_km} km` : '—'}
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textPrimary} font-medium`}>{formatFare(trip) || '—'}</td>
-                            <td className="px-2.5 py-2 whitespace-nowrap">
-                              {trip.booking_pdf_url
-                                ? <button onClick={() => setPdfUrl(trip.booking_pdf_url)}
-                                    className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 transition-colors text-xs font-medium">
-                                    <FileText className="w-3 h-3" /> PDF
-                                  </button>
-                                : <span className={`text-xs ${textSecondary}`}>N/A</span>}
-                            </td>
-                            <td className={`px-2.5 py-2 whitespace-nowrap ${textSecondary}`}>
-                              <span className="block truncate">{trip.notes || ''}</span>
-                            </td>
+                          <tr key={trip.id} className="hover:bg-app-fg/[0.035]">
+                            <td className="whitespace-nowrap px-3 py-3 tabular-nums text-app-secondary">{trip.date}</td>
+                            <td className="whitespace-nowrap px-3 py-3"><TripCategory trip={trip} settings={settings} /></td>
+                            <td className="whitespace-nowrap px-3 py-3 font-medium text-app-fg">{trip.service_name}</td>
+                            <td className="whitespace-nowrap px-3 py-3 text-app-fg">{special ? '—' : trip.departure_station}</td>
+                            <td className="whitespace-nowrap px-3 py-3 tabular-nums text-app-secondary">{trip.departure_time || '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-3 text-app-fg">{special ? '—' : trip.arrival_station}</td>
+                            <td className="whitespace-nowrap px-3 py-3 tabular-nums text-app-secondary">{trip.arrival_time || '—'}{trip.arrival_day_offset ? ` +${trip.arrival_day_offset}` : ''}</td>
+                            <td className="whitespace-nowrap px-3 py-3 tabular-nums text-app-secondary">{formatDuration(trip.duration_minutes) || '—'}</td>
+                            <td className="min-w-72 whitespace-normal px-3 py-3 leading-relaxed text-app-secondary">{trip.route || '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-3 text-app-fg">{trip.seat_class || '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-3 text-app-secondary">{trip.distance_km ? `${trip.distance_km} km` : '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-3 font-medium text-app-fg">{formatFare(trip) || '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-3">{trip.booking_pdf_url ? <button type="button" onClick={() => setPdfUrl(trip.booking_pdf_url)} className="inline-flex min-h-8 items-center gap-1 text-app-accent"><FileText className="h-4 w-4" aria-hidden="true" />PDF</button> : '—'}</td>
+                            <td className="min-w-64 max-w-[420px] whitespace-normal break-words px-3 py-3 leading-relaxed text-app-secondary">{trip.notes || ''}</td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
-              )
-          )}
+              </>
+            )}
+          </section>
+        )}
 
-          {/* ── Travellers ── */}
-          {tab === 'travellers' && (
-            <div className="p-4 space-y-3">
-              {travellers.length === 0 && !showAddTraveller && (
-                <p className={`text-sm ${textSecondary} text-center py-6`}>尚未新增旅客</p>
-              )}
-              {travellers.map((t, i) => (
-                <div key={i} className={`${cellBg} border ${border} rounded-xl overflow-hidden`}>
-                  <button onClick={() => setExpandedTraveller(expandedTraveller === i ? null : i)}
-                    className={`w-full flex items-center justify-between px-4 py-3 ${rowHover} transition-colors`}>
-                    <div className="flex items-center gap-3">
-                      <div className="w-7 h-7 rounded-full bg-blue-500/20 flex items-center justify-center text-xs font-bold text-blue-400">
-                        {t.name?.[0]?.toUpperCase() || '?'}
-                      </div>
-                      <div className="text-left">
-                        <p className={`text-sm font-semibold ${textPrimary}`}>{t.name}</p>
-                        {t.name_en && <p className={`text-[11px] ${textSecondary}`}>{t.name_en}</p>}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {t.passport && <span className={`text-xs font-mono ${textSecondary}`}>{t.passport}</span>}
-                      {!isShared && (
-                        <button onClick={e => { e.stopPropagation(); removeTraveller(i); }}
-                          className="text-red-400/60 hover:text-red-400 p-1"><Trash2 className="w-3.5 h-3.5" /></button>
-                      )}
-                    </div>
-                  </button>
-                  {expandedTraveller === i && (
-                    <div className={`px-4 pb-3 border-t ${border} pt-3`} onClick={e => e.stopPropagation()}>
-                      {editingTraveller === i ? (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-2 gap-2">
-                            <div><Label className={labelCls}>中文姓名 *</Label><Input value={editForm.name||''} onChange={e => setEditForm(p=>({...p,name:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>英文姓名（護照）</Label><Input value={editForm.name_en||''} onChange={e => setEditForm(p=>({...p,name_en:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>性別</Label>
-                              <select value={editForm.gender||''} onChange={e => setEditForm(p=>({...p,gender:e.target.value}))}
-                                className={`w-full rounded-md border px-2 h-8 text-xs ${isLight ? 'bg-black/5 border-black/10 text-slate-900' : 'bg-white/5 border-white/10 text-white'}`}>
-                                <option value="">選擇</option><option value="男">男</option><option value="女">女</option>
-                              </select>
-                            </div>
-                            <div><Label className={labelCls}>出生日期</Label><Input type="date" value={editForm.dob||''} onChange={e => setEditForm(p=>({...p,dob:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>國籍</Label><Input value={editForm.nationality||''} onChange={e => setEditForm(p=>({...p,nationality:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>護照號碼</Label><Input value={editForm.passport||''} onChange={e => setEditForm(p=>({...p,passport:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>護照有效期</Label><Input type="date" value={editForm.passport_expiry||''} onChange={e => setEditForm(p=>({...p,passport_expiry:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>聯絡電話</Label><Input value={editForm.phone||''} onChange={e => setEditForm(p=>({...p,phone:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>電郵地址</Label><Input value={editForm.email||''} onChange={e => setEditForm(p=>({...p,email:e.target.value}))} className={inputCls} /></div>
-                            <div><Label className={labelCls}>常旅客號碼</Label><Input value={editForm.frequent_flyer||''} onChange={e => setEditForm(p=>({...p,frequent_flyer:e.target.value}))} className={inputCls} /></div>
-                            <div className="col-span-2"><Label className={labelCls}>備注</Label><Input value={editForm.notes||''} onChange={e => setEditForm(p=>({...p,notes:e.target.value}))} className={inputCls} /></div>
-                          </div>
-                          <div className="flex gap-2">
-                            <Button onClick={() => updateTraveller(i)} disabled={saving} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white h-8 text-xs"><Save className="w-3 h-3 mr-1" /> 儲存</Button>
-                            <Button variant="ghost" onClick={() => setEditingTraveller(null)} className={`flex-1 h-8 text-xs ${textSecondary}`}>取消</Button>
-                          </div>
-                        </div>
+        {tab === 'travellers' && (
+          <section role="tabpanel" aria-label="旅客" className="app-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+            {travellers.length === 0 && !showAddTraveller && <p className="py-10 text-center text-[14px] text-app-secondary">尚未新增旅客</p>}
+            {travellers.map((traveller, index) => {
+              const expanded = expandedTraveller === index;
+              return (
+                <article key={`${traveller.name}-${index}`} className="overflow-hidden rounded-2xl border border-app-separator/25 bg-app-fg/[0.025]">
+                  <div className="flex items-center gap-2 px-3 py-2">
+                    <button type="button" onClick={() => setExpandedTraveller(expanded ? null : index)} aria-expanded={expanded} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl px-1 text-left">
+                      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-app-accent/12 text-[13px] font-bold text-app-accent">{traveller.name?.[0]?.toUpperCase() || '?'}</span>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold text-app-fg">{traveller.name}</span>{traveller.name_en && <span className="block truncate text-[12px] text-app-secondary">{traveller.name_en}</span>}</span>
+                      <ChevronDown className={`h-4 w-4 flex-none text-app-tertiary transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    </button>
+                    {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeTraveller(index)} aria-label={`刪除旅客${traveller.name}`} title={`刪除旅客${traveller.name}`}><Trash2 aria-hidden="true" /></Button>}
+                  </div>
+                  {expanded && (
+                    <div className="border-t border-app-separator/25 p-4">
+                      {editingTraveller === index ? (
+                        <TravellerEditor idPrefix={`edit-traveller-${index}`} value={editForm} onChange={setEditForm} onSave={() => updateTraveller(index)} onCancel={() => setEditingTraveller(null)} saving={saving} saveLabel="儲存旅客" />
                       ) : (
                         <>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {[
-                              ['性別', t.gender], ['出生日期', t.dob], ['國籍', t.nationality],
-                              ['護照號碼', t.passport], ['護照有效期', t.passport_expiry],
-                              ['電話', t.phone], ['電郵', t.email], ['常旅客號碼', t.frequent_flyer],
-                              ['備注', t.notes],
-                            ].map(([label, val]) => (
-                              <div key={label}>
-                                <p className={`text-[10px] ${textSecondary} uppercase tracking-wider`}>{label}</p>
-                                <p className={`text-xs ${textPrimary} mt-0.5`}>{val || <span className={textSecondary}>—</span>}</p>
-                              </div>
-                            ))}
-                          </div>
-                          {!isShared && (
-                            <button onClick={e => { e.stopPropagation(); setEditingTraveller(i); setEditForm({...t}); }}
-                              className={`mt-3 inline-flex items-center gap-1 text-xs ${textSecondary} hover:text-blue-400 transition-colors`}>
-                              <Edit2 className="w-3 h-3" /> 編輯資料
-                            </button>
-                          )}
+                          <dl className="grid gap-3 sm:grid-cols-3">
+                            {TRAVELLER_FIELDS.filter(field => field.key !== 'name').map(field => <div key={field.key} className={field.wide ? 'sm:col-span-3' : undefined}><dt className="text-[12px] text-app-secondary">{field.label}</dt><dd className="mt-0.5 break-words text-[13px] font-medium text-app-fg">{traveller[field.key] || '—'}</dd></div>)}
+                          </dl>
+                          {!isShared && <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => { setEditingTraveller(index); setEditForm({ ...traveller }); }}><Edit2 aria-hidden="true" />編輯資料</Button>}
                         </>
                       )}
                     </div>
                   )}
-                </div>
-              ))}
+                </article>
+              );
+            })}
+            {!isShared && (showAddTraveller ? (
+              <div className="rounded-2xl border border-app-separator/30 bg-app-fg/[0.025] p-4">
+                <h3 className="mb-4 text-[15px] font-semibold text-app-fg">新增旅客</h3>
+                <TravellerEditor idPrefix="new-traveller" value={newTraveller} onChange={setNewTraveller} onSave={addTraveller} onCancel={() => setShowAddTraveller(false)} saving={saving} saveLabel="新增旅客" />
+              </div>
+            ) : <Button type="button" variant="outline" onClick={() => setShowAddTraveller(true)} className="w-full border-dashed"><Plus aria-hidden="true" />新增旅客</Button>)}
+          </section>
+        )}
 
-              {!isShared && (showAddTraveller ? (
-                <div className={`border ${border} rounded-xl p-4 space-y-3`}>
-                  <div className="flex items-center justify-between">
-                    <p className={`text-xs font-semibold ${textSecondary} uppercase tracking-wider`}>新增旅客</p>
-                    <button onClick={() => setShowAddTraveller(false)} className={`${textSecondary}`}><X className="w-4 h-4" /></button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div><Label className={labelCls}>中文姓名 *</Label><Input value={newTraveller.name} onChange={e => setNewTraveller(p => ({ ...p, name: e.target.value }))} placeholder="陳大文" className={inputCls} /></div>
-                    <div><Label className={labelCls}>英文姓名（護照）</Label><Input value={newTraveller.name_en} onChange={e => setNewTraveller(p => ({ ...p, name_en: e.target.value }))} placeholder="CHAN TAI MAN" className={inputCls} /></div>
-                    <div><Label className={labelCls}>性別</Label>
-                      <select value={newTraveller.gender} onChange={e => setNewTraveller(p => ({ ...p, gender: e.target.value }))}
-                        className={`w-full rounded-md border px-2 h-8 text-xs ${isLight ? 'bg-black/5 border-black/10 text-slate-900' : 'bg-white/5 border-white/10 text-white'}`}>
-                        <option value="">選擇</option><option value="男">男</option><option value="女">女</option>
-                      </select>
-                    </div>
-                    <div><Label className={labelCls}>出生日期</Label><Input type="date" value={newTraveller.dob} onChange={e => setNewTraveller(p => ({ ...p, dob: e.target.value }))} className={inputCls} /></div>
-                    <div><Label className={labelCls}>國籍</Label><Input value={newTraveller.nationality} onChange={e => setNewTraveller(p => ({ ...p, nationality: e.target.value }))} placeholder="香港特別行政區" className={inputCls} /></div>
-                    <div><Label className={labelCls}>護照號碼</Label><Input value={newTraveller.passport} onChange={e => setNewTraveller(p => ({ ...p, passport: e.target.value }))} placeholder="K12345678" className={inputCls} /></div>
-                    <div><Label className={labelCls}>護照有效期</Label><Input type="date" value={newTraveller.passport_expiry} onChange={e => setNewTraveller(p => ({ ...p, passport_expiry: e.target.value }))} className={inputCls} /></div>
-                    <div><Label className={labelCls}>聯絡電話</Label><Input value={newTraveller.phone} onChange={e => setNewTraveller(p => ({ ...p, phone: e.target.value }))} placeholder="+852 9123 4567" className={inputCls} /></div>
-                    <div><Label className={labelCls}>電郵地址</Label><Input value={newTraveller.email} onChange={e => setNewTraveller(p => ({ ...p, email: e.target.value }))} placeholder="name@email.com" className={inputCls} /></div>
-                    <div><Label className={labelCls}>常旅客號碼</Label><Input value={newTraveller.frequent_flyer} onChange={e => setNewTraveller(p => ({ ...p, frequent_flyer: e.target.value }))} placeholder="CX-123456789" className={inputCls} /></div>
-                    <div className="col-span-2"><Label className={labelCls}>備注</Label><Input value={newTraveller.notes} onChange={e => setNewTraveller(p => ({ ...p, notes: e.target.value }))} placeholder="飲食要求、特殊需要..." className={inputCls} /></div>
-                  </div>
-                  <Button onClick={addTraveller} disabled={saving || !newTraveller.name.trim()} className="w-full bg-blue-600 hover:bg-blue-500 text-white h-9 text-sm">
-                    <Plus className="w-4 h-4 mr-1" /> 新增旅客
-                  </Button>
-                </div>
-              ) : (
-                <button onClick={() => setShowAddTraveller(true)}
-                  className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed ${border} ${textSecondary} transition-colors text-sm`}>
-                  <Plus className="w-4 h-4" /> 新增旅客
-                </button>
-              ))}
-            </div>
-          )}
+        {tab === 'luggage' && (
+          <section role="tabpanel" aria-label="行李" className="app-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
+            {luggage.length === 0 && !showAddLuggage && <p className="py-10 text-center text-[14px] text-app-secondary">尚未新增行李物品</p>}
+            {luggage.map((item, index) => (
+              <div key={`${item.item}-${index}`} className="flex min-h-14 items-center gap-2 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] px-3 py-2">
+                <button type="button" onClick={() => !isShared && toggleLuggage(index)} disabled={isShared} aria-pressed={item.packed} aria-label={item.packed ? `標示${item.item}為未收拾` : `標示${item.item}為已收拾`} className={`app-control flex-none ${item.packed ? 'bg-app-success text-white' : 'border border-app-separator/40 text-app-secondary'}`}>{item.packed && <Check className="h-4 w-4" aria-hidden="true" />}</button>
+                <span className={`min-w-0 flex-1 text-[14px] ${item.packed ? 'text-app-secondary line-through' : 'text-app-fg'}`}>{item.item}</span>
+                {item.qty > 1 && <span className="rounded-lg bg-app-fg/[0.06] px-2 py-1 text-[12px] text-app-secondary">×{item.qty}</span>}
+                {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeLuggage(index)} aria-label={`刪除${item.item}`} title={`刪除${item.item}`}><Trash2 aria-hidden="true" /></Button>}
+              </div>
+            ))}
+            {!isShared && (showAddLuggage ? (
+              <div className="rounded-2xl border border-app-separator/30 p-4">
+                <h3 className="mb-3 text-[15px] font-semibold text-app-fg">新增物品</h3>
+                <div className="grid grid-cols-[minmax(0,1fr)_80px] gap-2"><Input value={newLuggage.item} onChange={event => setNewLuggage(previous => ({ ...previous, item: event.target.value }))} placeholder="物品名稱" aria-label="物品名稱" onKeyDown={event => event.key === 'Enter' && addLuggage()} /><Input type="number" min={1} value={newLuggage.qty} onChange={event => setNewLuggage(previous => ({ ...previous, qty: parseInt(event.target.value) || 1 }))} aria-label="數量" /></div>
+                <div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" onClick={() => setShowAddLuggage(false)}>取消</Button><Button onClick={addLuggage} disabled={saving || !newLuggage.item.trim()}><Plus aria-hidden="true" />新增</Button></div>
+              </div>
+            ) : <Button type="button" variant="outline" onClick={() => setShowAddLuggage(true)} className="w-full border-dashed"><Plus aria-hidden="true" />新增物品</Button>)}
+          </section>
+        )}
 
-          {/* ── Luggage ── */}
-          {tab === 'luggage' && (
-            <div className="p-4 space-y-2">
-              {luggage.length === 0 && !showAddLuggage && (
-                <p className={`text-sm ${textSecondary} text-center py-6`}>尚未新增行李物品</p>
-              )}
-              {luggage.map((l, i) => (
-                <div key={i} className={`flex items-center gap-3 px-3 py-2 rounded-xl ${cellBg} border ${border}`}>
-                  <button onClick={() => !isShared && toggleLuggage(i)}
-                    disabled={isShared}
-                    className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 transition-colors ${l.packed ? 'bg-green-500 border-green-500' : isLight ? 'border-slate-300' : 'border-white/20'}`}>
-                    {l.packed && <Check className="w-3 h-3 text-white" />}
-                  </button>
-                  <span className={`flex-1 text-sm ${l.packed ? `line-through ${textSecondary}` : textPrimary}`}>{l.item}</span>
-                  {l.qty > 1 && <span className={`text-xs px-1.5 py-0.5 rounded ${cellBg} border ${border} ${textSecondary} flex-shrink-0`}>×{l.qty}</span>}
-                  {!isShared && <button onClick={() => removeLuggage(i)} className="text-red-400/60 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>}
-                </div>
-              ))}
-              {!isShared && (showAddLuggage ? (
-                <div className={`border ${border} rounded-xl p-3 space-y-2`}>
-                  <div className="flex items-center justify-between">
-                    <p className={`text-xs font-semibold ${textSecondary} uppercase tracking-wider`}>新增物品</p>
-                    <button onClick={() => setShowAddLuggage(false)} className={`${textSecondary}`}><X className="w-4 h-4" /></button>
-                  </div>
-                  <div className="flex gap-2">
-                    <Input value={newLuggage.item} onChange={e => setNewLuggage(p => ({ ...p, item: e.target.value }))}
-                      placeholder="物品名稱" className={inputCls + ' flex-1 h-9'}
-                      onKeyDown={e => e.key === 'Enter' && addLuggage()} />
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      <span className={`text-xs ${textSecondary}`}>×</span>
-                      <Input type="number" min={1} value={newLuggage.qty} onChange={e => setNewLuggage(p => ({ ...p, qty: parseInt(e.target.value) || 1 }))}
-                        className={inputCls + ' w-16 h-9'} />
-                    </div>
-                    <Button onClick={addLuggage} disabled={saving || !newLuggage.item.trim()} className="bg-blue-600 hover:bg-blue-500 text-white h-9 px-3"><Plus className="w-4 h-4" /></Button>
-                  </div>
-                </div>
-              ) : (
-                <button onClick={() => setShowAddLuggage(true)}
-                  className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed ${border} ${textSecondary} transition-colors text-sm`}>
-                  <Plus className="w-4 h-4" /> 新增物品
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* ── Todos ── */}
-          {tab === 'todos' && (
-            <div className="p-4 space-y-2">
-              {todos.length === 0 && !showAddTodo && (
-                <p className={`text-sm ${textSecondary} text-center py-6`}>尚未新增待辦事項</p>
-              )}
-              {todos.map((t, i) => (
-                <div key={i} className={`flex items-center gap-3 px-3 py-2 rounded-xl ${cellBg} border ${border}`}>
-                  <button onClick={() => !isShared && toggleTodo(i)}
-                    disabled={isShared}
-                    className={`w-5 h-5 rounded border flex items-center justify-center flex-shrink-0 transition-colors ${t.done ? 'bg-blue-500 border-blue-500' : isLight ? 'border-slate-300' : 'border-white/20'}`}>
-                    {t.done && <Check className="w-3 h-3 text-white" />}
-                  </button>
-                  <span className={`flex-1 text-sm ${t.done ? `line-through ${textSecondary}` : textPrimary}`}>{t.task}</span>
-                  {!isShared && <button onClick={() => removeTodo(i)} className="text-red-400/60 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>}
-                </div>
-              ))}
-              {!isShared && (showAddTodo ? (
-                <div className={`border ${border} rounded-xl p-3 space-y-2`}>
-                  <div className="flex items-center justify-between">
-                    <p className={`text-xs font-semibold ${textSecondary} uppercase tracking-wider`}>新增待辦</p>
-                    <button onClick={() => setShowAddTodo(false)} className={`${textSecondary}`}><X className="w-4 h-4" /></button>
-                  </div>
-                  <div className="flex gap-2">
-                    <Input value={newTodo} onChange={e => setNewTodo(e.target.value)}
-                      placeholder="待辦事項" className={inputCls + ' flex-1 h-9'}
-                      onKeyDown={e => e.key === 'Enter' && addTodo()} />
-                    <Button onClick={addTodo} disabled={saving || !newTodo.trim()} className="bg-blue-600 hover:bg-blue-500 text-white h-9 px-3"><Plus className="w-4 h-4" /></Button>
-                  </div>
-                </div>
-              ) : (
-                <button onClick={() => setShowAddTodo(true)}
-                  className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed ${border} ${textSecondary} transition-colors text-sm`}>
-                  <Plus className="w-4 h-4" /> 新增待辦
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {tab === 'todos' && (
+          <section role="tabpanel" aria-label="待辦" className="app-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
+            {todos.length === 0 && !showAddTodo && <p className="py-10 text-center text-[14px] text-app-secondary">尚未新增待辦事項</p>}
+            {todos.map((item, index) => (
+              <div key={`${item.task}-${index}`} className="flex min-h-14 items-center gap-2 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] px-3 py-2">
+                <button type="button" onClick={() => !isShared && toggleTodo(index)} disabled={isShared} aria-pressed={item.done} aria-label={item.done ? `標示${item.task}為未完成` : `完成${item.task}`} className={`app-control flex-none ${item.done ? 'bg-app-accent-fill text-white' : 'border border-app-separator/40 text-app-secondary'}`}>{item.done && <Check className="h-4 w-4" aria-hidden="true" />}</button>
+                <span className={`min-w-0 flex-1 text-[14px] ${item.done ? 'text-app-secondary line-through' : 'text-app-fg'}`}>{item.task}</span>
+                {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeTodo(index)} aria-label={`刪除${item.task}`} title={`刪除${item.task}`}><Trash2 aria-hidden="true" /></Button>}
+              </div>
+            ))}
+            {!isShared && (showAddTodo ? (
+              <div className="rounded-2xl border border-app-separator/30 p-4">
+                <h3 className="mb-3 text-[15px] font-semibold text-app-fg">新增待辦</h3>
+                <Input value={newTodo} onChange={event => setNewTodo(event.target.value)} placeholder="待辦事項" aria-label="待辦事項" onKeyDown={event => event.key === 'Enter' && addTodo()} />
+                <div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" onClick={() => setShowAddTodo(false)}>取消</Button><Button onClick={addTodo} disabled={saving || !newTodo.trim()}><Plus aria-hidden="true" />新增</Button></div>
+              </div>
+            ) : <Button type="button" variant="outline" onClick={() => setShowAddTodo(true)} className="w-full border-dashed"><Plus aria-hidden="true" />新增待辦</Button>)}
+          </section>
+        )}
       </div>
-    </div>
-
-    {/* PDF popup */}
-    {pdfUrl && (
-      <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
-        onClick={e => e.target === e.currentTarget && setPdfUrl(null)}>
-        <div className="w-full max-w-4xl bg-white rounded-2xl overflow-hidden flex flex-col" style={{ height: '90vh' }}>
-          <div className="flex items-center justify-between px-4 py-2 bg-slate-800 flex-shrink-0">
-            <span className="text-white/70 text-sm">訂位確認書</span>
-            <button onClick={() => setPdfUrl(null)} className="text-white/50 hover:text-white p-1"><X className="w-5 h-5" /></button>
-          </div>
-          <div className="flex-1 overflow-hidden">
-            <PdfPreview url={pdfUrl} />
-          </div>
-        </div>
-      </div>
-    )}
-    </>
+    </ResponsiveTaskSurface>
   );
 }

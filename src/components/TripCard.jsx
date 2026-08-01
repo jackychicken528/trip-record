@@ -1,78 +1,111 @@
-import { getCategoryColor, getCategoryIcon, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
+import { memo } from 'react';
+import { CheckCircle2, MapPinned, Route, Share2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { getCategoryColor, getCategoryIcon, isSpecialCategory, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
 import CategoryIcon from './CategoryIcon';
+import { formatRelativeDay } from '../lib/relativeDay';
 
-const SPECIAL_CATEGORIES = ['住宿', '觀光'];
-
-export default function TripCard({ trip, settings, onClick }) {
-  const advanceMode = settings?.advance_mode || false;
-  const color = getCategoryColor(trip.category, settings);
-  const iconKey = getCategoryIcon(trip.category, settings);
+const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
+  const { trip, settings, onClick, selected = false } = props;
+  const advancedMode = settings?.advance_mode || false;
+  const color = getCategoryColor(trip, settings);
+  const iconKey = getCategoryIcon(trip, settings);
   const days = daysFromNow(trip.date);
-  const absDays = Math.abs(days);
+  const relativeDay = formatRelativeDay(days);
+  const dayNumberLength = String(relativeDay.number).length;
+  const dayNumberClass = dayNumberLength >= 4
+    ? 'text-[24px] tracking-[-0.07em] md:text-[22px]'
+    : dayNumberLength === 3
+      ? 'text-[30px] tracking-[-0.06em] md:text-[28px]'
+      : 'text-[38px] tracking-[-0.045em] md:text-[36px]';
   const duration = formatDuration(trip.duration_minutes);
-  const isSpecial = SPECIAL_CATEGORIES.includes(trip.category);
+  const isSpecial = isSpecialCategory(trip, settings);
   const fare = formatFare(trip);
+  const title = isSpecial
+    ? trip.service_name
+    : `${trip.departure_station} → ${trip.arrival_station}`;
+  const timing = isSpecial
+    ? [trip.departure_time, trip.seat_class].filter(Boolean).join(' · ')
+    : [
+        trip.departure_time,
+        trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? `（+${trip.arrival_day_offset} 日）` : ''}` : null,
+        duration,
+      ].filter(Boolean).join('  ');
+  const metrics = isSpecial
+    ? fare
+    : [trip.distance_km ? `${trip.distance_km} km` : null, fare].filter(Boolean).join(' · ');
 
   return (
     <button
+      type="button"
       onClick={() => onClick(trip)}
-      className="w-full text-left p-4 hover:bg-app-fg/5 transition-colors border-b border-app-fg/5">
-      
-      <div className="flex items-start gap-3">
-        <div className="flex flex-col items-center min-w-[48px]">
-          <span className="text-2xl font-bold text-app-fg leading-none">{absDays}</span>
-          <span className="text-[10px] uppercase tracking-wider text-app-fg/40">
-            {days >= 0 ? '天後' : '天前'}
+      aria-current={selected ? 'true' : undefined}
+      aria-label={`${relativeDay.spoken}，${title}`}
+      className={cn(
+        'group relative flex min-h-[88px] w-full items-stretch overflow-hidden border-b border-app-separator/25 text-left transition-colors duration-150 md:min-h-[78px]',
+        selected ? 'bg-app-accent/12' : 'hover:bg-app-fg/[0.045] active:bg-app-fg/[0.075]',
+      )}
+    >
+      <span
+        className="absolute inset-y-3 left-0 w-[3px] rounded-r-full opacity-80"
+        style={{ backgroundColor: color }}
+        aria-hidden="true"
+      />
+
+      <span className="flex w-[72px] min-w-[72px] flex-col items-center justify-center px-2 tabular-nums md:w-16 md:min-w-16">
+        <span className={`whitespace-nowrap text-center font-semibold leading-[0.9] text-app-fg ${dayNumberClass}`}>
+          {relativeDay.number}
+        </span>
+        <span className="mt-1 text-[12px] font-medium leading-none text-app-secondary">
+          {relativeDay.label}
+        </span>
+      </span>
+
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 py-3 pl-1 pr-4 md:py-2.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-app-secondary">
+            <CategoryIcon icon={iconKey} className="h-4 w-4 flex-none" style={{ color }} aria-hidden="true" />
+            <span className="truncate">{trip.category}</span>
           </span>
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <span
-              className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded"
-              style={{ backgroundColor: color + '30', color: color, border: `1px solid ${color}40` }}>
-              <CategoryIcon icon={iconKey} className="w-3 h-3" />
-              {trip.category}
-            </span>
-            {!isSpecial && (
-              <span className="text-[11px] text-app-fg/60 truncate flex-1">
-                {trip.service_name}
-              </span>
-            )}
-            {isSpecial && <span className="flex-1" />}
-            {advanceMode && !isSpecial && (
-              trip.kml_url
-                ? <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-green-500/20 text-green-400 border border-green-500/30 flex-shrink-0">KML ✓</span>
-                : <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/30 flex-shrink-0">KML ✗</span>
-            )}
+          {!isSpecial && trip.service_name && (
+            <span className="min-w-0 flex-1 truncate text-[12px] text-app-tertiary">{trip.service_name}</span>
+          )}
+          <span className="ml-auto flex flex-none items-center gap-2 text-[12px] text-app-secondary">
             {trip._shared && (
-              <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 flex-shrink-0">
-                共享
+              <span className="inline-flex items-center gap-1" title="共享行程">
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>共享</span>
               </span>
             )}
-            <span className="text-[11px] text-app-fg/60 whitespace-nowrap">
-              {trip.date}
-            </span>
-          </div>
+            {advancedMode && !isSpecial && (
+              <span
+                className={cn('inline-flex items-center gap-1', trip.kml_url ? 'text-app-success' : 'text-app-tertiary')}
+                title={trip.kml_url ? '已有路線檔案' : '未有路線檔案'}
+              >
+                {trip.kml_url
+                  ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  : <Route className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span>{trip.kml_url ? '路線' : '無路線'}</span>
+              </span>
+            )}
+          </span>
+        </span>
 
-        <h3 className="text-sm font-semibold text-app-fg truncate">
-          {isSpecial ? trip.service_name : `${trip.departure_station} → ${trip.arrival_station}`}
-        </h3>
+        <span className="line-clamp-2 block text-[15px] font-semibold leading-tight tracking-[-0.01em] text-app-fg md:text-[14px]">
+          {title}
+        </span>
 
-          <div className="flex items-center mt-1 text-[11px] gap-2">
-            <span className="truncate flex-1 text-app-fg/60">
-              {isSpecial
-                ? [trip.departure_time && `${trip.departure_time}`, trip.seat_class].filter(Boolean).join('  ')
-                : [trip.departure_time, trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? ` (+${trip.arrival_day_offset})` : ''}` : null, duration ? `• ${duration}` : null].filter(Boolean).join('  ')}
-            </span>
-            <span className="whitespace-nowrap flex-shrink-0 text-app-fg/60">
-              {isSpecial
-                ? [fare].filter(Boolean).join('  ')
-                : [trip.distance_km ? `${trip.distance_km} km` : null, fare].filter(Boolean).join(' • ')}
-            </span>
-          </div>
-        </div>
-      </div>
-    </button>);
+        <span className="flex min-w-0 items-center gap-2 text-[12px] leading-none text-app-secondary">
+          <span className="min-w-0 flex-1 truncate">{timing || '未設定時間'}</span>
+          {metrics && <span className="flex-none whitespace-nowrap">{metrics}</span>}
+          {isSpecial && trip.departure_lat && trip.departure_lng && (
+            <MapPinned className="h-3.5 w-3.5 flex-none text-app-tertiary" aria-label="已有位置" />
+          )}
+        </span>
+      </span>
+    </button>
+  );
+});
 
-}
+/** @type {import('react').ComponentType<any>} */
+export default MemoTripCard;

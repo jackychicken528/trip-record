@@ -28,11 +28,15 @@ function compareNewestFirst(left, right) {
 
 /**
  * @param {Array<Record<string, any>>} trips
- * @param {{ serviceName?: string, category?: string, excludeId?: string | number }} [options]
+ * @param {{ serviceName?: string, category?: string, categoryAliases?: string[], categoryId?: string, mainCategoryId?: string, excludeId?: string | number }} [options]
  */
 export function findReusablePlaceCoordinates(trips, options = {}) {
-  const { serviceName, category, excludeId } = options;
-  if (!SPECIAL_CATEGORIES.has(category)) return null;
+  const { serviceName, category, categoryAliases = [], categoryId, mainCategoryId, excludeId } = options;
+  const categoryNames = new Set([category, ...categoryAliases].filter(Boolean));
+  const specialType = SPECIAL_CATEGORIES.has(category)
+    || categoryAliases.length > 0
+    || ['main-hotel', 'main-attraction'].includes(mainCategoryId);
+  if (!specialType) return null;
   const normalizedName = normalizePlaceName(serviceName);
   if (!normalizedName) return null;
 
@@ -42,7 +46,9 @@ export function findReusablePlaceCoordinates(trips, options = {}) {
       && candidate.id !== excludeId
       && !candidate._shared
       && !candidate.trashed_at
-      && candidate.category === category
+      && (categoryNames.has(candidate.category)
+        || (categoryId && candidate.category_id === categoryId)
+        || (mainCategoryId && candidate.main_category_id === mainCategoryId))
       && normalizePlaceName(candidate.service_name) === normalizedName
       && validCoordinatePair(candidate)
     ))

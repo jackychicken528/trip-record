@@ -1,87 +1,109 @@
-import { X } from 'lucide-react';
-import { getCategoryColor } from '../lib/tripHelpers';
+import { RotateCcw, X } from 'lucide-react';
+import { getTransportFilterGroups } from '../lib/tripHelpers';
+import IconButton from './design/IconButton';
+import { Input } from './ui/input';
 
-export default function TripListFilter({ trips, filters, onChange, onClose, settings }) {
-  const categories = [...new Set(trips.map(t => t.category).filter(Boolean))];
+function itemKeys(item) {
+  return [item.key, ...(item.kind === 'sub' ? [item.name, ...(item.legacy_names || [])] : [])].filter(Boolean);
+}
 
-  const toggleCategory = (cat) => {
+export default function TripListFilter({ trips, filters, onChange, onClose, settings, transportTypes: providedTransportTypes }) {
+  const transportTypes = providedTransportTypes || getTransportFilterGroups(settings, trips);
+  const allKeys = transportTypes.flatMap(main => [main.key, ...main.subtypes.map(subtype => subtype.key)]);
+
+  const toggleItem = item => {
+    const keys = itemKeys(item);
     const next = new Set(filters.hiddenCategories);
-    next.has(cat) ? next.delete(cat) : next.add(cat);
+    const hidden = keys.some(key => next.has(key));
+    if (hidden) keys.forEach(key => next.delete(key));
+    else next.add(item.key);
     onChange({ ...filters, hiddenCategories: next });
   };
 
-  const allCatsVisible = categories.every(cat => !filters.hiddenCategories.has(cat));
-  const toggleAllCats = () => onChange({
+  const allCategoriesVisible = allKeys.every(key => !filters.hiddenCategories.has(key))
+    && transportTypes.every(main => main.subtypes.every(subtype => itemKeys(subtype).every(key => !filters.hiddenCategories.has(key))));
+  const toggleAllCategories = () => onChange({
     ...filters,
-    hiddenCategories: allCatsVisible ? new Set(categories) : new Set()
+    hiddenCategories: allCategoriesVisible ? new Set(allKeys) : new Set(),
   });
+  const hasFilters = filters.hiddenCategories.size > 0 || filters.dateFrom || filters.dateTo;
 
   return (
-    <div className="border-b border-app-fg/10 bg-app-panel px-4 py-3 space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-app-fg/60 uppercase tracking-wider">篩選條件</span>
-        <button onClick={onClose} className="text-app-fg/40 hover:text-app-fg"><X className="w-4 h-4" /></button>
+    <section className="mb-3 rounded-2xl border border-app-separator/35 bg-app-fg/[0.035] p-3" aria-labelledby="trip-filter-title">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 id="trip-filter-title" className="text-[15px] font-semibold text-app-fg">篩選條件</h2>
+        <IconButton label="關閉篩選條件" onClick={onClose} className="-mr-1">
+          <X className="h-[18px] w-[18px]" aria-hidden="true" />
+        </IconButton>
       </div>
 
-      {/* Date range */}
-      <div>
-        <p className="text-xs text-app-fg/40 mb-1.5">日期範圍</p>
-        <div className="flex items-center gap-2">
-          <input
-            type="date"
-            value={filters.dateFrom || ''}
-            onChange={e => onChange({ ...filters, dateFrom: e.target.value })}
-            className="flex-1 bg-app-fg/5 border border-app-fg/10 rounded-lg px-2 py-1.5 text-xs text-app-fg focus:outline-none focus:border-blue-500/50"
-          />
-          <span className="text-app-fg/30 text-xs">至</span>
-          <input
-            type="date"
-            value={filters.dateTo || ''}
-            onChange={e => onChange({ ...filters, dateTo: e.target.value })}
-            className="flex-1 bg-app-fg/5 border border-app-fg/10 rounded-lg px-2 py-1.5 text-xs text-app-fg focus:outline-none focus:border-blue-500/50"
-          />
+      <fieldset>
+        <legend className="mb-2 text-[12px] font-medium text-app-secondary">日期範圍</legend>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <label className="min-w-0">
+            <span className="sr-only">開始日期</span>
+            <Input type="date" value={filters.dateFrom || ''} onChange={event => onChange({ ...filters, dateFrom: event.target.value })} className="min-w-0 px-2 text-[13px]" />
+          </label>
+          <span className="text-[12px] text-app-tertiary" aria-hidden="true">至</span>
+          <label className="min-w-0">
+            <span className="sr-only">結束日期</span>
+            <Input type="date" value={filters.dateTo || ''} onChange={event => onChange({ ...filters, dateTo: event.target.value })} className="min-w-0 px-2 text-[13px]" />
+          </label>
         </div>
-      </div>
+      </fieldset>
 
-      {/* Category filter */}
-      <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <p className="text-xs text-app-fg/40">交通類型</p>
-          <button onClick={toggleAllCats} className="text-[10px] text-blue-500 hover:text-blue-400">
-            {allCatsVisible ? '全部隱藏' : '全部顯示'}
+      <fieldset className="mt-4">
+        <legend className="sr-only">行程類型</legend>
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <span className="text-[12px] font-medium text-app-secondary" aria-hidden="true">行程類型</span>
+          <button type="button" onClick={toggleAllCategories} className="min-h-11 rounded-lg px-2 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10 md:min-h-8">
+            {allCategoriesVisible ? '全部隱藏' : '全部顯示'}
           </button>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {categories.map(cat => {
-            const color = getCategoryColor(cat, settings);
-            const visible = !filters.hiddenCategories.has(cat);
+        <div className="space-y-2">
+          {transportTypes.map(main => {
+            const mainVisible = !filters.hiddenCategories.has(main.key);
             return (
-              <button
-                key={cat}
-                onClick={() => toggleCategory(cat)}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs transition-all border"
-                style={{
-                  backgroundColor: visible ? color + '25' : 'transparent',
-                  borderColor: visible ? color + '60' : 'rgba(var(--app-fg)/0.1)',
-                  color: visible ? color : 'rgba(var(--app-fg)/0.3)',
-                }}
-              >
-                {cat}
-              </button>
+              <div key={main.id} className="rounded-xl border border-app-separator/25 bg-app-surface/60 p-2">
+                <button
+                  type="button"
+                  aria-pressed={mainVisible}
+                  onClick={() => toggleItem(main)}
+                  className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] font-semibold text-app-fg hover:bg-app-fg/[0.06]"
+                >
+                  <span className={`h-2 w-2 rounded-full ${mainVisible ? 'bg-app-secondary' : 'bg-app-tertiary/40'}`} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{main.name}</span>
+                  <span className="text-[11px] font-normal text-app-tertiary">主類型</span>
+                </button>
+                <div className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-2 gap-y-0.5 border-l border-app-separator/25 pl-3">
+                  {main.subtypes.map(subtype => {
+                    const visible = mainVisible && itemKeys(subtype).every(key => !filters.hiddenCategories.has(key));
+                    return (
+                      <button
+                        type="button"
+                        key={subtype.id}
+                        aria-pressed={visible}
+                        onClick={() => toggleItem(subtype)}
+                        className="flex min-h-8 min-w-0 w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] leading-snug text-app-secondary hover:bg-app-fg/[0.06]"
+                      >
+                        <span className="mt-1 h-2 w-2 flex-none rounded-full" style={{ backgroundColor: visible ? subtype.color : 'rgb(var(--app-tertiary))' }} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 break-words whitespace-normal">{subtype.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>
-      </div>
+      </fieldset>
 
-      {/* Reset */}
-      {(filters.hiddenCategories.size > 0 || filters.dateFrom || filters.dateTo) && (
-        <button
-          onClick={() => onChange({ hiddenCategories: new Set(), dateFrom: '', dateTo: '' })}
-          className="text-xs text-red-400 hover:text-red-300 transition-colors"
-        >
+      {hasFilters && (
+        <button type="button" onClick={() => onChange({ hiddenCategories: new Set(), dateFrom: '', dateTo: '' })} className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10 md:min-h-8">
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           清除所有篩選
         </button>
       )}
-    </div>
+    </section>
   );
 }

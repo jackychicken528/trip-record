@@ -1,19 +1,34 @@
 import db from '@/api/localDb';
-import { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
-
-import { ArrowLeft, Loader2, LogOut, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  LogOut,
+  Monitor,
+  Moon,
+  Plus,
+  Sun,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import CategoryIcon from '../components/CategoryIcon';
+import FormSection from '../components/design/FormSection';
+import LoadingState from '../components/design/LoadingState';
+import PageHeader from '../components/design/PageHeader';
+import SegmentedControl from '../components/design/SegmentedControl';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Label } from '../components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { Slider } from '../components/ui/slider';
+import { Switch } from '../components/ui/switch';
 import { useAuth } from '@/lib/AuthContext';
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-
-import { DEFAULT_CATEGORIES, MAP_STYLE_LABELS, getCategories } from '../lib/tripHelpers';
+import { useTheme } from '@/lib/ThemeContext';
+import { DEFAULT_TRANSPORT_TYPES, MAP_STYLE_LABELS, flattenTransportTypes, getTransportTypes } from '../lib/tripHelpers';
 import { DEFAULT_STATION_CLUSTER_DISTANCE_METERS } from '../lib/stationClustering';
-import { setTheme } from '../lib/theme';
 
 const CATEGORY_ICONS = [
   { key: 'plane', label: '飛機' },
@@ -29,78 +44,128 @@ const CATEGORY_ICONS = [
 ];
 
 const CURRENCIES = ['JPY', 'TWD', 'HKD', 'USD', 'EUR', 'GBP', 'CNY', 'KRW', 'SGD', 'AUD', 'CAD', 'THB'];
-import { toast } from "sonner";
+
+function RangeSetting({ id, label, description = '', value, unit, min, max, step, onChange }) {
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <Label htmlFor={id} className="text-[14px] text-app-fg">{label}</Label>
+          {description && <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">{description}</p>}
+        </div>
+        <output htmlFor={id} className="flex-none rounded-lg bg-app-fg/[0.06] px-2 py-1 text-[12px] font-semibold tabular-nums text-app-secondary">
+          {value} {unit}
+        </output>
+      </div>
+      <Slider
+        id={id}
+        min={min}
+        max={max}
+        step={step}
+        value={[value]}
+        onValueChange={values => onChange(values[0])}
+        aria-label={label}
+        className="min-h-11"
+      />
+    </div>
+  );
+}
+
+function SaveStatus({ status }) {
+  if (status === 'saving' || status === 'pending') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-secondary" role="status">
+        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-app-separator border-t-app-accent" aria-hidden="true" />
+        {status === 'pending' ? '等待儲存' : '儲存中'}
+      </span>
+    );
+  }
+  if (status === 'error') {
+    return <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-danger" role="status"><AlertCircle className="h-4 w-4" />儲存失敗</span>;
+  }
+  return <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-secondary" role="status"><CheckCircle2 className="h-4 w-4 text-app-success" />已儲存</span>;
+}
 
 export default function Settings() {
   const { user, logout } = useAuth();
+  const { preference, setPreference } = useTheme();
   const [settings, setSettings] = useState(null);
   const [mapStyle, setMapStyle] = useState('dark');
   const [lineWidth, setLineWidth] = useState(3);
   const [pointSize, setPointSize] = useState(5);
-  const [categories, setCategories] = useState([...DEFAULT_CATEGORIES]);
-  const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatColor, setNewCatColor] = useState('#888888');
+  const [transportTypes, setTransportTypes] = useState(() => getTransportTypes({ transport_types: DEFAULT_TRANSPORT_TYPES }));
+  const [newMainName, setNewMainName] = useState('');
+  const [newSubtypeDrafts, setNewSubtypeDrafts] = useState({});
+  const [draggedType, setDraggedType] = useState(null);
   const [baseCurrency, setBaseCurrency] = useState('JPY');
   const [lineEdgeWidth, setLineEdgeWidth] = useState(1);
   const [advanceMode, setAdvanceMode] = useState(false);
-  const [theme, setThemeState] = useState('dark');
+  const [theme, setThemeState] = useState(preference || 'system');
   const [specialIconSize, setSpecialIconSize] = useState(28);
   const [stationClusterDistance, setStationClusterDistance] = useState(DEFAULT_STATION_CLUSTER_DISTANCE_METERS);
-
-  const isInitialLoad = useRef(true);
+  const [hydrated, setHydrated] = useState(false);
+  const [saveStatus, setSaveStatus] = useState('saved');
 
   useEffect(() => {
+    let cancelled = false;
     const load = async () => {
-      const data = await db.entities.TripSettings.list('-created_date', 1);
-      if (data.length > 0) {
-        const s = data[0];
-        setSettings(s);
-        if (s.map_style) setMapStyle(s.map_style);
-        if (s.line_width) setLineWidth(s.line_width);
-        if (s.point_size) setPointSize(s.point_size);
-        if (s.categories && s.categories.length > 0) setCategories(getCategories(s));
-        if (s.base_currency) setBaseCurrency(s.base_currency);
-        if (s.line_edge_width !== undefined) setLineEdgeWidth(s.line_edge_width);
-        if (s.advance_mode !== undefined) setAdvanceMode(s.advance_mode);
-        if (s.theme) setThemeState(s.theme);
-        if (s.special_icon_size) setSpecialIconSize(s.special_icon_size);
-        const configuredClusterDistance = Number(s.station_cluster_distance_m);
-        if (s.station_cluster_distance_m !== null && s.station_cluster_distance_m !== '' &&
-          Number.isFinite(configuredClusterDistance) && configuredClusterDistance >= 0) {
-          setStationClusterDistance(configuredClusterDistance);
+      try {
+        const data = await db.entities.TripSettings.list('-created_date', 1);
+        if (cancelled) return;
+        if (data.length > 0) {
+          const saved = data[0];
+          setSettings(saved);
+          setMapStyle(saved.map_style || 'dark');
+          setLineWidth(saved.line_width || 3);
+          setPointSize(saved.point_size || 5);
+          setTransportTypes(getTransportTypes(saved));
+          setBaseCurrency(saved.base_currency || 'JPY');
+          setLineEdgeWidth(saved.line_edge_width ?? 1);
+          setAdvanceMode(Boolean(saved.advance_mode));
+          const savedTheme = saved.theme || 'system';
+          setThemeState(savedTheme);
+          setPreference(savedTheme);
+          setSpecialIconSize(saved.special_icon_size || 28);
+          const clusterDistance = Number(saved.station_cluster_distance_m);
+          if (saved.station_cluster_distance_m !== null && saved.station_cluster_distance_m !== '' && Number.isFinite(clusterDistance) && clusterDistance >= 0) {
+            setStationClusterDistance(clusterDistance);
+          }
+        } else {
+          setThemeState('system');
+          setPreference('system');
         }
+      } catch (error) {
+        console.error('Failed to load settings:', error);
+        setSaveStatus('error');
+      } finally {
+        if (!cancelled) setHydrated(true);
       }
-      setLoading(false);
     };
     load();
-  }, []);
+    return () => { cancelled = true; };
+  }, [setPreference]);
 
-  // Apply theme immediately when it changes
   useEffect(() => {
-    setTheme(theme);
-  }, [theme]);
+    setPreference(theme);
+  }, [theme, setPreference]);
 
-  // Auto-save whenever any setting changes (debounced)
   useEffect(() => {
-    if (isInitialLoad.current) {
-      isInitialLoad.current = false;
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      setSaving(true);
+    if (!hydrated) return undefined;
+    setSaveStatus('pending');
+    const timer = window.setTimeout(async () => {
+      setSaveStatus('saving');
       try {
         const data = {
           theme,
-          map_style: theme === 'light' ? 'plain' : mapStyle,
+          map_style: mapStyle,
           line_width: lineWidth,
           line_edge_width: lineEdgeWidth,
           point_size: pointSize,
           special_icon_size: specialIconSize,
           station_cluster_distance_m: stationClusterDistance,
-          categories,
+          transport_types: transportTypes,
+          // Keep the legacy flat field populated for older clients/importers.
+          categories: flattenTransportTypes(transportTypes),
           base_currency: baseCurrency,
           advance_mode: advanceMode,
         };
@@ -110,293 +175,371 @@ export default function Settings() {
           const created = await db.entities.TripSettings.create(data);
           setSettings(created);
         }
-        toast.success('設定已儲存');
-      } finally {
-        setSaving(false);
+        setSaveStatus('saved');
+      } catch (error) {
+        console.error('Failed to save settings:', error);
+        setSaveStatus('error');
       }
     }, 600);
+    return () => window.clearTimeout(timer);
+  }, [hydrated, theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, transportTypes, baseCurrency, advanceMode, settings?.id]);
 
-    return () => clearTimeout(timer);
-  }, [theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, categories, baseCurrency, advanceMode]);
-
-  const updateCategoryColor = (index, color) => {
-    setCategories(prev => prev.map((c, i) => i === index ? { ...c, color } : c));
+  const updateMain = (mainId, updates) => {
+    setTransportTypes(previous => previous.map(main => main.id === mainId ? { ...main, ...updates } : main));
   };
 
-  const updateCategoryIcon = (index, icon) => {
-    setCategories(prev => prev.map((c, i) => i === index ? { ...c, icon } : c));
+  const updateSubtype = (mainId, subtypeId, updates) => {
+    setTransportTypes(previous => previous.map(main => main.id !== mainId ? main : {
+      ...main,
+      subtypes: main.subtypes.map(subtype => subtype.id === subtypeId ? { ...subtype, ...updates } : subtype),
+    }));
   };
 
-  const addCategory = () => {
-    if (!newCatName.trim()) return;
-    if (categories.find(c => c.name === newCatName.trim())) {
-      toast.error('此類型已存在');
+  const renameSubtype = (mainId, subtypeId, name) => {
+    setTransportTypes(previous => previous.map(main => main.id !== mainId ? main : {
+      ...main,
+      subtypes: main.subtypes.map(subtype => {
+        if (subtype.id !== subtypeId) return subtype;
+        const nextName = name.trimStart();
+        const legacyNames = nextName && nextName !== subtype.name
+          ? [...new Set([...(subtype.legacy_names || []), subtype.name])]
+          : subtype.legacy_names || [];
+        return { ...subtype, name: nextName, legacy_names: legacyNames };
+      }),
+    }));
+  };
+
+  const addMain = () => {
+    const name = newMainName.trim();
+    if (!name) return;
+    if (transportTypes.some(main => main.name === name)) {
+      toast.error('此主類型已存在');
       return;
     }
-    setCategories(prev => [...prev, { name: newCatName.trim(), color: newCatColor, icon: 'circle', is_default: false }]);
-    setNewCatName('');
-    setNewCatColor('#888888');
+    const id = `main-custom-${Date.now()}`;
+    setTransportTypes(previous => [...previous, { id, name, icon: 'circle', is_default: false, subtypes: [] }]);
+    setNewMainName('');
   };
 
-  const removeCategory = (index) => {
-    if (categories[index].is_default) { toast.error('無法刪除預設類型'); return; }
-    setCategories(prev => prev.filter((_, i) => i !== index));
+  const addSubtype = mainId => {
+    const draft = newSubtypeDrafts[mainId] || {};
+    const name = String(draft.name || '').trim();
+    if (!name) return;
+    const allNames = transportTypes.flatMap(main => main.subtypes.map(subtype => subtype.name));
+    if (allNames.includes(name)) {
+      toast.error('此子類型已存在');
+      return;
+    }
+    const id = `sub-custom-${Date.now()}`;
+    setTransportTypes(previous => previous.map(main => main.id === mainId ? {
+      ...main,
+      subtypes: [...main.subtypes, {
+        id,
+        main_id: mainId,
+        name,
+        color: draft.color || '#888888',
+        icon: draft.icon || 'circle',
+        is_default: false,
+        legacy_names: [],
+      }],
+    } : main));
+    setNewSubtypeDrafts(previous => ({ ...previous, [mainId]: {} }));
   };
 
-  if (loading) {
-    return (
-      <div className="fixed inset-0 bg-app-bg flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-app-fg/20 border-t-blue-500 rounded-full animate-spin" />
-      </div>
-    );
-  }
+  const removeMain = mainId => {
+    if (transportTypes.length <= 1) {
+      toast.error('至少保留一個主類型');
+      return;
+    }
+    setTransportTypes(previous => previous.filter(main => main.id !== mainId));
+  };
+
+  const removeSubtype = (mainId, subtypeId) => {
+    const subtypeCount = transportTypes.reduce((total, main) => total + main.subtypes.length, 0);
+    if (subtypeCount <= 1) {
+      toast.error('至少保留一個子類型');
+      return;
+    }
+    setTransportTypes(previous => previous.map(main => main.id !== mainId ? main : {
+      ...main,
+      subtypes: main.subtypes.filter(subtype => subtype.id !== subtypeId),
+    }));
+  };
+
+  const moveMain = (sourceId, targetId) => {
+    setTransportTypes(previous => {
+      const sourceIndex = previous.findIndex(main => main.id === sourceId);
+      const targetIndex = previous.findIndex(main => main.id === targetId);
+      if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return previous;
+      const next = [...previous];
+      const [moved] = next.splice(sourceIndex, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  };
+
+  const shiftMain = (mainId, delta) => {
+    setTransportTypes(previous => {
+      const index = previous.findIndex(main => main.id === mainId);
+      const targetIndex = index + delta;
+      if (index < 0 || targetIndex < 0 || targetIndex >= previous.length) return previous;
+      const next = [...previous];
+      [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+      return next;
+    });
+  };
+
+  const moveSubtype = (sourceMainId, sourceSubtypeId, targetMainId, targetSubtypeId = null) => {
+    setTransportTypes(previous => {
+      let moved = null;
+      const withoutSource = previous.map(main => {
+        if (main.id !== sourceMainId) return main;
+        const subtypes = main.subtypes.filter(subtype => {
+          if (subtype.id !== sourceSubtypeId) return true;
+          moved = { ...subtype, main_id: targetMainId };
+          return false;
+        });
+        return { ...main, subtypes };
+      });
+      if (!moved) return previous;
+      return withoutSource.map(main => {
+        if (main.id !== targetMainId) return main;
+        const targetIndex = targetSubtypeId ? main.subtypes.findIndex(subtype => subtype.id === targetSubtypeId) : -1;
+        const subtypes = [...main.subtypes];
+        subtypes.splice(targetIndex < 0 ? subtypes.length : targetIndex, 0, moved);
+        return { ...main, subtypes };
+      });
+    });
+  };
+
+  const shiftSubtype = (mainId, subtypeId, delta) => {
+    setTransportTypes(previous => previous.map(main => {
+      if (main.id !== mainId) return main;
+      const index = main.subtypes.findIndex(subtype => subtype.id === subtypeId);
+      const targetIndex = index + delta;
+      if (index < 0 || targetIndex < 0 || targetIndex >= main.subtypes.length) return main;
+      const subtypes = [...main.subtypes];
+      [subtypes[index], subtypes[targetIndex]] = [subtypes[targetIndex], subtypes[index]];
+      return { ...main, subtypes };
+    }));
+  };
+
+  const readDragPayload = event => {
+    try { return JSON.parse(event.dataTransfer.getData('application/json') || event.dataTransfer.getData('text/plain')); } catch { return null; }
+  };
+
+  const beginDrag = (event, payload) => {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/json', JSON.stringify(payload));
+    event.dataTransfer.setData('text/plain', JSON.stringify(payload));
+    setDraggedType(payload);
+  };
+
+  const endDrag = () => setDraggedType(null);
+
+  if (!hydrated) return <LoadingState label="正在載入設定…" />;
 
   return (
-    <div className="fixed inset-0 bg-app-bg overflow-y-auto">
-      <div className="max-w-lg mx-auto px-4 py-6">
-        <div className="flex items-center gap-3 mb-6">
-          <Link to="/" className="text-app-fg/40 hover:text-app-fg transition-colors">
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <h1 className="text-xl font-bold text-app-fg">設定</h1>
-          {saving && (
-            <span className="flex items-center gap-1 text-xs text-app-fg/35">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              儲存中...
-            </span>
-          )}
-        </div>
+    <main className="app-page app-scrollbar">
+      <div className="mx-auto w-full max-w-[1720px] px-4 py-6 pb-12 sm:px-6 md:py-8 lg:px-8 2xl:px-10">
+        <PageHeader
+          title="設定"
+          subtitle="偏好會在變更後自動儲存。"
+          action={<SaveStatus status={saveStatus} />}
+        />
 
-        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-sm font-medium text-app-fg/70">帳戶</h2>
-              <p className="text-xs text-app-fg/30 mt-0.5 truncate">{user?.email}</p>
-            </div>
-            <Button type="button" variant="ghost" onClick={logout} className="text-app-fg/60 hover:text-app-fg">
-              <LogOut className="w-4 h-4 mr-2" />
-              登出
-            </Button>
-          </div>
-        </div>
+        <div className="grid gap-4 lg:grid-cols-1 lg:items-start xl:grid-cols-[minmax(420px,0.78fr)_minmax(0,1.22fr)]">
+          <div className="space-y-4">
+            <FormSection title="外觀" description="跟隨系統會隨裝置的淺色或深色外觀自動切換。">
+              <SegmentedControl
+                label="介面主題"
+                value={theme}
+                onChange={setThemeState}
+                options={[
+                  { value: 'system', label: '跟隨系統', icon: <Monitor className="h-4 w-4" aria-hidden="true" /> },
+                  { value: 'light', label: '淺色', icon: <Sun className="h-4 w-4" aria-hidden="true" /> },
+                  { value: 'dark', label: '深色', icon: <Moon className="h-4 w-4" aria-hidden="true" /> },
+                ]}
+              />
+            </FormSection>
 
-        {/* Theme */}
-        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-medium text-app-fg/70">介面主題</h2>
-              <p className="text-xs text-app-fg/30 mt-0.5">深色模式使用深色地圖，亮色模式使用簡約地圖</p>
-            </div>
-            <div className="flex bg-app-fg/10 rounded-lg p-0.5 gap-0.5">
-              <button
-                onClick={() => setThemeState('dark')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  theme === 'dark' ? 'bg-slate-700 text-white' : 'text-app-fg/40 hover:text-app-fg/70'
-                }`}>深色</button>
-              <button
-                onClick={() => setThemeState('light')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  theme === 'light' ? 'bg-white text-slate-900' : 'text-app-fg/40 hover:text-app-fg/70'
-                }`}>亮色</button>
-            </div>
-          </div>
-        </div>
-
-        {/* Base Currency */}
-        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
-          <h2 className="text-sm font-medium text-app-fg/70 mb-3">基準貨幣（用於統計換算）</h2>
-          <Select value={baseCurrency} onValueChange={setBaseCurrency}>
-            <SelectTrigger className="bg-app-fg/5 border-app-fg/10 text-app-fg">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {CURRENCIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {/* Map Style */}
-        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
-          <h2 className="text-sm font-medium text-app-fg/70 mb-3">地圖風格</h2>
-          <Select value={mapStyle} onValueChange={setMapStyle}>
-            <SelectTrigger className="bg-app-fg/5 border-app-fg/10 text-app-fg">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(MAP_STYLE_LABELS).map(([key, label]) => (
-                <SelectItem key={key} value={key}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {/* Map Line & Point */}
-        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4 space-y-5">
-          <h2 className="text-sm font-medium text-app-fg/70">地圖樣式</h2>
-          <div>
-            <div className="flex justify-between mb-2">
-              <Label className="text-app-fg/50 text-xs">路線寬度</Label>
-              <span className="text-xs text-app-fg/70 font-mono">{lineWidth} px</span>
-            </div>
-            <input
-              type="range" min={1} max={10} step={0.5}
-              value={lineWidth}
-              onChange={e => setLineWidth(parseFloat(e.target.value))}
-              className="w-full accent-blue-500"
-            />
-          </div>
-          <div>
-            <div className="flex justify-between mb-2">
-              <Label className="text-app-fg/50 text-xs">路線邊緣寬度（黑色描邊）</Label>
-              <span className="text-xs text-app-fg/70 font-mono">{lineEdgeWidth} px</span>
-            </div>
-            <input
-              type="range" min={0} max={5} step={0.5}
-              value={lineEdgeWidth}
-              onChange={e => setLineEdgeWidth(parseFloat(e.target.value))}
-              className="w-full accent-blue-500"
-            />
-          </div>
-          <div>
-            <div className="flex justify-between mb-2">
-              <Label className="text-app-fg/50 text-xs">站點大小</Label>
-              <span className="text-xs text-app-fg/70 font-mono">{pointSize} px</span>
-            </div>
-            <input
-              type="range" min={2} max={15} step={0.5}
-              value={pointSize}
-              onChange={e => setPointSize(parseFloat(e.target.value))}
-              className="w-full accent-blue-500"
-            />
-          </div>
-          <div>
-            <div className="flex justify-between mb-2">
-              <Label className="text-app-fg/50 text-xs">住宿/觀光圖示大小</Label>
-              <span className="text-xs text-app-fg/70 font-mono">{specialIconSize} px</span>
-            </div>
-            <input
-              type="range" min={16} max={48} step={1}
-              value={specialIconSize}
-              onChange={e => setSpecialIconSize(parseFloat(e.target.value))}
-              className="w-full accent-blue-500"
-            />
-          </div>
-          <div>
-            <div className="flex items-center justify-between gap-4 mb-2">
-              <div>
-                <Label className="text-app-fg/50 text-xs">站點聚合距離</Label>
-                <p className="text-[11px] text-app-fg/30 mt-0.5">距離以內的路線站點會聚合至平均位置</p>
-              </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <Input
-                  type="number"
-                  min={0}
-                  step={10}
-                  value={stationClusterDistance}
-                  onChange={e => {
-                    const value = Number(e.target.value);
-                    if (Number.isFinite(value)) setStationClusterDistance(Math.max(0, value));
-                  }}
-                  className="bg-app-fg/5 border-app-fg/10 text-app-fg text-xs font-mono w-24 h-8 text-right"
-                />
-                <span className="text-xs text-app-fg/50">m</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Transport Categories */}
-        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
-          <h2 className="text-sm font-medium text-app-fg/70 mb-3">交通類型與顏色</h2>
-
-          <div className="space-y-3 mb-4">
-            {categories.map((cat, index) => (
-              <div key={cat.name} className="space-y-1.5">
-                <div className="flex items-center gap-3">
-                  <div className="w-2 h-6 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
-                  <span className="text-sm text-app-fg flex-1">{cat.name}</span>
+            <FormSection title="地圖" description="調整底圖與路線的顯示密度；數值可使用鍵盤方向鍵微調。">
+              <div className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="map-style">地圖風格</Label>
+                  <Select value={mapStyle} onValueChange={setMapStyle}>
+                    <SelectTrigger id="map-style"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(MAP_STYLE_LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <RangeSetting id="line-width" label="路線寬度" value={lineWidth} unit="px" min={1} max={10} step={0.5} onChange={setLineWidth} />
+                <RangeSetting id="line-edge-width" label="路線外框" description="為路線加上中性外框，提升衛星底圖上的辨識度。" value={lineEdgeWidth} unit="px" min={0} max={5} step={0.5} onChange={setLineEdgeWidth} />
+                <RangeSetting id="point-size" label="站點大小" value={pointSize} unit="px" min={2} max={15} step={0.5} onChange={setPointSize} />
+                <RangeSetting id="special-icon-size" label="住宿與觀光圖示" value={specialIconSize} unit="px" min={16} max={48} step={1} onChange={setSpecialIconSize} />
+                <div className="space-y-2">
+                  <Label htmlFor="cluster-distance">站點聚合距離</Label>
+                  <p className="text-[12px] text-app-secondary">距離以內的路線站點會聚合至平均位置。</p>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={cat.color}
-                      onChange={e => updateCategoryColor(index, e.target.value)}
-                      className="w-7 h-7 rounded border border-app-fg/10 cursor-pointer bg-transparent"
-                    />
                     <Input
-                      value={cat.color}
-                      onChange={e => updateCategoryColor(index, e.target.value)}
-                      className="bg-app-fg/5 border-app-fg/10 text-app-fg text-xs w-20 h-7"
+                      id="cluster-distance"
+                      type="number"
+                      min={0}
+                      step={10}
+                      value={stationClusterDistance}
+                      onChange={event => {
+                        const value = Number(event.target.value);
+                        if (Number.isFinite(value)) setStationClusterDistance(Math.max(0, value));
+                      }}
+                      className="max-w-40 text-right tabular-nums"
                     />
-                    {!cat.is_default && (
-                      <button onClick={() => removeCategory(index)} className="text-red-400/60 hover:text-red-400 transition-colors">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {cat.is_default && <div className="w-[18px]" />}
+                    <span className="text-[13px] text-app-secondary">公尺</span>
                   </div>
                 </div>
-                {/* Icon picker */}
-                <div className="flex items-center gap-1 ml-5 flex-wrap">
-                  {CATEGORY_ICONS.map(ic => (
-                    <button
-                      key={ic.key}
-                      onClick={() => updateCategoryIcon(index, ic.key)}
-                      title={ic.label}
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all ${
-                        (cat.icon || 'circle') === ic.key
-                          ? 'bg-blue-600/30 border border-blue-500/60'
-                          : 'bg-app-fg/5 border border-app-fg/10 hover:bg-app-fg/10 text-app-fg/35'
-                      }`}
-                      style={{ color: (cat.icon || 'circle') === ic.key ? cat.color : undefined }}
-                    >
-                      <CategoryIcon icon={ic.key} className="w-3.5 h-3.5" />
-                    </button>
-                  ))}
+              </div>
+            </FormSection>
+          </div>
+
+          <div className="space-y-4">
+            <FormSection title="一般偏好">
+              <div className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="base-currency">統計基準貨幣</Label>
+                  <p className="text-[12px] text-app-secondary">費用統計會依行程日期換算至此貨幣。</p>
+                  <Select value={baseCurrency} onValueChange={setBaseCurrency}>
+                    <SelectTrigger id="base-currency"><SelectValue /></SelectTrigger>
+                    <SelectContent>{CURRENCIES.map(currency => <SelectItem key={currency} value={currency}>{currency}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-t border-app-separator/25 pt-4">
+                  <div>
+                    <Label htmlFor="advanced-mode" className="text-[14px] text-app-fg">進階模式</Label>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">在行程卡片顯示 KML／GeoJSON 路線狀態。</p>
+                  </div>
+                  <Switch id="advanced-mode" checked={advanceMode} onCheckedChange={setAdvanceMode} aria-label="切換進階模式" />
                 </div>
               </div>
-            ))}
-          </div>
+            </FormSection>
 
-          <div className="border-t border-app-fg/10 pt-3">
-            <p className="text-xs text-app-fg/30 mb-2">新增交通類型</p>
-            <div className="flex gap-2">
-              <Input
-                value={newCatName}
-                onChange={e => setNewCatName(e.target.value)}
-                placeholder="類型名稱"
-                className="bg-app-fg/5 border-app-fg/10 text-app-fg text-sm h-8 flex-1"
-                onKeyDown={e => e.key === 'Enter' && addCategory()}
-              />
-              <input
-                type="color"
-                value={newCatColor}
-                onChange={e => setNewCatColor(e.target.value)}
-                className="w-8 h-8 rounded border border-app-fg/10 cursor-pointer bg-transparent flex-shrink-0"
-              />
-              <Button size="sm" onClick={addCategory} disabled={!newCatName.trim()} className="h-8 bg-blue-600/70 hover:bg-blue-600 text-white px-3">
-                <Plus className="w-3.5 h-3.5" />
-              </Button>
-            </div>
+            <FormSection title="行程類型" description="主類型只負責分組；顏色只套用到子類型。拖曳主類型或子類型可改變所有篩選器的順序。">
+              <div className="space-y-3">
+                {transportTypes.map((main, mainIndex) => (
+                  <div
+                    key={main.id}
+                    draggable
+                    onDragStart={event => beginDrag(event, { kind: 'main', mainId: main.id })}
+                    onDragEnd={endDrag}
+                    onDragOver={event => event.preventDefault()}
+                    onDrop={event => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const payload = readDragPayload(event);
+                      if (!payload) return;
+                      if (payload.kind === 'main') moveMain(payload.mainId, main.id);
+                      if (payload.kind === 'subtype') moveSubtype(payload.mainId, payload.subtypeId, main.id);
+                      endDrag();
+                    }}
+                    className={`rounded-xl border bg-app-surface p-3 transition-colors ${draggedType?.mainId === main.id && draggedType?.kind === 'main' ? 'border-app-accent/60 bg-app-accent/[0.07]' : 'border-app-separator/30'}`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <GripVertical className="h-5 w-5 flex-none cursor-grab text-app-tertiary active:cursor-grabbing" aria-hidden="true" />
+                      <CategoryIcon icon={main.icon} className="h-5 w-5 flex-none text-app-secondary" aria-hidden="true" />
+                      <Input
+                        value={main.name}
+                        onChange={event => updateMain(main.id, { name: event.target.value })}
+                        aria-label={`主類型 ${main.name}`}
+                        className="h-9 min-w-0 flex-1 text-[14px] font-semibold"
+                      />
+                      <Select value={main.icon || 'circle'} onValueChange={icon => updateMain(main.id, { icon })}>
+                        <SelectTrigger className="hidden h-9 w-28 flex-none text-[12px] sm:flex"><SelectValue /></SelectTrigger>
+                        <SelectContent>{CATEGORY_ICONS.map(icon => <SelectItem key={icon.key} value={icon.key}>{icon.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, -1)} disabled={mainIndex === 0} aria-label={`主類型${main.name}上移`} title="上移"><ChevronUp aria-hidden="true" /></Button>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, 1)} disabled={mainIndex === transportTypes.length - 1} aria-label={`主類型${main.name}下移`} title="下移"><ChevronDown aria-hidden="true" /></Button>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => removeMain(main.id)} aria-label={`刪除主類型${main.name}`} title={`刪除主類型${main.name}`} className="text-app-danger"><Trash2 aria-hidden="true" /></Button>
+                    </div>
+
+                    <div className="mt-3 space-y-2 border-l-2 border-app-separator/25 pl-4">
+                      {main.subtypes.map((subtype, subtypeIndex) => (
+                        <div
+                          key={subtype.id}
+                          draggable
+                          onDragStart={event => { event.stopPropagation(); beginDrag(event, { kind: 'subtype', mainId: main.id, subtypeId: subtype.id }); }}
+                          onDragEnd={endDrag}
+                          onDragOver={event => event.preventDefault()}
+                          onDrop={event => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const payload = readDragPayload(event);
+                            if (payload?.kind === 'subtype') moveSubtype(payload.mainId, payload.subtypeId, main.id, subtype.id);
+                            endDrag();
+                          }}
+                          className={`flex min-w-0 items-center gap-2 rounded-lg border p-2 ${draggedType?.subtypeId === subtype.id ? 'border-app-accent/60 bg-app-accent/[0.07]' : 'border-app-separator/20 bg-app-fg/[0.025]'}`}
+                        >
+                          <GripVertical className="h-4 w-4 flex-none cursor-grab text-app-tertiary active:cursor-grabbing" aria-hidden="true" />
+                          <span className="h-6 w-1 flex-none rounded-full" style={{ backgroundColor: subtype.color }} aria-hidden="true" />
+                          <Input
+                            value={subtype.name}
+                            onChange={event => renameSubtype(main.id, subtype.id, event.target.value)}
+                            aria-label={`子類型 ${subtype.name}`}
+                            className="h-9 min-w-0 flex-1 text-[13px]"
+                          />
+                          <label className="relative flex h-9 w-9 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-app-separator/35" title="選擇子類型顏色">
+                            <span className="h-5 w-5 rounded-md" style={{ backgroundColor: subtype.color }} aria-hidden="true" />
+                            <input type="color" value={subtype.color} onChange={event => updateSubtype(main.id, subtype.id, { color: event.target.value })} className="absolute inset-0 cursor-pointer opacity-0" aria-label={`${subtype.name}顏色`} />
+                          </label>
+                          <Select value={subtype.icon || 'circle'} onValueChange={icon => updateSubtype(main.id, subtype.id, { icon })}>
+                            <SelectTrigger className="hidden h-9 w-24 flex-none text-[12px] md:flex"><SelectValue /></SelectTrigger>
+                            <SelectContent>{CATEGORY_ICONS.map(icon => <SelectItem key={icon.key} value={icon.key}>{icon.label}</SelectItem>)}</SelectContent>
+                          </Select>
+                          <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, -1)} disabled={subtypeIndex === 0} aria-label={`子類型${subtype.name}上移`} title="上移"><ChevronUp aria-hidden="true" /></Button>
+                          <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, 1)} disabled={subtypeIndex === main.subtypes.length - 1} aria-label={`子類型${subtype.name}下移`} title="下移"><ChevronDown aria-hidden="true" /></Button>
+                          <Button type="button" variant="ghost" size="icon" onClick={() => removeSubtype(main.id, subtype.id)} aria-label={`刪除子類型${subtype.name}`} title={`刪除子類型${subtype.name}`} className="text-app-danger"><Trash2 aria-hidden="true" /></Button>
+                        </div>
+                      ))}
+
+                      <div className="flex min-w-0 items-center gap-2 pt-1">
+                        <Input
+                          value={newSubtypeDrafts[main.id]?.name || ''}
+                          onChange={event => setNewSubtypeDrafts(previous => ({ ...previous, [main.id]: { ...(previous[main.id] || {}), name: event.target.value } }))}
+                          onKeyDown={event => event.key === 'Enter' && addSubtype(main.id)}
+                          placeholder={`新增「${main.name}」子類型`}
+                          aria-label={`新增${main.name}子類型`}
+                          className="h-9 min-w-0 flex-1 text-[13px]"
+                        />
+                        <label className="relative flex h-9 w-9 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-app-separator/35" title="新增子類型顏色">
+                          <span className="h-5 w-5 rounded-md" style={{ backgroundColor: newSubtypeDrafts[main.id]?.color || '#888888' }} aria-hidden="true" />
+                          <input type="color" value={newSubtypeDrafts[main.id]?.color || '#888888'} onChange={event => setNewSubtypeDrafts(previous => ({ ...previous, [main.id]: { ...(previous[main.id] || {}), color: event.target.value } }))} className="absolute inset-0 cursor-pointer opacity-0" aria-label={`新增${main.name}子類型顏色`} />
+                        </label>
+                        <Button type="button" size="icon" onClick={() => addSubtype(main.id)} disabled={!newSubtypeDrafts[main.id]?.name?.trim()} aria-label={`新增${main.name}子類型`} title={`新增${main.name}子類型`}><Plus aria-hidden="true" /></Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                <div className="border-t border-app-separator/25 pt-4">
+                  <Label htmlFor="new-main-category">新增主類型</Label>
+                  <div className="mt-2 flex gap-2">
+                    <Input id="new-main-category" value={newMainName} onChange={event => setNewMainName(event.target.value)} placeholder="例如：高速鐵路" className="min-w-0 flex-1" onKeyDown={event => event.key === 'Enter' && addMain()} />
+                    <Button type="button" size="icon" onClick={addMain} disabled={!newMainName.trim()} aria-label="新增主類型" title="新增主類型"><Plus aria-hidden="true" /></Button>
+                  </div>
+                </div>
+              </div>
+            </FormSection>
+
+            <FormSection title="帳戶">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-medium text-app-fg">{user?.email || '本機帳戶'}</p>
+                  <p className="mt-0.5 text-[12px] text-app-secondary">目前登入的 Trip Record 帳戶</p>
+                </div>
+                <Button type="button" variant="outline" onClick={logout}><LogOut aria-hidden="true" />登出</Button>
+              </div>
+            </FormSection>
           </div>
         </div>
-
-        {/* Advance Mode */}
-        <div className="bg-app-panel border border-app-fg/10 rounded-xl p-4 mb-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-medium text-app-fg/70">進階模式</h2>
-              <p className="text-xs text-app-fg/30 mt-0.5">在行程卡片顯示 KML/GeoJSON 上傳狀態</p>
-            </div>
-            <button
-              onClick={() => setAdvanceMode(v => !v)}
-              className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${advanceMode ? 'bg-blue-600' : 'bg-app-fg/20'}`}>
-              <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${advanceMode ? 'translate-x-5' : ''}`} />
-            </button>
-          </div>
-        </div>
-
-        <p className="text-center text-xs text-app-fg/30">設定會自動儲存。</p>
       </div>
-    </div>
+    </main>
   );
 }

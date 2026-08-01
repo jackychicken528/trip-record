@@ -6,16 +6,21 @@ function toRadians(value) {
   return value * Math.PI / 180;
 }
 
-function stationDistanceMeters(first, second) {
-  const [firstLat, firstLng] = first.map(toRadians);
-  const [secondLat, secondLng] = second.map(toRadians);
-  const deltaLat = secondLat - firstLat;
-  const deltaLng = secondLng - firstLng;
-  const haversine =
-    Math.sin(deltaLat / 2) ** 2 +
-    Math.cos(firstLat) * Math.cos(secondLat) * Math.sin(deltaLng / 2) ** 2;
+function toUnitVector(position) {
+  const [lat, lng] = position.map(toRadians);
+  const cosLat = Math.cos(lat);
+  return [
+    cosLat * Math.cos(lng),
+    cosLat * Math.sin(lng),
+    Math.sin(lat),
+  ];
+}
 
-  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(haversine)));
+function chordDistanceSquared(first, second) {
+  const dx = first[0] - second[0];
+  const dy = first[1] - second[1];
+  const dz = first[2] - second[2];
+  return dx * dx + dy * dy + dz * dz;
 }
 
 function meanPosition(stations) {
@@ -63,7 +68,7 @@ export function clusterRouteStations(routes, thresholdMeters = DEFAULT_STATION_C
   });
 
   const parsedThreshold = Number(thresholdMeters);
-  const clusterDistance = thresholdMeters !== null && thresholdMeters !== '' &&
+  const clusterDistance = thresholdMeters !== null && thresholdMeters !== undefined && String(thresholdMeters) !== '' &&
     Number.isFinite(parsedThreshold) && parsedThreshold >= 0
     ? parsedThreshold
     : DEFAULT_STATION_CLUSTER_DISTANCE_METERS;
@@ -84,15 +89,47 @@ export function clusterRouteStations(routes, thresholdMeters = DEFAULT_STATION_C
     if (firstRoot !== secondRoot) parents[secondRoot] = firstRoot;
   };
 
-  for (let first = 0; first < stations.length; first += 1) {
-    for (let second = first + 1; second < stations.length; second += 1) {
-      const stationsAreNearby = stationDistanceMeters(
-        stations[first].position,
-        stations[second].position,
-      ) <= clusterDistance;
+  if (clusterDistance === 0) {
+    const exactPositions = new Map();
+    stations.forEach((station, index) => {
+      const key = `${station.position[0]},${station.position[1]}`;
+      const previousIndex = exactPositions.get(key);
+      if (previousIndex === undefined) exactPositions.set(key, index);
+      else union(index, previousIndex);
+    });
+  } else {
+    // Index unit-sphere coordinates in a small 3D grid. Unlike latitude /
+    // longitude buckets, this also behaves correctly around the antimeridian
+    // and near the poles. Only nearby cells need exact distance checks.
+    const angularDistance = clusterDistance / EARTH_RADIUS_METERS;
+    const chordThreshold = 2 * Math.sin(Math.min(Math.PI, angularDistance) / 2);
+    const thresholdSquared = chordThreshold * chordThreshold;
+    const cellSize = Math.max(chordThreshold, Number.EPSILON);
+    const grid = new Map();
+    const cellKey = (x, y, z) => `${x}:${y}:${z}`;
 
-      if (stationsAreNearby) union(first, second);
-    }
+    stations.forEach((station, index) => {
+      const vector = toUnitVector(station.position);
+      const cell = vector.map(value => Math.floor((value + 1) / cellSize));
+      for (let x = cell[0] - 1; x <= cell[0] + 1; x += 1) {
+        for (let y = cell[1] - 1; y <= cell[1] + 1; y += 1) {
+          for (let z = cell[2] - 1; z <= cell[2] + 1; z += 1) {
+            const candidates = grid.get(cellKey(x, y, z));
+            if (!candidates) continue;
+            candidates.forEach(candidate => {
+              if (chordDistanceSquared(vector, candidate.vector) <= thresholdSquared) {
+                union(index, candidate.index);
+              }
+            });
+          }
+        }
+      }
+
+      const key = cellKey(cell[0], cell[1], cell[2]);
+      const bucket = grid.get(key) || [];
+      bucket.push({ index, vector });
+      grid.set(key, bucket);
+    });
   }
 
   const groupedStations = new Map();

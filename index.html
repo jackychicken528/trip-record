@@ -1,11 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="manifest" href="/manifest.json" />
     <title>Trip Record</title>
-    <script>if(localStorage.getItem('theme')==='light')document.documentElement.classList.add('theme-light');</script>
+    <script>
+      (() => {
+        const saved = localStorage.getItem('theme');
+        const preference = ['system', 'light', 'dark'].includes(saved) ? saved : 'system';
+        const resolved = preference === 'system'
+          ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : preference;
+        const root = document.documentElement;
+        root.dataset.theme = resolved;
+        root.classList.toggle('theme-light', resolved === 'light');
+        root.classList.toggle('dark', resolved === 'dark');
+        root.style.colorScheme = resolved;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

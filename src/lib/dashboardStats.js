@@ -123,11 +123,21 @@ export function getContinent(countryCode) {
   return 'Other';
 }
 
-export function getPlaceType(category) {
+export function getPlaceType(categoryOrTrip) {
+  const trip = typeof categoryOrTrip === 'object' ? categoryOrTrip : null;
+  if (trip?.main_category_id === 'main-air') return 'airport';
+  if (trip?.main_category_id === 'main-hotel') return 'hotel';
+  if (trip?.main_category_id === 'main-attraction') return 'attraction';
+  const category = typeof categoryOrTrip === 'object' ? categoryOrTrip?.category : categoryOrTrip;
   if (category === '航空') return 'airport';
   if (category === '住宿') return 'hotel';
   if (category === '觀光') return 'attraction';
   return 'station';
+}
+
+function isSpecialTrip(trip) {
+  return SPECIAL_CATEGORIES.includes(trip?.category)
+    || ['main-hotel', 'main-attraction'].includes(trip?.main_category_id);
 }
 
 export function buildDashboardStats(trips = [], options = {}) {
@@ -176,7 +186,7 @@ export function buildDashboardStats(trips = [], options = {}) {
     const month = String(trip.date || '').slice(0, 7);
     const year = String(trip.date || '').slice(0, 4);
     const route = getRouteKey(trip);
-    const isFlight = category === '航空';
+    const isFlight = getPlaceType(trip) === 'airport';
     const countryCodes = [...new Set(getTripCountryCodes(trip))];
 
     if (month) {
@@ -194,10 +204,11 @@ export function buildDashboardStats(trips = [], options = {}) {
       yearlyMap.set(year, data);
     }
 
-    const categoryData = categoryMap.get(category) || { name: category, count: 0, minutes: 0 };
+    const categoryKey = trip.category_id || category;
+    const categoryData = categoryMap.get(categoryKey) || { name: category, categoryId: trip.category_id || '', count: 0, minutes: 0 };
     categoryData.count += 1;
     categoryData.minutes += minutes;
-    categoryMap.set(category, categoryData);
+    categoryMap.set(categoryKey, categoryData);
 
     incrementMap(routeMap, route);
     if (isFlight) incrementMap(flightRouteMap, route);
@@ -236,8 +247,8 @@ export function buildDashboardStats(trips = [], options = {}) {
       };
     }
 
-    const placeType = getPlaceType(category);
-    if (SPECIAL_CATEGORIES.includes(category)) {
+    const placeType = getPlaceType(trip);
+    if (isSpecialTrip(trip)) {
       const country = countryCodes[0] || '';
       addPlace(placeMap, countryPlaceMap, {
         name: trip.service_name,

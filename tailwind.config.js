@@ -10,9 +10,19 @@ module.exports = {
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		colors: {
-  			'app-bg': 'rgb(var(--app-bg))',
-  			'app-panel': 'rgb(var(--app-panel))',
-  			'app-fg': 'rgb(var(--app-fg))',
+			'app-bg': 'rgb(var(--app-bg) / <alpha-value>)',
+			'app-panel': 'rgb(var(--app-panel) / <alpha-value>)',
+			'app-surface': 'rgb(var(--app-surface) / <alpha-value>)',
+			'app-elevated': 'rgb(var(--app-elevated) / <alpha-value>)',
+			'app-fg': 'rgb(var(--app-fg) / <alpha-value>)',
+			'app-secondary': 'rgb(var(--app-secondary) / <alpha-value>)',
+			'app-tertiary': 'rgb(var(--app-tertiary) / <alpha-value>)',
+			'app-separator': 'rgb(var(--app-separator) / <alpha-value>)',
+			'app-accent': 'rgb(var(--app-accent) / <alpha-value>)',
+			'app-accent-fill': 'rgb(var(--app-accent-fill) / <alpha-value>)',
+			'app-success': 'rgb(var(--app-success) / <alpha-value>)',
+			'app-warning': 'rgb(var(--app-warning) / <alpha-value>)',
+			'app-danger': 'rgb(var(--app-danger) / <alpha-value>)',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			card: {

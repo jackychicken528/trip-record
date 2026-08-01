@@ -1,9 +1,8 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
-import { formatDuration, formatFare, getCategoryColor } from './tripHelpers.js';
+import { formatDuration, formatFare, getCategoryColor, isSpecialCategory, isAccommodationCategory } from './tripHelpers.js';
 
 const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const SPECIAL_CATEGORIES = ['住宿', '觀光'];
 const PDF_MARGIN_MM = 8;
 const MIN_LANDSCAPE_WIDTH_MM = 297;
 const LANDSCAPE_HEIGHT_MM = 210;
@@ -47,12 +46,12 @@ function getDayName(dateStr) {
   return DAY_NAMES[date.getDay()] || '';
 }
 
-function sortGroupTrips(trips) {
+function sortGroupTrips(trips, settings) {
   return [...(trips || [])].sort((a, b) => {
     const dc = String(a.date || '').localeCompare(String(b.date || ''));
     if (dc !== 0) return dc;
-    const aIsAccom = a.category === '住宿' ? 1 : 0;
-    const bIsAccom = b.category === '住宿' ? 1 : 0;
+    const aIsAccom = isAccommodationCategory(a, settings) ? 1 : 0;
+    const bIsAccom = isAccommodationCategory(b, settings) ? 1 : 0;
     if (aIsAccom !== bIsAccom) return aIsAccom - bIsAccom;
     return String(a.departure_time || '99:99').localeCompare(String(b.departure_time || '99:99'));
   });
@@ -77,7 +76,7 @@ export function buildItineraryRowsForPdf(trips, settings) {
   const rows = [];
   let lastDate = null;
 
-  sortGroupTrips(trips).forEach((trip) => {
+  sortGroupTrips(trips, settings).forEach((trip) => {
     if (trip.date !== lastDate) {
       rows.push({
         type: 'date',
@@ -88,14 +87,14 @@ export function buildItineraryRowsForPdf(trips, settings) {
       lastDate = trip.date;
     }
 
-    const isSpecial = SPECIAL_CATEGORIES.includes(trip.category);
+    const isSpecial = isSpecialCategory(trip, settings);
     rows.push({
       type: 'trip',
       key: trip.id || `trip-${rows.length}`,
       trip,
       cells: {
         category: trip.category || '未分類',
-        categoryColor: getCategoryColor(trip.category, settings),
+        categoryColor: getCategoryColor(trip, settings),
         serviceName: trip.service_name || '',
         departureStation: isSpecial ? '-' : (trip.departure_station || ''),
         departureTime: formatPdfTime(trip.departure_time, trip.departure_tz_offset),

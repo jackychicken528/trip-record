@@ -1,9 +1,7 @@
 // @ts-nocheck
 import db from '@/api/localDb';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  ArrowLeft,
   Banknote,
   BarChart3,
   Clock,
@@ -34,6 +32,8 @@ import {
 
 import StatCard from '../components/dashboard/StatCard';
 import VisitedCountryMap from '../components/dashboard/VisitedCountryMap';
+import LoadingState from '../components/design/LoadingState';
+import PageHeader from '../components/design/PageHeader';
 import {
   Dialog,
   DialogContent,
@@ -43,8 +43,9 @@ import {
 import { buildDashboardStats } from '../lib/dashboardStats';
 import { DASHBOARD_TIME_METRICS, getDashboardTimeMetric } from '../lib/dashboardTimeMetrics';
 import { convertTripFares } from '../lib/fareStats';
-import { formatDurationWithDays, getCategoryColor } from '../lib/tripHelpers';
+import { formatDurationWithDays, getCategoryColor, getTripTransportType } from '../lib/tripHelpers';
 import { filterActiveTrips } from '../lib/trashTrips';
+import { Button } from '../components/ui/button';
 
 const PLACE_TYPE_COLORS = {
   airport: 'text-sky-400',
@@ -84,11 +85,11 @@ function chartTextColor(opacity = 0.65) {
 
 function Card({ title, icon, children, action = null, className = '' }) {
   return (
-    <section className={`bg-app-panel border border-app-fg/10 rounded-lg p-4 ${className}`}>
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2 min-w-0">
-          {icon && <span className="text-app-fg/45">{icon}</span>}
-          <h2 className="text-sm font-semibold text-app-fg/75 truncate">{title}</h2>
+    <section className={`rounded-2xl border border-app-separator/25 bg-app-panel p-4 shadow-sm sm:p-5 ${className}`}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          {icon && <span className="text-app-secondary">{icon}</span>}
+          <h2 className="truncate text-[17px] font-semibold tracking-[-0.01em] text-app-fg">{title}</h2>
         </div>
         {action}
       </div>
@@ -100,39 +101,31 @@ function Card({ title, icon, children, action = null, className = '' }) {
 function RankingList({ rows, renderPrimary, renderMeta, emptyText = '暫無資料', limit = 6, onMore = null }) {
   const displayRows = rows.slice(0, limit);
   if (displayRows.length === 0) {
-    return <p className="text-sm text-app-fg/35 py-8 text-center">{emptyText}</p>;
+    return <p className="py-8 text-center text-[14px] text-app-secondary">{emptyText}</p>;
   }
   return (
     <div className="space-y-2">
       {displayRows.map((row, index) => (
-        <div key={`${renderPrimary(row)}-${index}`} className="flex items-center justify-between gap-3 rounded-lg bg-app-fg/5 px-3 py-2">
+        <div key={`${renderPrimary(row)}-${index}`} className="flex min-h-12 items-center justify-between gap-3 rounded-xl bg-app-fg/[0.045] px-3 py-2.5">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-6 text-xs font-semibold text-app-fg/35 tabular-nums">#{index + 1}</span>
+            <span className="w-6 text-[12px] font-semibold tabular-nums text-app-tertiary">#{index + 1}</span>
             <div className="min-w-0">
-              <p className="text-sm text-app-fg truncate">{renderPrimary(row)}</p>
-              {renderMeta && <p className="text-xs text-app-fg/35 truncate">{renderMeta(row)}</p>}
+              <p className="truncate text-[14px] text-app-fg">{renderPrimary(row)}</p>
+              {renderMeta && <p className="truncate text-[12px] text-app-secondary">{renderMeta(row)}</p>}
             </div>
           </div>
-          {'count' in row && <span className="text-sm font-semibold text-app-fg/70 tabular-nums">{row.count}</span>}
+          {'count' in row && <span className="text-[14px] font-semibold tabular-nums text-app-fg">{row.count}</span>}
         </div>
       ))}
       {rows.length > limit && (
         <button
           type="button"
           onClick={onMore}
-          className="w-full rounded-lg border border-app-fg/10 px-3 py-2 text-sm text-app-fg/60 hover:bg-app-fg/5 hover:text-app-fg transition-colors"
+          className="min-h-11 w-full rounded-xl border border-app-separator/35 px-3 py-2 text-[14px] font-semibold text-app-accent transition-colors hover:bg-app-accent/10"
         >
           查看全部
         </button>
       )}
-    </div>
-  );
-}
-
-function LoadingScreen() {
-  return (
-    <div className="fixed inset-0 bg-app-bg flex items-center justify-center">
-      <div className="w-8 h-8 border-4 border-app-fg/20 border-t-sky-500 rounded-full animate-spin" />
     </div>
   );
 }
@@ -147,19 +140,34 @@ export default function Dashboard() {
   const [timeScale, setTimeScale] = useState('month');
   const [timeMetric, setTimeMetric] = useState('count');
   const [activeList, setActiveList] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [retrySignal, setRetrySignal] = useState(0);
 
   useEffect(() => {
     const load = async () => {
-      const [tripRows, settingsRows] = await Promise.all([
-        db.entities.Trip.list('-date'),
-        db.entities.TripSettings.list('-created_date', 1),
-      ]);
-      setTrips(filterActiveTrips(tripRows));
-      setSettings(settingsRows[0] || null);
-      setLoading(false);
+      setLoading(true);
+      setLoadError('');
+      try {
+        const [tripRows, settingsRows] = await Promise.all([
+          db.entities.Trip.list('-date'),
+          db.entities.TripSettings.list('-created_date', 1),
+        ]);
+        const nextSettings = settingsRows[0] || null;
+        setTrips(filterActiveTrips(tripRows).map(trip => {
+          const type = getTripTransportType(trip, nextSettings);
+          if (type.subtype?.id?.startsWith('orphan-')) return trip;
+          return { ...trip, category_id: trip.category_id || type.subtype.id, main_category_id: trip.main_category_id || type.main.id };
+        }));
+        setSettings(nextSettings);
+      } catch (error) {
+        console.error('Failed to load dashboard:', error);
+        setLoadError(error.message || '暫時無法載入統計資料。');
+      } finally {
+        setLoading(false);
+      }
     };
     load();
-  }, []);
+  }, [retrySignal]);
 
   const stats = useMemo(() => buildDashboardStats(trips), [trips]);
   const baseCurrency = settings?.base_currency || 'JPY';
@@ -185,7 +193,21 @@ export default function Dashboard() {
     return () => { cancelled = true; };
   }, [stats.trips, baseCurrency, loading]);
 
-  if (loading) return <LoadingScreen />;
+  if (loading) return <LoadingState label="正在整理統計資料…" />;
+  if (loadError) {
+    return (
+      <main className="app-page p-4 sm:p-6">
+        <div className="mx-auto max-w-2xl">
+          <PageHeader title="統計" subtitle="摘要只包含今天或以前的行程。" />
+          <div className="app-surface p-6 text-center">
+            <h2 className="text-[17px] font-semibold text-app-fg">無法載入統計資料</h2>
+            <p className="mt-2 text-[14px] text-app-secondary">{loadError}</p>
+            <Button type="button" onClick={() => setRetrySignal(value => value + 1)} className="mt-5">重新載入</Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   const tooltipStyle = {
     background: 'rgb(var(--app-panel))',
@@ -193,13 +215,13 @@ export default function Dashboard() {
     borderRadius: '8px',
     color: 'rgb(var(--app-fg))',
   };
-  const axisStyle = { fill: chartTextColor(0.5), fontSize: 10 };
+  const axisStyle = { fill: chartTextColor(0.62), fontSize: 12 };
   const categoryData = stats.categoryData.map(row => ({
     ...row,
-    color: getCategoryColor(row.name, settings),
+    color: getCategoryColor({ category: row.name, category_id: row.categoryId }, settings),
   }));
   const totalFareLabel = fareLoading
-    ? '換算中...'
+    ? '換算中…'
     : fareStats ? formatMoney(fareStats.total, fareStats.baseCurrency) : '無法換算';
   const topFareCategory = fareStats?.byCategory?.[0];
   const placeTotal = Object.values(stats.placeTotals).reduce((sum, count) => sum + count, 0);
@@ -226,17 +248,9 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="fixed inset-0 bg-app-bg overflow-y-auto">
-      <div className="max-w-6xl mx-auto px-4 py-5 md:py-6">
-        <div className="flex items-center gap-3 mb-5">
-          <Link to="/" className="text-app-fg/40 hover:text-app-fg transition-colors">
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold text-app-fg">統計儀表板</h1>
-            <p className="text-xs text-app-fg/35 mt-0.5">只統計今天或以前的行程</p>
-          </div>
-        </div>
+    <main className="app-page app-scrollbar">
+      <div className="mx-auto w-full max-w-[1720px] px-4 py-6 pb-12 sm:px-6 md:py-8 lg:px-8 2xl:px-10">
+        <PageHeader title="統計" subtitle="摘要只包含今天或以前、且未放入垃圾桶的行程。" />
 
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)] gap-4 mb-4">
           <Card title="累積行走距離" icon={<TrendingUp className="w-4 h-4" />} className="min-h-[340px]">
@@ -246,9 +260,9 @@ export default function Dashboard() {
               <StatCard icon={<Clock className="w-4 h-4" />} label="交通時間" value={formatDurationWithDays(stats.totalMinutes) || '0:00:00'} sub="日:時:分" color="text-emerald-400" />
               <StatCard icon={<Route className="w-4 h-4" />} label="最常路線" value={stats.mostCommonRoute?.count || 0} sub={stats.mostCommonRoute?.route || '尚無路線紀錄'} color="text-amber-400" />
             </div>
-            <div className="h-64">
+            <div className="h-64" aria-label={`累積距離圖，總距離 ${formatKm(stats.totalKm)}`}>
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={stats.cumulativeDistance.filter(point => point.timestamp)}>
+                <AreaChart data={stats.cumulativeDistance.filter(point => point.timestamp)} accessibilityLayer>
                   <defs>
                     <linearGradient id="distanceFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.32} />
@@ -268,17 +282,18 @@ export default function Dashboard() {
                   />
                   <YAxis tick={axisStyle} axisLine={false} tickLine={false} tickFormatter={value => `${Math.round(value / 1000)}k`} />
                   <Tooltip contentStyle={tooltipStyle} labelFormatter={formatDate} formatter={value => [formatKm(value), '累積距離']} />
-                  <Area type="monotone" dataKey="cumKm" stroke="#38bdf8" strokeWidth={2.5} fill="url(#distanceFill)" dot={false} />
+                  <Area type="monotone" dataKey="cumKm" stroke="rgb(var(--app-accent))" strokeWidth={2.5} fill="url(#distanceFill)" dot={false} isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            <p className="mt-2 text-[12px] leading-relaxed text-app-secondary">截至最近一筆行程，累積 {formatKm(stats.totalKm)}；平均每程 {formatKm(stats.averageKmPerTrip)}。</p>
           </Card>
 
           <Card title="累積花費" icon={<Banknote className="w-4 h-4" />} className="min-h-[340px]">
-            <div className="rounded-lg bg-emerald-500/10 border border-emerald-400/20 p-4 mb-3">
-              <p className="text-xs text-emerald-200/70 mb-1 truncate whitespace-nowrap">依行程日期匯率換算</p>
-              <p className="text-3xl font-bold text-emerald-300 tracking-normal truncate whitespace-nowrap">{totalFareLabel}</p>
-              <p className="text-xs text-emerald-100/45 mt-2 truncate whitespace-nowrap">
+            <div className="mb-3 rounded-xl bg-app-success/10 p-4">
+              <p className="mb-1 text-[12px] text-app-secondary">依行程日期匯率換算</p>
+              <p className="text-[28px] font-bold tracking-[-0.02em] text-app-fg [overflow-wrap:anywhere]">{totalFareLabel}</p>
+              <p className="mt-2 text-[12px] text-app-secondary">
                 {fareStats
                   ? `納入 ${fareStats.includedCount} 筆，排除 ${fareStats.excludedCount} 筆`
                   : fareError || `以 ${baseCurrency} 為基準貨幣`}
@@ -288,17 +303,17 @@ export default function Dashboard() {
               <StatCard icon={<Banknote className="w-4 h-4" />} label="平均費用" value={fareStats ? formatMoney(fareStats.average, fareStats.baseCurrency) : '—'} sub="每筆有費用紀錄" color="text-emerald-400" />
               <StatCard icon={<BarChart3 className="w-4 h-4" />} label="花費最多類型" value={topFareCategory?.category || '—'} sub={topFareCategory ? formatMoney(topFareCategory.amount, fareStats.baseCurrency) : '尚無費用資料'} color="text-lime-400" />
             </div>
-            <div className="h-36">
+            <div className="h-36" aria-label={`最近月份花費長條圖，總計 ${totalFareLabel}`}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={(fareStats?.byMonth || []).slice(-8)}>
+                <BarChart data={(fareStats?.byMonth || []).slice(-8)} accessibilityLayer>
                   <XAxis dataKey="month" tick={axisStyle} axisLine={false} tickLine={false} />
                   <YAxis tick={axisStyle} axisLine={false} tickLine={false} tickFormatter={value => `${Math.round(value / 1000)}k`} />
                   <Tooltip contentStyle={tooltipStyle} formatter={value => [formatMoney(value, fareStats?.baseCurrency || baseCurrency), '花費']} />
-                  <Bar dataKey="amount" fill="#34d399" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="amount" fill="rgb(var(--app-success))" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <p className="text-[11px] text-app-fg/30 mt-3 truncate whitespace-nowrap">匯率來源：公開歷史匯率資料；結果會快取。</p>
+            <p className="mt-3 text-[12px] text-app-secondary">匯率來源：公開歷史匯率資料；結果會快取。</p>
           </Card>
         </div>
 
@@ -333,31 +348,33 @@ export default function Dashboard() {
             className="lg:col-span-2"
             action={(
               <div className="flex flex-wrap justify-end gap-2">
-                <div className="flex rounded-lg border border-app-fg/10 bg-app-fg/5 p-0.5">
+                <div className="flex rounded-xl bg-app-fg/[0.07] p-1" role="group" aria-label="統計指標">
                   {DASHBOARD_TIME_METRICS.map(metric => (
                     <button
                       key={metric.key}
                       type="button"
                       onClick={() => setTimeMetric(metric.key)}
-                      className={`px-3 py-1 text-xs rounded-md transition-colors ${timeMetric === metric.key ? 'text-white' : 'text-app-fg/50 hover:text-app-fg'}`}
-                      style={timeMetric === metric.key ? { backgroundColor: metric.color } : undefined}
+                      aria-pressed={timeMetric === metric.key}
+                      className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold transition-colors ${timeMetric === metric.key ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-secondary hover:text-app-fg'}`}
                     >
                       {metric.shortLabel}
                     </button>
                   ))}
                 </div>
-                <div className="flex rounded-lg border border-app-fg/10 bg-app-fg/5 p-0.5">
+                <div className="flex rounded-xl bg-app-fg/[0.07] p-1" role="group" aria-label="統計時間範圍">
                   <button
                     type="button"
                     onClick={() => setTimeScale('month')}
-                    className={`px-3 py-1 text-xs rounded-md transition-colors ${timeScale === 'month' ? 'bg-sky-500 text-white' : 'text-app-fg/50 hover:text-app-fg'}`}
+                    aria-pressed={timeScale === 'month'}
+                    className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold transition-colors ${timeScale === 'month' ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-secondary hover:text-app-fg'}`}
                   >
                     月
                   </button>
                   <button
                     type="button"
                     onClick={() => setTimeScale('year')}
-                    className={`px-3 py-1 text-xs rounded-md transition-colors ${timeScale === 'year' ? 'bg-sky-500 text-white' : 'text-app-fg/50 hover:text-app-fg'}`}
+                    aria-pressed={timeScale === 'year'}
+                    className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold transition-colors ${timeScale === 'year' ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-secondary hover:text-app-fg'}`}
                   >
                     年
                   </button>
@@ -365,9 +382,9 @@ export default function Dashboard() {
               </div>
             )}
           >
-            <div className="h-56">
+            <div className="h-56" aria-label={`${timeScale === 'month' ? '每月' : '每年'}${selectedTimeMetric.label}長條圖`}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={timeData}>
+                <BarChart data={timeData} accessibilityLayer>
                   <CartesianGrid stroke="rgb(var(--app-fg) / 0.06)" vertical={false} />
                   <XAxis
                     dataKey={timeKey}
@@ -385,7 +402,7 @@ export default function Dashboard() {
                     contentStyle={tooltipStyle}
                     formatter={value => [formatTimeMetricValue(value), selectedTimeMetric.label]}
                   />
-                  <Bar dataKey={selectedTimeMetric.dataKey} name={selectedTimeMetric.label} fill={selectedTimeMetric.color} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey={selectedTimeMetric.dataKey} name={selectedTimeMetric.label} fill={selectedTimeMetric.color} radius={[4, 4, 0, 0]} isAnimationActive={false} />
                   {timeData.length > 1 && (
                     <Brush
                       dataKey={timeKey}
@@ -400,19 +417,23 @@ export default function Dashboard() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
+            <p className="mt-2 text-[12px] leading-relaxed text-app-secondary">目前顯示{timeScale === 'month' ? '每月' : '每年'}{selectedTimeMetric.label}，共 {timeData.length} 個時間區段。</p>
           </Card>
 
           <Card title="類型分佈" icon={<Route className="w-4 h-4" />}>
-            <div className="h-56">
+            <div className="h-56" aria-label={`行程類型分佈，共 ${categoryData.length} 種類型`}>
               <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={categoryData} cx="50%" cy="50%" innerRadius={46} outerRadius={82} dataKey="count" nameKey="name">
+                <PieChart accessibilityLayer>
+                  <Pie data={categoryData} cx="50%" cy="50%" innerRadius={46} outerRadius={82} dataKey="count" nameKey="name" isAnimationActive={false}>
                     {categoryData.map(row => <Cell key={row.name} fill={row.color} />)}
                   </Pie>
                   <Tooltip contentStyle={tooltipStyle} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
+            <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] text-app-secondary" aria-label="類型圖例">
+              {categoryData.map(row => <li key={row.name} className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 flex-none rounded-full" style={{ backgroundColor: row.color }} aria-hidden="true" /><span className="truncate">{row.name}</span><span className="ml-auto tabular-nums">{row.count}</span></li>)}
+            </ul>
           </Card>
         </div>
 
@@ -439,7 +460,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)] gap-4 items-stretch">
             <div className="flex h-full min-h-[28rem] flex-col">
               <VisitedCountryMap visitedCountries={stats.visitedCountries} countryRankings={stats.countryRankings} className="md:h-auto min-h-[24rem] flex-1" />
-              <p className="text-[11px] text-app-fg/30 mt-2 truncate whitespace-nowrap">地圖資料：Natural Earth。</p>
+              <p className="mt-2 text-[12px] text-app-secondary">地圖資料：Natural Earth。</p>
             </div>
             <div>
               <div className="grid grid-cols-1 gap-3 mb-3">
@@ -548,6 +569,6 @@ export default function Dashboard() {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </main>
   );
 }

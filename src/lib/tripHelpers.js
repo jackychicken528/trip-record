@@ -14,6 +14,56 @@ export const DEFAULT_CATEGORIES = [
   { name: '觀光', color: '#10b981', icon: 'attraction', is_default: true },
 ];
 
+const DEFAULT_CATEGORY_BY_NAME = new Map(DEFAULT_CATEGORIES.map(category => [category.name, category]));
+
+// Categories used before hierarchical types were introduced are intentionally
+// kept as subtypes. This makes old trips readable while giving users a useful
+// starting hierarchy for new accounts and for legacy settings migration.
+export const DEFAULT_TRANSPORT_TYPES = [
+  {
+    id: 'main-air', name: '航空', icon: 'plane', is_default: true,
+    subtypes: ['航空'],
+  },
+  {
+    id: 'main-water', name: '水上交通', icon: 'ferry', is_default: true,
+    subtypes: ['郵輪', '渡輪'],
+  },
+  {
+    id: 'main-high-speed-rail', name: '高速鐵路', icon: 'train-fast', is_default: true,
+    subtypes: ['高速鐵路', '新幹線', 'KTX', '臥鋪高鐵'],
+  },
+  {
+    id: 'main-rail', name: '鐵路', icon: 'train', is_default: true,
+    subtypes: ['特急', '新快速', '急行', '普通', '準急', '特快', '快速', '市域鐵路'],
+  },
+  {
+    id: 'main-city-rail', name: '城市軌道', icon: 'metro', is_default: true,
+    subtypes: ['地鐵', '路面電車', '輕軌'],
+  },
+  {
+    id: 'main-bus', name: '巴士', icon: 'bus', is_default: true,
+    subtypes: ['巴士'],
+  },
+  {
+    id: 'main-hotel', name: '住宿', icon: 'hotel', is_default: true,
+    subtypes: ['住宿'],
+  },
+  {
+    id: 'main-attraction', name: '觀光', icon: 'attraction', is_default: true,
+    subtypes: ['觀光'],
+  },
+  {
+    id: 'main-other', name: '其他', icon: 'circle', is_default: true,
+    subtypes: ['其他'],
+  },
+].map(main => ({
+  ...main,
+  subtypes: main.subtypes.map(name => ({
+    ...(DEFAULT_CATEGORY_BY_NAME.get(name) || { color: '#94a3b8', icon: main.icon, is_default: true }),
+    name,
+  })),
+}));
+
 export const MAP_STYLES = {
   default: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
   dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
@@ -28,33 +78,261 @@ export const MAP_STYLE_LABELS = {
   satellite: '衛星',
 };
 
-const ALWAYS_PRESENT = [
-  { name: '住宿', color: '#f59e0b', icon: 'hotel', is_default: true },
-  { name: '觀光', color: '#10b981', icon: 'attraction', is_default: true },
-];
+const FALLBACK_CATEGORY_COLOR = '#94a3b8';
+
+function slugPart(value) {
+  return encodeURIComponent(String(value || '').trim().normalize('NFKC'))
+    .replace(/%/g, '_')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 80) || 'unnamed';
+}
+
+function cloneDefaultTransportTypes() {
+  return DEFAULT_TRANSPORT_TYPES.map((main, mainIndex) => ({
+    ...main,
+    id: main.id || `main-${slugPart(main.name)}-${mainIndex}`,
+    subtypes: main.subtypes.map((subtype, subtypeIndex) => ({
+      ...subtype,
+      id: /** @type {any} */ (subtype).id || `sub-${slugPart(main.name)}-${slugPart(subtype.name)}-${subtypeIndex}`,
+      main_id: main.id || `main-${slugPart(main.name)}-${mainIndex}`,
+      is_default: subtype.is_default !== false,
+    })),
+  }));
+}
+
+function legacyCategoryEntry(category) {
+  const name = String(category?.name || '').trim();
+  const fallback = /** @type {any} */ (DEFAULT_CATEGORY_BY_NAME.get(name) || {});
+  return {
+    ...fallback,
+    ...category,
+    name,
+    color: category?.color || fallback.color || FALLBACK_CATEGORY_COLOR,
+    icon: category?.icon || fallback.icon || 'circle',
+    is_default: category?.is_default ?? fallback.is_default ?? false,
+  };
+}
+
+function migrateLegacyCategories(categories) {
+  const hasLegacyOrder = Array.isArray(categories) && categories.length > 0;
+  const source = hasLegacyOrder
+    ? categories.map(legacyCategoryEntry).filter(category => category.name)
+    : DEFAULT_CATEGORIES.map(legacyCategoryEntry);
+  const byName = new Map(source.map(category => [category.name, category]));
+  const usedNames = new Set();
+  const migrated = cloneDefaultTransportTypes().map(main => ({
+    ...main,
+    subtypes: main.subtypes.map(subtype => {
+      const legacy = byName.get(subtype.name);
+      usedNames.add(subtype.name);
+      return legacy
+        ? { ...subtype, ...legacy, id: subtype.id, main_id: main.id, legacy_names: legacy.legacy_names || [] }
+        : subtype;
+    }),
+  }));
+
+  const custom = source.filter(category => !usedNames.has(category.name));
+  if (custom.length > 0) {
+    const other = migrated.find(main => main.id === 'main-other') || {
+      id: 'main-other', name: '其他', icon: 'circle', is_default: false, subtypes: [],
+    };
+    if (!migrated.includes(other)) migrated.push(other);
+    other.subtypes.push(...custom.map((category, index) => ({
+      ...category,
+      id: category.id || `sub-main-other-${slugPart(category.name)}-${index}`,
+      main_id: other.id,
+    })));
+  }
+  if (hasLegacyOrder) {
+    const sourceOrder = new Map(source.map((category, index) => [category.name, index]));
+    const firstSubtypeIndex = main => Math.min(
+      ...main.subtypes.map(subtype => sourceOrder.has(subtype.name) ? sourceOrder.get(subtype.name) : Infinity),
+    );
+    migrated.forEach(main => {
+      main.subtypes.sort((left, right) => (
+        (sourceOrder.get(left.name) ?? Infinity) - (sourceOrder.get(right.name) ?? Infinity)
+      ));
+    });
+    migrated.sort((left, right) => firstSubtypeIndex(left) - firstSubtypeIndex(right));
+  }
+  return migrated;
+}
+
+function normalizeTransportTypes(rawTypes) {
+  if (!Array.isArray(rawTypes) || rawTypes.length === 0) return cloneDefaultTransportTypes();
+  const usedMainIds = new Set();
+  const usedSubtypeIds = new Set();
+  return rawTypes.map((rawMain, mainIndex) => {
+    const mainName = String(rawMain?.name || '').trim() || `主類別 ${mainIndex + 1}`;
+    let mainId = String(rawMain?.id || rawMain?.main_id || `main-${slugPart(mainName)}-${mainIndex}`);
+    while (usedMainIds.has(mainId)) mainId = `${mainId}-${mainIndex}`;
+    usedMainIds.add(mainId);
+    const rawSubtypes = rawMain?.subtypes || rawMain?.sub_categories || rawMain?.children || [];
+    const subtypes = Array.isArray(rawSubtypes) ? rawSubtypes : [];
+    return {
+      ...rawMain,
+      id: mainId,
+      name: mainName,
+      icon: rawMain?.icon || 'circle',
+      is_default: rawMain?.is_default ?? false,
+      subtypes: subtypes.map((rawSubtype, subtypeIndex) => {
+        const subtypeName = String(rawSubtype?.name || '').trim() || `子類別 ${subtypeIndex + 1}`;
+        let subtypeId = String(rawSubtype?.id || rawSubtype?.subtype_id || `sub-${slugPart(mainName)}-${slugPart(subtypeName)}-${subtypeIndex}`);
+        while (usedSubtypeIds.has(subtypeId)) subtypeId = `${subtypeId}-${subtypeIndex}`;
+        usedSubtypeIds.add(subtypeId);
+        return {
+          ...rawSubtype,
+          id: subtypeId,
+          main_id: mainId,
+          name: subtypeName,
+          color: rawSubtype?.color || FALLBACK_CATEGORY_COLOR,
+          icon: rawSubtype?.icon || 'circle',
+          is_default: rawSubtype?.is_default ?? false,
+          legacy_names: Array.isArray(rawSubtype?.legacy_names) ? rawSubtype.legacy_names : [],
+        };
+      }),
+    };
+  });
+}
+
+export function getTransportTypes(settings) {
+  if (Array.isArray(settings?.transport_types) && settings.transport_types.length > 0) {
+    return normalizeTransportTypes(settings.transport_types);
+  }
+  return migrateLegacyCategories(settings?.categories);
+}
+
+export function flattenTransportTypes(transportTypes) {
+  return normalizeTransportTypes(transportTypes).flatMap(main => main.subtypes.map(subtype => ({
+    ...subtype,
+    main_id: main.id,
+    main_name: main.name,
+    main_icon: main.icon,
+  })));
+}
+
+function rawTripCategory(tripOrCategory) {
+  return typeof tripOrCategory === 'object'
+    ? String(tripOrCategory?.category || '').trim()
+    : String(tripOrCategory || '').trim();
+}
+
+function findSubtype(tripOrCategory, settings) {
+  const raw = rawTripCategory(tripOrCategory);
+  const subtypeId = typeof tripOrCategory === 'object'
+    ? String(tripOrCategory?.category_id || tripOrCategory?.subtype_id || '').trim()
+    : '';
+  const types = getTransportTypes(settings);
+  for (const main of types) {
+    const match = main.subtypes.find(subtype => (
+      (subtypeId && subtype.id === subtypeId)
+      || subtype.name === raw
+      || subtype.legacy_names?.includes(raw)
+    ));
+    if (match) return { main, subtype: match };
+  }
+  return null;
+}
+
+export function getTripTransportType(tripOrCategory, settings) {
+  const found = findSubtype(tripOrCategory, settings);
+  if (found) return found;
+  const raw = rawTripCategory(tripOrCategory);
+  const orphanId = `orphan-${slugPart(raw)}`;
+  return {
+    main: {
+      id: 'main-unclassified',
+      name: '未分類',
+      icon: 'circle',
+      is_default: false,
+      subtypes: [],
+    },
+    subtype: {
+      id: orphanId,
+      main_id: 'main-unclassified',
+      name: raw || '未分類',
+      color: FALLBACK_CATEGORY_COLOR,
+      icon: 'circle',
+      is_default: false,
+    },
+  };
+}
+
+export function getTransportFilterKey(kind, id) {
+  return `${kind}:${id}`;
+}
+
+export function getTransportFilterGroups(settings, trips = []) {
+  const groups = getTransportTypes(settings).map(main => ({
+    ...main,
+    kind: 'main',
+    key: getTransportFilterKey('main', main.id),
+    subtypes: main.subtypes.map(subtype => ({
+      ...subtype,
+      kind: 'sub',
+      key: getTransportFilterKey('sub', subtype.id),
+      main_id: main.id,
+      main_name: main.name,
+    })),
+  }));
+  const byMainId = new Map(groups.map(main => [main.id, main]));
+  const knownSubtypeIds = new Set(groups.flatMap(main => main.subtypes.map(subtype => subtype.id)));
+  const orphanSubtypes = new Map();
+  trips.forEach(trip => {
+    const { main, subtype } = getTripTransportType(trip, settings);
+    if (knownSubtypeIds.has(subtype.id)) return;
+    if (!orphanSubtypes.has(subtype.id)) orphanSubtypes.set(subtype.id, { ...subtype, kind: 'sub', key: getTransportFilterKey('sub', subtype.id), main_id: main.id, main_name: main.name });
+  });
+  if (orphanSubtypes.size > 0) {
+    const main = byMainId.get('main-unclassified') || {
+      id: 'main-unclassified', name: '未分類', icon: 'circle', is_default: false,
+      kind: 'main', key: getTransportFilterKey('main', 'main-unclassified'), subtypes: [],
+    };
+    if (!byMainId.has(main.id)) groups.push(main);
+    main.subtypes.push(...orphanSubtypes.values());
+  }
+  return groups;
+}
+
+export function getTripTransportFilterKeys(trip, settings) {
+  const { main, subtype } = getTripTransportType(trip, settings);
+  return [
+    getTransportFilterKey('main', main.id),
+    getTransportFilterKey('sub', subtype.id),
+    rawTripCategory(trip),
+    ...(subtype.legacy_names || []),
+  ].filter(Boolean);
+}
+
+export function isTripVisibleByTransportFilters(trip, hiddenKeys, settings) {
+  const hidden = hiddenKeys instanceof Set ? hiddenKeys : new Set(hiddenKeys || []);
+  return getTripTransportFilterKeys(trip, settings).every(key => !hidden.has(key));
+}
 
 export function getCategories(settings) {
-  const base = (settings?.categories && settings.categories.length > 0)
-    ? settings.categories
-    : DEFAULT_CATEGORIES;
-  // Always ensure hotel/attraction are present
-  const names = new Set(base.map(c => c.name));
-  const merged = [...base];
-  ALWAYS_PRESENT.forEach(c => { if (!names.has(c.name)) merged.push(c); });
-  return merged;
+  return flattenTransportTypes(getTransportTypes(settings));
 }
 
 export function getCategoryColor(category, settings) {
-  const cats = getCategories(settings);
-  const found = cats.find(c => c.name === category);
-  if (found) return found.color;
-  return '#94a3b8';
+  return findSubtype(category, settings)?.subtype?.color || FALLBACK_CATEGORY_COLOR;
 }
 
 export function getCategoryIcon(category, settings) {
-  const cats = getCategories(settings);
-  const found = cats.find(c => c.name === category);
-  return found?.icon || 'circle';
+  return findSubtype(category, settings)?.subtype?.icon || 'circle';
+}
+
+export function isAccommodationCategory(tripOrCategory, settings) {
+  return rawTripCategory(tripOrCategory) === '住宿'
+    || getTripTransportType(tripOrCategory, settings).main.id === 'main-hotel';
+}
+
+export function isAttractionCategory(tripOrCategory, settings) {
+  return rawTripCategory(tripOrCategory) === '觀光'
+    || getTripTransportType(tripOrCategory, settings).main.id === 'main-attraction';
+}
+
+export function isSpecialCategory(tripOrCategory, settings) {
+  return isAccommodationCategory(tripOrCategory, settings) || isAttractionCategory(tripOrCategory, settings);
 }
 
 export function isFutureTrip(trip) {
@@ -69,7 +347,7 @@ export function daysFromNow(dateStr) {
   today.setHours(0, 0, 0, 0);
   const d = new Date(dateStr);
   d.setHours(0, 0, 0, 0);
-  return Math.round((d - today) / (1000 * 60 * 60 * 24));
+  return Math.round((Number(d) - Number(today)) / (1000 * 60 * 60 * 24));
 }
 
 export function calcDurationMinutes(depTime, depTzOffset, arrTime, arrDayOffset, arrTzOffset) {
