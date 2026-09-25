@@ -9,6 +9,42 @@ const NUMERIC_FIELDS = [
   'arrival_day_offset',
 ];
 
+export function resolveReusableTripDistanceKm(existingDistance, reusableDistance) {
+  const hasExistingDistance = existingDistance !== undefined
+    && existingDistance !== null
+    && String(existingDistance).trim() !== '';
+  if (hasExistingDistance) return existingDistance;
+
+  const hasReusableDistance = reusableDistance !== undefined
+    && reusableDistance !== null
+    && String(reusableDistance).trim() !== '';
+  return hasReusableDistance ? reusableDistance : existingDistance;
+}
+
+export function getTripStationMatchDirection(trip, departureStation, arrivalStation) {
+  const departure = String(departureStation || '').trim().toLocaleLowerCase();
+  const arrival = String(arrivalStation || '').trim().toLocaleLowerCase();
+  if (!departure || !arrival) return null;
+
+  const tripDeparture = String(trip?.departure_station || '').trim().toLocaleLowerCase();
+  const tripArrival = String(trip?.arrival_station || '').trim().toLocaleLowerCase();
+  if (tripDeparture === departure && tripArrival === arrival) return 'same';
+  if (tripDeparture === arrival && tripArrival === departure) return 'reversed';
+  return null;
+}
+
+export function resolveReusableTripRoute(existingRoute, reusableRoute, direction = 'same') {
+  if (String(existingRoute || '').trim()) return existingRoute;
+
+  const routeNames = String(reusableRoute || '')
+    .split(/[,，]/)
+    .map(routeName => routeName.trim())
+    .filter(Boolean);
+  if (routeNames.length === 0) return existingRoute;
+  if (direction === 'reversed') routeNames.reverse();
+  return routeNames.join(', ');
+}
+
 export function serializeTripFormData(formData, { isUpdate = false } = {}) {
   const data = { ...formData };
 

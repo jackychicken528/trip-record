@@ -294,6 +294,28 @@
     color: rgb(var(--app-accent));
   }
 
+  /* Keep the legal map attribution visible without letting the mobile sheet
+     move it into the middle of the map. The map style controls already occupy
+     the top-right corner, so the top-left corner is the unobstructed mobile
+     position. */
+  @media (max-width: 767px) {
+    .trip-map .leaflet-bottom.leaflet-right {
+      top: 8px;
+      right: auto;
+      bottom: auto;
+      left: 8px;
+    }
+
+    .trip-map .leaflet-bottom.leaflet-right .leaflet-control {
+      float: left;
+      margin: 0;
+    }
+
+    .trip-map .leaflet-control-attribution {
+      border-radius: 0 8px 8px 0;
+    }
+  }
+
   .trip-list-item {
     content-visibility: auto;
     contain-intrinsic-size: 0 88px;

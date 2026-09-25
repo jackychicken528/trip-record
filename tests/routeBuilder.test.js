@@ -64,6 +64,55 @@ test('fetchGeneratedRoute sends via points to the routing provider', async () =>
   assert.match(requestedUrl, /114\.1,22\.3;114\.2,22\.4;114\.4,22\.6/);
 });
 
+test('fetchGeneratedRoute uses the app relay for the default Signal rail service', async () => {
+  const requestedUrls = [];
+  const fetchImpl = async url => {
+    requestedUrls.push(url);
+    return {
+      ok: true,
+      json: async () => ({
+        code: 'Ok',
+        routes: [{
+          geometry: { type: 'LineString', coordinates: [[13.3694, 52.5251], [9.9937, 53.5511]] },
+          distance: 280000,
+        }],
+      }),
+    };
+  };
+
+  const result = await fetchGeneratedRoute('train', [52.5251, 13.3694], [53.5511, 9.9937], fetchImpl);
+
+  assert.match(requestedUrls[0], /^\/api\/trip-record\/routing\/rail\/route\/v1\/train\//);
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(result.distanceKm, 280);
+});
+
+test('fetchGeneratedRoute falls back to Signal when the app relay is unavailable', async () => {
+  const requestedUrls = [];
+  const fetchImpl = async url => {
+    requestedUrls.push(url);
+    if (requestedUrls.length === 1) {
+      return { ok: false, status: 404 };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        code: 'Ok',
+        routes: [{
+          geometry: { type: 'LineString', coordinates: [[2.355967, 48.882554], [6.959238, 50.942583]] },
+          distance: 536572,
+        }],
+      }),
+    };
+  };
+
+  const result = await fetchGeneratedRoute('train', [48.882554, 2.355967], [50.942583, 6.959238], fetchImpl);
+
+  assert.match(requestedUrls[0], /^\/api\/trip-record\/routing\/rail\/route\/v1\/train\//);
+  assert.match(requestedUrls[1], /^https:\/\/signal\.eu\.org\/osm\/eu\/route\/v1\/train\//);
+  assert.equal(result.distanceKm, 536.572);
+});
+
 test('findViaInsertionIndex preserves waypoint order when dragging an earlier route segment', () => {
   const route = [[114.0, 22.0], [114.1, 22.1], [114.2, 22.2], [114.3, 22.3], [114.4, 22.4]];
   const vias = [[22.1, 114.1], [22.3, 114.3]];

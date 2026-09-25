@@ -15,7 +15,7 @@ import TripCard from './TripCard';
 import TripListFilter from './TripListFilter';
 import TripGroupList from './TripGroupList';
 import BatchTripEditModal from './BatchTripEditModal';
-import { getTransportFilterGroups, isFutureTrip, isTripVisibleByTransportFilters } from '../lib/tripHelpers';
+import { getTransportFilterGroups, isFutureTrip, isTripVisibleByListFilters, isTripVisibleByTransportFilters } from '../lib/tripHelpers';
 import { makeTrashUpdate } from '../lib/trashTrips';
 import { Progress } from '@/components/ui/progress';
 import {
@@ -38,12 +38,6 @@ import {
   AlertDialogTitle,
 } from './ui/alert-dialog';
 
-const DEFAULT_HIDDEN_CATEGORIES = ['住宿', '觀光'];
-const createDefaultFilters = () => ({
-  hiddenCategories: new Set(DEFAULT_HIDDEN_CATEGORIES),
-  dateFrom: '',
-  dateTo: '',
-});
 const createEmptyFilters = () => ({ hiddenCategories: new Set(), dateFrom: '', dateTo: '' });
 const ACCOMMODATION = '住宿';
 
@@ -90,6 +84,8 @@ function TripList({
   onAddTrip,
   showFuture,
   onToggle,
+  filters,
+  onFiltersChange,
   onDeleted,
   onGroupClick,
   trashedCount = 0,
@@ -108,15 +104,9 @@ function TripList({
   const [showBatchEdit, setShowBatchEdit] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [filters, setFilters] = useState(createDefaultFilters);
   const transportTypes = useMemo(() => getTransportFilterGroups(settings, trips), [settings, trips]);
 
-  const applyFilters = list => list.filter(trip => {
-    if (!isTripVisibleByTransportFilters(trip, filters.hiddenCategories, settings)) return false;
-    if (filters.dateFrom && trip.date < filters.dateFrom) return false;
-    if (filters.dateTo && trip.date > filters.dateTo) return false;
-    return true;
-  });
+  const applyFilters = list => list.filter(trip => isTripVisibleByListFilters(trip, filters, settings));
 
   const { allFuture, allPast, futureTrips, pastTrips } = useMemo(() => {
     const allFuture = [];
@@ -185,7 +175,7 @@ function TripList({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-app-panel">
-      <header className="flex-shrink-0 border-b border-app-separator/30 px-4 pb-4 pt-3 md:pt-4">
+      <header className={`${showFilter ? 'app-scrollbar min-h-0 shrink overflow-y-auto overscroll-contain' : 'flex-shrink-0'} border-b border-app-separator/30 px-4 pb-4 pt-3 md:pt-4`}>
         <div className="mb-4 flex min-h-11 items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="truncate text-[24px] font-bold tracking-[-0.025em] text-app-fg">我的行程</h1>
@@ -269,7 +259,7 @@ function TripList({
         )}
 
         {showFilter && (
-          <TripListFilter trips={trips} filters={filters} onChange={setFilters} onClose={() => setShowFilter(false)} settings={settings} transportTypes={transportTypes} />
+          <TripListFilter trips={trips} filters={filters} onChange={onFiltersChange} onClose={() => setShowFilter(false)} settings={settings} transportTypes={transportTypes} />
         )}
 
         {deleteProgress && (
@@ -323,7 +313,7 @@ function TripList({
               <p className="mt-1 max-w-60 text-[13px] text-app-secondary">{hasActiveFilters ? '目前的篩選條件沒有符合項目。' : '新增一段旅程後，它會顯示在這裡。'}</p>
               <button
                 type="button"
-                onClick={hasActiveFilters ? () => setFilters(createEmptyFilters()) : onAddTrip}
+                onClick={hasActiveFilters ? () => onFiltersChange(createEmptyFilters()) : onAddTrip}
                 className="mt-3 min-h-11 rounded-xl px-4 text-sm font-semibold text-app-accent hover:bg-app-accent/10"
               >
                 {hasActiveFilters ? '清除篩選' : '新增行程'}

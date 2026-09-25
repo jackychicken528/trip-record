@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Textarea } from '@/components/ui/textarea';
 import { calcDurationMinutes, getTransportTypes, isSpecialCategory, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { normalizeCountryCode } from '../lib/countryCodes';
+import { formatTimeInput, isValidTime, normalizeTimeInput } from '../lib/timeInput';
 import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
 
 const UNCHANGED = '__unchanged__';
@@ -75,6 +76,7 @@ const NUMERIC_FIELDS = [
   'arrival_lng',
 ];
 const DURATION_FIELDS = ['departure_time', 'departure_tz_offset', 'arrival_time', 'arrival_day_offset', 'arrival_tz_offset'];
+const TIME_FIELDS = ['departure_time', 'arrival_time'];
 
 function isFilled(value) {
   return String(value ?? '').trim() !== '';
@@ -105,8 +107,12 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
       <Input
         type={type}
         value={form[key] ?? ''}
-        onChange={e => set(key, e.target.value)}
-        placeholder={placeholder}
+        onChange={e => set(key, TIME_FIELDS.includes(key) ? formatTimeInput(e.target.value) : e.target.value)}
+        onBlur={TIME_FIELDS.includes(key) ? e => set(key, normalizeTimeInput(e.target.value)) : undefined}
+        placeholder={TIME_FIELDS.includes(key) ? (placeholder || 'HH:MM') : placeholder}
+        inputMode={TIME_FIELDS.includes(key) ? 'numeric' : undefined}
+        maxLength={TIME_FIELDS.includes(key) ? 5 : undefined}
+        pattern={TIME_FIELDS.includes(key) ? '(?:[01]\\d|2[0-3]):[0-5]\\d' : undefined}
         className={errors[key] ? inputErrCls : inputCls}
       />
       {errors[key] && <p className="mt-1 text-[12px] text-app-danger">{errors[key]}</p>}
@@ -131,8 +137,15 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
     const nextErrors = {};
     const updates = {};
 
-    TEXT_FIELDS.forEach(key => {
+    TEXT_FIELDS.filter(key => !TIME_FIELDS.includes(key)).forEach(key => {
       if (isFilled(form[key])) updates[key] = form[key];
+    });
+
+    TIME_FIELDS.forEach(key => {
+      if (!isFilled(form[key])) return;
+      const value = normalizeTimeInput(form[key]);
+      if (!isValidTime(value)) nextErrors[key] = '請使用 24 小時格式 HH:MM（例如 09:30）';
+      else updates[key] = value;
     });
 
     if (form.category !== UNCHANGED) {

@@ -36,6 +36,30 @@ test('shouldFitAllTrips allows initial and unfocused data-driven fits', () => {
   );
 });
 
+test('shouldFitAllTrips does not refit after the initial view has been established', () => {
+  assert.equal(
+    shouldFitAllTrips({
+      focusedTrip: null,
+      previousFocusedTripId: null,
+      resetSignalChanged: false,
+      hasFittedInitialView: true,
+    }),
+    false,
+  );
+});
+
+test('shouldFitAllTrips preserves a map position chosen before route data loads', () => {
+  assert.equal(
+    shouldFitAllTrips({
+      focusedTrip: null,
+      previousFocusedTripId: null,
+      resetSignalChanged: false,
+      hasUserInteracted: true,
+    }),
+    false,
+  );
+});
+
 test('shouldFitAllTrips never fits all trips while a trip is focused', () => {
   assert.equal(
     shouldFitAllTrips({

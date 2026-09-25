@@ -1,4 +1,6 @@
 const env = /** @type {Record<string, string | undefined>} */ (/** @type {any} */ (import.meta).env || {});
+const DEFAULT_RAIL_ROUTING_URL = 'https://signal.eu.org/osm/eu/route/v1';
+const RAIL_ROUTING_PROXY_PREFIX = '/api/trip-record/routing/rail/route/v1';
 
 export const ROUTE_MODES = {
   road: {
@@ -11,7 +13,7 @@ export const ROUTE_MODES = {
     label: '鐵路',
     profile: 'train',
     provider: 'signal.eu.org / OSRM',
-    serviceUrl: env.VITE_RAIL_ROUTING_URL || 'https://signal.eu.org/osm/eu/route/v1',
+    serviceUrl: env.VITE_RAIL_ROUTING_URL || DEFAULT_RAIL_ROUTING_URL,
   },
   custom: {
     label: '自訂繪製',
@@ -48,6 +50,17 @@ export function buildRoutingUrl(mode, startPoint, endPoint, viaPoints = []) {
   return `${baseUrl}/${config.profile}/${coordinates}?${params}`;
 }
 
+function buildRailRoutingProxyUrl(url) {
+  if (!url.startsWith(`${DEFAULT_RAIL_ROUTING_URL}/`)) return null;
+  return `${RAIL_ROUTING_PROXY_PREFIX}/${url.slice(DEFAULT_RAIL_ROUTING_URL.length + 1)}`;
+}
+
+async function requestGeneratedRoute(url, request) {
+  const response = await request(url, { headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`路線服務暫時無法使用（${response.status}）。`);
+  return response.json();
+}
+
 export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsOrFetch = [], fetchImpl = fetch) {
   // Keep the previous four-argument form working for callers that inject fetch.
   const viaPoints = typeof viaPointsOrFetch === 'function' ? [] : viaPointsOrFetch;
@@ -55,10 +68,22 @@ export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsO
   const url = buildRoutingUrl(mode, startPoint, endPoint, viaPoints);
   if (!url) throw new Error('請先設定有效的起點和終點。');
 
-  const response = await request(url, { headers: { Accept: 'application/json' } });
-  if (!response.ok) throw new Error(`路線服務暫時無法使用（${response.status}）。`);
-
-  const payload = await response.json();
+  const proxyUrl = mode === 'train' ? buildRailRoutingProxyUrl(url) : null;
+  let payload;
+  if (proxyUrl) {
+    try {
+      payload = await requestGeneratedRoute(proxyUrl, request);
+    } catch {
+      try {
+        payload = await requestGeneratedRoute(url, request);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        throw new Error('無法連線至鐵路路線服務，請稍後再試。');
+      }
+    }
+  } else {
+    payload = await requestGeneratedRoute(url, request);
+  }
   const route = payload.routes?.[0];
   const coordinates = route?.geometry?.coordinates;
   if (payload.code !== 'Ok' || !Array.isArray(coordinates) || coordinates.length < 2) {

@@ -12,7 +12,13 @@ import { lookupStationCoordinates } from '../lib/locationLookup';
 import { normalizeCountryCode } from '../lib/countryCodes';
 import { findReusablePlaceCoordinates, normalizePlaceName } from '../lib/placeCoordinateReuse';
 import { createGeneratedRouteFileName, resolveTripDistanceKm, ROUTE_MODES } from '../lib/routeBuilder';
-import { serializeTripFormData } from '../lib/tripFormData';
+import { formatTimeInput, isValidTime, normalizeTimeInput } from '../lib/timeInput';
+import {
+  getTripStationMatchDirection,
+  resolveReusableTripDistanceKm,
+  resolveReusableTripRoute,
+  serializeTripFormData,
+} from '../lib/tripFormData';
 import PlaceLocationPickerModal from './PlaceLocationPickerModal';
 import RouteBuilderModal from './RouteBuilderModal';
 import FormSection from './design/FormSection';
@@ -75,23 +81,35 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     }
   }, []);
 
-  // Find existing trips with same route that have a KML
-  const similarKmlTrips = trips.filter(t => {
-    if (!t.kml_url || t.id === trip?.id) return false;
-    const dep = form.departure_station?.trim().toLowerCase();
-    const arr = form.arrival_station?.trim().toLowerCase();
-    if (!dep || !arr) return false;
-    const tDep = t.departure_station?.trim().toLowerCase();
-    const tArr = t.arrival_station?.trim().toLowerCase();
-    return (tDep === dep && tArr === arr) || (tDep === arr && tArr === dep);
-  });
+  const matchingStationTrips = trips
+    .filter(t => t.id !== trip?.id)
+    .map(t => ({
+      trip: t,
+      direction: getTripStationMatchDirection(t, form.departure_station, form.arrival_station),
+    }))
+    .filter(match => match.direction);
 
-  // Auto-reuse KML when stations match and no KML set yet
+  // Auto-reuse missing route data when both stations match an existing trip.
   useEffect(() => {
-    if (!isSpecial && !form.kml_url && similarKmlTrips.length > 0) {
-      set('kml_url', similarKmlTrips[0].kml_url);
-      setAutoReusedFrom(similarKmlTrips[0]);
-    }
+    if (isSpecial || matchingStationTrips.length === 0) return;
+
+    const reusableKmlMatch = matchingStationTrips.find(match => match.trip.kml_url);
+    const reusableRouteMatch = matchingStationTrips.find(match => String(match.trip.route || '').trim());
+    if (!reusableKmlMatch && !reusableRouteMatch) return;
+
+    setForm(previous => ({
+      ...previous,
+      ...(previous.kml_url || !reusableKmlMatch ? {} : {
+        kml_url: reusableKmlMatch.trip.kml_url,
+        kml_file_name: previous.kml_file_name || reusableKmlMatch.trip.kml_file_name || '',
+        kml_stored_file_name: previous.kml_stored_file_name || reusableKmlMatch.trip.kml_stored_file_name || '',
+        distance_km: resolveReusableTripDistanceKm(previous.distance_km, reusableKmlMatch.trip.distance_km),
+      }),
+      route: reusableRouteMatch
+        ? resolveReusableTripRoute(previous.route, reusableRouteMatch.trip.route, reusableRouteMatch.direction)
+        : previous.route,
+    }));
+    if (reusableKmlMatch) setAutoReusedFrom(reusableKmlMatch.trip);
   }, [form.departure_station, form.arrival_station]);
 
   const autoFillCoords = useCallback(async () => {
@@ -239,6 +257,11 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     if (form.departure_country && !normalizeCountryCode(form.departure_country)) errs.departure_country = '請填入 2 字母國家代碼';
     if (form.arrival_country && !normalizeCountryCode(form.arrival_country)) errs.arrival_country = '請填入 2 字母國家代碼';
     if (form.fare_currency && !normalizeCurrencyCode(form.fare_currency)) errs.fare_currency = '請填入 3 字母貨幣代碼';
+    ['departure_time', 'arrival_time'].forEach(key => {
+      if (form[key] && !isValidTime(normalizeTimeInput(form[key]))) {
+        errs[key] = '請使用 24 小時格式 HH:MM（例如 09:30）';
+      }
+    });
     return errs;
   };
 
@@ -364,6 +387,8 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     setSaving(true);
     try {
       const data = /** @type {any} */ ({ ...form });
+      data.departure_time = normalizeTimeInput(data.departure_time);
+      data.arrival_time = normalizeTimeInput(data.arrival_time);
       // For special categories, set departure/arrival station to service_name to satisfy entity requirements
       if (isSpecial) {
         data.departure_station = form.service_name;
@@ -410,15 +435,20 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   const field = (label, key, type = 'text', placeholder = '', required = false) => {
     const inputId = `trip-${key}`;
     const errorId = `${inputId}-error`;
+    const isTime = type === 'time';
     return (
       <div className="space-y-1.5">
         <Label htmlFor={inputId}>{label}{required && <span className="ml-1 text-app-danger" aria-hidden="true">＊</span>}</Label>
         <Input
           id={inputId}
-          type={type}
+          type={isTime ? 'text' : type}
           value={form[key] ?? ''}
-          onChange={event => set(key, event.target.value)}
-          placeholder={placeholder}
+          onChange={event => set(key, isTime ? formatTimeInput(event.target.value) : event.target.value)}
+          onBlur={isTime ? event => set(key, normalizeTimeInput(event.target.value)) : undefined}
+          placeholder={isTime ? (placeholder || 'HH:MM') : placeholder}
+          inputMode={isTime ? 'numeric' : undefined}
+          maxLength={isTime ? 5 : undefined}
+          pattern={isTime ? '(?:[01]\\d|2[0-3]):[0-5]\\d' : undefined}
           required={required}
           aria-invalid={Boolean(errors[key])}
           aria-describedby={errors[key] ? errorId : undefined}
@@ -605,14 +635,42 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="trip-departure_time">出發時間</Label>
-                      <Input id="trip-departure_time" type="time" value={form.departure_time || ''} onChange={event => set('departure_time', event.target.value)} />
+                      <Input
+                        id="trip-departure_time"
+                        type="text"
+                        value={form.departure_time || ''}
+                        onChange={event => set('departure_time', formatTimeInput(event.target.value))}
+                        onBlur={event => set('departure_time', normalizeTimeInput(event.target.value))}
+                        placeholder="HH:MM"
+                        inputMode="numeric"
+                        maxLength={5}
+                        pattern="(?:[01]\\d|2[0-3]):[0-5]\\d"
+                        aria-invalid={Boolean(errors.departure_time)}
+                        aria-describedby={errors.departure_time ? 'trip-departure_time-error' : undefined}
+                        className={errors.departure_time ? inputErrorClass : inputClass}
+                      />
+                      {errors.departure_time && <p id="trip-departure_time-error" role="alert" className="text-[12px] text-app-danger">{errors.departure_time}</p>}
                     </div>
                     {field('出發 UTC 偏移', 'departure_tz_offset', 'number', '例：8')}
                   </div>
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="trip-arrival_time">到達時間</Label>
-                      <Input id="trip-arrival_time" type="time" value={form.arrival_time || ''} onChange={event => set('arrival_time', event.target.value)} />
+                      <Input
+                        id="trip-arrival_time"
+                        type="text"
+                        value={form.arrival_time || ''}
+                        onChange={event => set('arrival_time', formatTimeInput(event.target.value))}
+                        onBlur={event => set('arrival_time', normalizeTimeInput(event.target.value))}
+                        placeholder="HH:MM"
+                        inputMode="numeric"
+                        maxLength={5}
+                        pattern="(?:[01]\\d|2[0-3]):[0-5]\\d"
+                        aria-invalid={Boolean(errors.arrival_time)}
+                        aria-describedby={errors.arrival_time ? 'trip-arrival_time-error' : undefined}
+                        className={errors.arrival_time ? inputErrorClass : inputClass}
+                      />
+                      {errors.arrival_time && <p id="trip-arrival_time-error" role="alert" className="text-[12px] text-app-danger">{errors.arrival_time}</p>}
                     </div>
                     {field('抵達日偏移', 'arrival_day_offset', 'number', '例：1')}
                     {field('到達 UTC 偏移', 'arrival_tz_offset', 'number', '例：9')}

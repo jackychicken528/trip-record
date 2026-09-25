@@ -6,6 +6,8 @@ const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'T
 const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES];
 const SESSION_COOKIE = 'trip_record_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+const DEFAULT_RAIL_ROUTING_URL = 'https://signal.eu.org/osm/eu/route/v1';
+const RAIL_ROUTING_PROXY_PATTERN = /^\/api\/trip-record\/routing\/rail\/route\/v1\/train\/([^/]+)$/;
 
 function sendJson(res, status, data) {
   res.statusCode = status;
@@ -114,6 +116,35 @@ function rewriteSharedFileUrls(record, token) {
 
 function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
+}
+
+function buildRailRoutingUpstreamUrl(requestUrl) {
+  const match = RAIL_ROUTING_PROXY_PATTERN.exec(requestUrl.pathname);
+  if (!match) return null;
+
+  let coordinateText;
+  try {
+    coordinateText = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  const points = coordinateText.split(';');
+  if (points.length < 2 || points.length > 50) return null;
+  const validCoordinates = points.every((point) => {
+    if (!/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(point)) return false;
+    const [lng, lat] = point.split(',').map(Number);
+    return Number.isFinite(lng) && Number.isFinite(lat)
+      && lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
+  });
+  if (!validCoordinates) return null;
+
+  const params = new URLSearchParams({
+    overview: requestUrl.searchParams.get('overview') === 'simplified' ? 'simplified' : 'full',
+    geometries: 'geojson',
+    alternatives: 'false',
+    steps: 'false',
+  });
+  return `${DEFAULT_RAIL_ROUTING_URL}/train/${coordinateText}?${params}`;
 }
 
 function parseFirstJsonObject(text) {
@@ -410,6 +441,33 @@ export function tripRecordStoragePlugin() {
     }
 
     try {
+      if (requestUrl.pathname.startsWith('/api/trip-record/routing/rail/')) {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const upstreamUrl = buildRailRoutingUpstreamUrl(requestUrl);
+        if (!upstreamUrl) {
+          sendJson(res, 400, { error: 'Invalid rail routing request' });
+          return;
+        }
+
+        try {
+          const upstream = await fetch(upstreamUrl, {
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(45000),
+          });
+          const body = await upstream.text();
+          res.statusCode = upstream.status;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(body);
+        } catch (error) {
+          sendJson(res, 502, { error: error.message || 'Rail routing service unavailable' });
+        }
+        return;
+      }
+
       const parts = requestUrl.pathname
         .replace(/^\/api\/trip-record\/?/, '')
         .split('/')

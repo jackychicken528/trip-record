@@ -412,6 +412,16 @@ function FitBounds({ boundsKey, focusedTrip, resetSignal, viewportInsets }) {
   const map = useMap();
   const previousFocusedTripId = useRef(null);
   const previousResetSignal = useRef(resetSignal);
+  const hasFittedInitialView = useRef(false);
+  const hasUserInteracted = useRef(false);
+
+  useEffect(() => {
+    const markUserInteraction = () => {
+      hasUserInteracted.current = true;
+    };
+    map.on('zoomstart dragstart', markUserInteraction);
+    return () => map.off('zoomstart dragstart', markUserInteraction);
+  }, [map]);
 
   useEffect(() => {
     const nextFocusedTripId = focusedTrip?.id || null;
@@ -420,6 +430,8 @@ function FitBounds({ boundsKey, focusedTrip, resetSignal, viewportInsets }) {
       focusedTrip,
       previousFocusedTripId: previousFocusedTripId.current,
       resetSignalChanged,
+      hasFittedInitialView: hasFittedInitialView.current,
+      hasUserInteracted: hasUserInteracted.current,
     });
 
     previousFocusedTripId.current = nextFocusedTripId;
@@ -431,6 +443,8 @@ function FitBounds({ boundsKey, focusedTrip, resetSignal, viewportInsets }) {
       : [];
     if (points.length >= 2) map.fitBounds(points, fitOptions(viewportInsets, 20));
     else if (points.length === 1) map.setView(points[0], 6, { animate: false });
+    else return;
+    hasFittedInitialView.current = true;
   }, [boundsKey, focusedTrip, map, resetSignal, viewportInsets.bottom, viewportInsets.left, viewportInsets.right, viewportInsets.top]);
   return null;
 }

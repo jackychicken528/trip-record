@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getMapStyleForTheme,
   normalizeThemePreference,
   resolveThemePreference,
 } from '../src/lib/theme.js';
@@ -20,4 +21,9 @@ test('system theme resolves from the current appearance', () => {
   assert.equal(resolveThemePreference('system', false), 'light');
   assert.equal(resolveThemePreference('light', true), 'light');
   assert.equal(resolveThemePreference('dark', false), 'dark');
+});
+
+test('resolved appearance maps to the synchronized map style', () => {
+  assert.equal(getMapStyleForTheme('light'), 'plain');
+  assert.equal(getMapStyleForTheme('dark'), 'dark');
 });

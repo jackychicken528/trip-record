@@ -7,9 +7,15 @@ import { Textarea } from '@/components/ui/textarea';
 import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
 import { fillAirportCoordinatesForTrip } from '../lib/locationLookup';
 import { findDuplicateTrips } from '../lib/importDuplicate';
-import { parseTextImportLine } from '../lib/textImport';
+import { parseTextImportText } from '../lib/textImport';
 import { formatFare } from '../lib/tripHelpers';
 import { filterActiveTrips } from '../lib/trashTrips';
+
+function hasRouteCoordinates(trip) {
+  return ['departure_lat', 'departure_lng', 'arrival_lat', 'arrival_lng']
+    .every(field => trip?.[field] !== '' && trip?.[field] !== null
+      && trip?.[field] !== undefined && Number.isFinite(Number(trip[field])));
+}
 
 export default function TextImportModal({ existingTrips = [], onClose, onImported }) {
   const [text, setText] = useState('');
@@ -26,15 +32,11 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
     setError('');
     setProgress(null);
     try {
-      const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
-      const parsed = [];
-      setProgress({ label: '解析行程', current: 0, total: lines.length });
-      for (let i = 0; i < lines.length; i++) {
-        const trip = parseTextImportLine(lines[i]);
-        if (trip) parsed.push(fillAirportCoordinatesForTrip(trip));
-        setProgress({ label: '解析行程', current: i + 1, total: lines.length });
-        if (i % 20 === 0) await new Promise(resolve => requestAnimationFrame(resolve));
-      }
+      setProgress({ label: '解析行程', current: 0, total: 1 });
+      const parsed = parseTextImportText(text).map(trip => (
+        hasRouteCoordinates(trip) ? trip : fillAirportCoordinatesForTrip(trip)
+      ));
+      setProgress({ label: '解析行程', current: 1, total: 1 });
       const baselineTrips = existingTrips.length > 0 ? existingTrips : filterActiveTrips(await db.entities.Trip.list('-date'));
       const { unique, duplicates } = findDuplicateTrips(parsed, baselineTrips);
       setPreview(unique);
@@ -82,7 +84,7 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
   );
 
   return (
-    <ResponsiveTaskSurface title="文字匯入" description="貼上試算表或舊版格式，每行代表一筆行程。" onClose={onClose} size="md" busy={importing} footer={footer} bodyClassName="p-4 sm:p-5">
+    <ResponsiveTaskSurface title="文字匯入" description="貼上試算表、舊版格式、Eurail JSON 或 Jorudan 轉乘結果。" onClose={onClose} size="md" busy={importing} footer={footer} bodyClassName="p-4 sm:p-5">
       {done ? (
         <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
           <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-success/12 text-app-success"><CheckCircle2 className="h-6 w-6" aria-hidden="true" /></span>
@@ -93,7 +95,7 @@ export default function TextImportModal({ existingTrips = [], onClose, onImporte
         <div className="space-y-4">
           {error && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] leading-relaxed text-app-danger">{error}</p>}
           <div className="rounded-2xl bg-app-fg/[0.045] p-4 text-[12px] leading-relaxed text-app-secondary">
-            <p>支援交通、住宿與觀光格式。欄位以 Tab 分隔；交通站名後可加入 2 字母國家代碼。</p>
+            <p>支援交通、住宿與觀光格式。欄位以 Tab 分隔；也可直接貼上 Eurail timetable JSON 或 Jorudan 轉乘文字。Jorudan 的「降車不要」連續路段會合併為一筆行程。</p>
             <details className="mt-2">
               <summary className="min-h-9 cursor-pointer font-semibold text-app-accent">查看格式範例</summary>
               <div className="mt-2 space-y-2 overflow-x-auto">

@@ -27,6 +27,7 @@ import { Slider } from '../components/ui/slider';
 import { Switch } from '../components/ui/switch';
 import { useAuth } from '@/lib/AuthContext';
 import { useTheme } from '@/lib/ThemeContext';
+import { getMapStyleForTheme } from '@/lib/theme';
 import { DEFAULT_TRANSPORT_TYPES, MAP_STYLE_LABELS, flattenTransportTypes, getTransportTypes } from '../lib/tripHelpers';
 import { DEFAULT_STATION_CLUSTER_DISTANCE_METERS } from '../lib/stationClustering';
 
@@ -88,7 +89,7 @@ function SaveStatus({ status }) {
 
 export default function Settings() {
   const { user, logout } = useAuth();
-  const { preference, setPreference } = useTheme();
+  const { preference, resolvedTheme, setPreference } = useTheme();
   const [settings, setSettings] = useState(null);
   const [mapStyle, setMapStyle] = useState('dark');
   const [lineWidth, setLineWidth] = useState(3);
@@ -148,6 +149,10 @@ export default function Settings() {
   useEffect(() => {
     setPreference(theme);
   }, [theme, setPreference]);
+
+  useEffect(() => {
+    if (hydrated) setMapStyle(getMapStyleForTheme(resolvedTheme));
+  }, [hydrated, resolvedTheme]);
 
   useEffect(() => {
     if (!hydrated) return undefined;

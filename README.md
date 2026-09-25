@@ -70,7 +70,9 @@ The trip form keeps the original KML/GeoJSON upload control and also provides a 
 
 Generated routes are serialized as GeoJSON and uploaded through the same storage adapter as manually uploaded route files. The generated file URL and filenames are stored in `kml_url`, `kml_file_name`, and `kml_stored_file_name`; route endpoints and distance are copied into the trip record.
 
-The default public route and geocoding services are best-effort and unsuitable for heavy traffic. Override `VITE_ROAD_ROUTING_URL`, `VITE_RAIL_ROUTING_URL`, and `VITE_NOMINATIM_URL` with approved or self-hosted instances for production deployments.
+The default public route and geocoding services are best-effort and unsuitable for heavy traffic. Default Signal rail requests use a validated same-origin relay to avoid browser connection failures, with a direct Signal request as the fallback. Override `VITE_ROAD_ROUTING_URL`, `VITE_RAIL_ROUTING_URL`, and `VITE_NOMINATIM_URL` with approved or self-hosted instances for production deployments.
+
+Set `VITE_CARTO_BASEMAP_KEY` in `.env.local` to enable the CARTO dark and plain raster basemaps without the API-key watermark. CARTO and OpenStreetMap attribution remains visible on the map.
 
 IndexedDB is now only a fallback when the server API is unavailable, or when `VITE_DISABLE_SERVER_STORAGE=true`.
 

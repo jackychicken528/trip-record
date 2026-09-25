@@ -12,6 +12,10 @@ export function resolveThemePreference(preference, systemDark = false) {
   return normalized;
 }
 
+export function getMapStyleForTheme(resolvedTheme) {
+  return resolvedTheme === 'dark' ? 'dark' : 'plain';
+}
+
 function systemPrefersDark() {
   return typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&

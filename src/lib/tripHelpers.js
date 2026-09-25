@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 export const DEFAULT_CATEGORIES = [
   { name: '航空', color: '#60a5fa', icon: 'plane', is_default: true },
   { name: '新幹線', color: '#f472b6', icon: 'train-fast', is_default: true },
@@ -64,10 +66,19 @@ export const DEFAULT_TRANSPORT_TYPES = [
   })),
 }));
 
+const CARTO_BASEMAP_KEY = import.meta.env?.VITE_CARTO_BASEMAP_KEY?.trim();
+
+function cartoRasterTiles(style) {
+  const tileUrl = `https://{s}.basemaps.cartocdn.com/${style}/{z}/{x}/{y}{r}.png`;
+  return CARTO_BASEMAP_KEY
+    ? `${tileUrl}?key=${encodeURIComponent(CARTO_BASEMAP_KEY)}`
+    : tileUrl;
+}
+
 export const MAP_STYLES = {
   default: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-  dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-  plain: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  dark: cartoRasterTiles('dark_all'),
+  plain: cartoRasterTiles('light_all'),
   satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 };
 
@@ -307,6 +318,13 @@ export function getTripTransportFilterKeys(trip, settings) {
 export function isTripVisibleByTransportFilters(trip, hiddenKeys, settings) {
   const hidden = hiddenKeys instanceof Set ? hiddenKeys : new Set(hiddenKeys || []);
   return getTripTransportFilterKeys(trip, settings).every(key => !hidden.has(key));
+}
+
+export function isTripVisibleByListFilters(trip, filters = {}, settings) {
+  if (!isTripVisibleByTransportFilters(trip, filters.hiddenCategories, settings)) return false;
+  if (filters.dateFrom && trip.date < filters.dateFrom) return false;
+  if (filters.dateTo && trip.date > filters.dateTo) return false;
+  return true;
 }
 
 export function getCategories(settings) {

@@ -5,11 +5,11 @@ import { GripHorizontal, Maximize2 } from 'lucide-react';
 import TripList from '../components/TripList';
 import TripMap from '../components/TripMap';
 import MapStylePicker from '../components/MapStylePicker';
-import MapFilter from '../components/MapFilter';
-import { getTransportFilterGroups, getTripTransportType, isFutureTrip, isTripVisibleByTransportFilters, calcDurationMinutes } from '../lib/tripHelpers';
+import { getTripTransportType, isFutureTrip, isTripVisibleByListFilters, calcDurationMinutes } from '../lib/tripHelpers';
 import { filterActiveTrips, filterTrashedTrips } from '../lib/trashTrips';
 import TripDetail from '../components/TripDetail';
-import { setTheme } from '../lib/theme';
+import { getMapStyleForTheme, setTheme } from '../lib/theme';
+import { useTheme } from '../lib/ThemeContext';
 import {
   clampPanelWidth,
   getMapViewportInsets,
@@ -24,6 +24,12 @@ const TextImportModal = lazy(() => import('../components/TextImportModal'));
 const DataPortalModal = lazy(() => import('../components/DataPortalModal'));
 const TripGroupModal = lazy(() => import('../components/TripGroupModal'));
 const TrashBinModal = lazy(() => import('../components/TrashBinModal'));
+
+const createDefaultTripFilters = () => ({
+  hiddenCategories: new Set(['住宿', '觀光']),
+  dateFrom: '',
+  dateTo: '',
+});
 
 function recordVersion(record) {
   if (!record) return '';
@@ -76,6 +82,7 @@ function decorateTripTransportIds(trip, settings) {
 }
 
 export default function Home() {
+  const { resolvedTheme } = useTheme();
   const [trips, setTrips] = useState([]);
   const [trashedTrips, setTrashedTrips] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -98,13 +105,13 @@ export default function Home() {
   const tripVersionRef = useRef(null);
   const trashedVersionRef = useRef(null);
   const settingsVersionRef = useRef(null);
-  const [mapStyle, setMapStyle] = useState(() => document.documentElement.dataset.theme === 'light' ? 'plain' : 'dark');
+  const [mapStyle, setMapStyle] = useState(() => getMapStyleForTheme(resolvedTheme));
   const [showFuture, setShowFuture] = useState(true);
   const [showTextImport, setShowTextImport] = useState(false);
   const [showDataPortal, setShowDataPortal] = useState(false);
   const [showTrashBin, setShowTrashBin] = useState(false);
   const [activeGroupName, setActiveGroupName] = useState(null);
-  const [hiddenCategories, setHiddenCategories] = useState(new Set());
+  const [tripFilters, setTripFilters] = useState(createDefaultTripFilters);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [mobilePanelMode, setMobilePanelMode] = useState('half');
@@ -127,6 +134,10 @@ export default function Home() {
     panelWidthRef.current = panelWidth;
     window.localStorage.setItem('trip-list-width', String(panelWidth));
   }, [panelWidth]);
+
+  useEffect(() => {
+    setMapStyle(getMapStyleForTheme(resolvedTheme));
+  }, [resolvedTheme]);
 
   const loadData = useCallback(async () => {
     if (loadingData.current) return;
@@ -198,13 +209,7 @@ export default function Home() {
         if (s && !settingsApplied.current) {
           settingsApplied.current = true;
           if (s.theme) {
-            const preference = setTheme(s.theme);
-            const resolvedTheme = preference === 'system'
-              ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-              : preference;
-            setMapStyle(resolvedTheme === 'light' ? 'plain' : (s.map_style || 'dark'));
-          } else if (s.map_style) {
-            setMapStyle(s.map_style);
+            setTheme(s.theme);
           }
         }
       }
@@ -372,10 +377,9 @@ export default function Home() {
     loadData();
   }, [loadData]);
 
-  const transportTypes = useMemo(() => getTransportFilterGroups(settings, trips), [settings, trips]);
   const mapTrips = useMemo(() => trips
     .filter(t => showFuture ? isFutureTrip(t) : !isFutureTrip(t))
-    .filter(t => isTripVisibleByTransportFilters(t, hiddenCategories, settings)), [hiddenCategories, settings, showFuture, trips]);
+    .filter(t => isTripVisibleByListFilters(t, tripFilters, settings)), [settings, showFuture, tripFilters, trips]);
   const inspectorOpen = Boolean(detailTrip || showForm);
   const inspectorWidth = inspectorOpen ? (showForm ? 520 : 440) : 0;
   const inspectorAdjacent = !isMobile && inspectorOpen && viewportWidth >= 1280;
@@ -424,7 +428,6 @@ export default function Home() {
         aria-label="地圖控制"
       >
         <MapStylePicker value={mapStyle} onChange={setMapStyle} />
-        <MapFilter trips={trips} transportTypes={transportTypes} hiddenCategories={hiddenCategories} onChange={setHiddenCategories} settings={settings} />
         <IconButton label="縮放至全部行程" onClick={handleFitAllTrips}>
           <Maximize2 className="h-[18px] w-[18px]" aria-hidden="true" />
         </IconButton>
@@ -478,6 +481,8 @@ export default function Home() {
             onAddTrip={handleAddTrip}
             showFuture={showFuture}
             onToggle={setShowFuture}
+            filters={tripFilters}
+            onFiltersChange={setTripFilters}
             onDeleted={loadData}
             onGroupClick={setActiveGroupName}
             trashedCount={trashedTrips.length}
