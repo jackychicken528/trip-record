@@ -353,11 +353,27 @@ export function isSpecialCategory(tripOrCategory, settings) {
   return isAccommodationCategory(tripOrCategory, settings) || isAttractionCategory(tripOrCategory, settings);
 }
 
-export function isFutureTrip(trip) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const tripDate = new Date(trip.date);
-  return tripDate >= today;
+export function isFutureTrip(trip, now = Date.now()) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(trip.date || ''));
+  if (!date) return false;
+  const [, year, month, day] = date.map(Number);
+  const dayOffset = Number(trip.arrival_day_offset) || 0;
+  const time = /^(\d{2}):(\d{2})$/.exec(String(trip.arrival_time || ''));
+  const hasArrivalTime = time && Number(time[1]) < 24 && Number(time[2]) < 60;
+  const hours = hasArrivalTime ? Number(time[1]) : 23;
+  const minutes = hasArrivalTime ? Number(time[2]) : 59;
+  const seconds = hasArrivalTime ? 0 : 59;
+  const milliseconds = hasArrivalTime ? 0 : 999;
+  const offset = trip.arrival_tz_offset;
+  const hasOffset = offset !== undefined && offset !== null
+    && String(offset).trim() !== '' && Number.isFinite(Number(offset));
+  // Explicit offsets describe the arrival station's clock. Without one,
+  // interpret the stored wall-clock time in the browser's local timezone.
+  const end = hasOffset
+    ? Date.UTC(year, month - 1, day + dayOffset, hours, minutes, seconds, milliseconds)
+      - Number(offset) * 60 * 60 * 1000
+    : new Date(year, month - 1, day + dayOffset, hours, minutes, seconds, milliseconds).getTime();
+  return end >= now;
 }
 
 export function daysFromNow(dateStr) {

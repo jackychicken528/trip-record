@@ -27,6 +27,25 @@ test('buildRoutingUrl includes ordered via points between the endpoints', () => 
   assert.match(url, /\/driving\/114\.1,22\.3;114\.2,22\.4;114\.3,22\.5;114\.4,22\.6\?/);
 });
 
+test('buildRoutingUrl uses the BRouter rail API with the sample route and ordered waypoints', () => {
+  const url = new URL(buildRoutingUrl(
+    'train',
+    [51.459409, -0.97229],
+    [52.477697, -1.899154],
+    [[52.38737, -1.52298]],
+  ));
+  assert.equal(url.origin + url.pathname, 'https://brouter.de/brouter');
+  assert.equal(url.searchParams.get('lonlats'), '-0.97229,51.459409|-1.52298,52.38737|-1.899154,52.477697');
+  assert.equal(url.searchParams.get('profile'), 'rail');
+  assert.equal(url.searchParams.get('format'), 'geojson');
+  assert.equal(url.searchParams.get('alternativeidx'), '0');
+});
+
+test('buildRoutingUrl rejects invalid rail endpoints and via points', () => {
+  assert.equal(buildRoutingUrl('train', [91, 1], [52, -1]), null);
+  assert.equal(buildRoutingUrl('train', [51, -1], [52, -1], [[51.5, 181]]), null);
+});
+
 test('fetchGeneratedRoute returns GeoJSON coordinates and kilometres', async () => {
   const fetchImpl = async () => ({
     ok: true,
@@ -39,7 +58,7 @@ test('fetchGeneratedRoute returns GeoJSON coordinates and kilometres', async () 
       }],
     }),
   });
-  const result = await fetchGeneratedRoute('train', [22.3, 114.1], [22.4, 114.2], fetchImpl);
+  const result = await fetchGeneratedRoute('road', [22.3, 114.1], [22.4, 114.2], fetchImpl);
   assert.equal(result.distanceKm, 12.345);
   assert.equal(result.durationSeconds, 900);
   assert.deepEqual(result.coordinates[1], [114.2, 22.4]);
@@ -64,17 +83,21 @@ test('fetchGeneratedRoute sends via points to the routing provider', async () =>
   assert.match(requestedUrl, /114\.1,22\.3;114\.2,22\.4;114\.4,22\.6/);
 });
 
-test('fetchGeneratedRoute uses the app relay for the default Signal rail service', async () => {
+test('fetchGeneratedRoute uses the BRouter relay and converts elevation and metric strings', async () => {
   const requestedUrls = [];
   const fetchImpl = async url => {
     requestedUrls.push(url);
     return {
       ok: true,
       json: async () => ({
-        code: 'Ok',
-        routes: [{
-          geometry: { type: 'LineString', coordinates: [[13.3694, 52.5251], [9.9937, 53.5511]] },
-          distance: 280000,
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [13.3694, 52.5251] },
+        }, {
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: [[13.3694, 52.5251, 35], [9.9937, 53.5511, 10]] },
+          properties: { 'track-length': '280000', 'total-time': '12681' },
         }],
       }),
     };
@@ -82,12 +105,15 @@ test('fetchGeneratedRoute uses the app relay for the default Signal rail service
 
   const result = await fetchGeneratedRoute('train', [52.5251, 13.3694], [53.5511, 9.9937], fetchImpl);
 
-  assert.match(requestedUrls[0], /^\/api\/trip-record\/routing\/rail\/route\/v1\/train\//);
+  assert.match(requestedUrls[0], /^\/api\/trip-record\/routing\/rail\/brouter\?/);
   assert.equal(requestedUrls.length, 1);
   assert.equal(result.distanceKm, 280);
+  assert.equal(result.durationSeconds, 12681);
+  assert.equal(result.provider, 'BRouter');
+  assert.deepEqual(result.coordinates, [[13.3694, 52.5251], [9.9937, 53.5511]]);
 });
 
-test('fetchGeneratedRoute falls back to Signal when the app relay is unavailable', async () => {
+test('fetchGeneratedRoute falls back to BRouter when the app relay is unavailable', async () => {
   const requestedUrls = [];
   const fetchImpl = async url => {
     requestedUrls.push(url);
@@ -97,10 +123,11 @@ test('fetchGeneratedRoute falls back to Signal when the app relay is unavailable
     return {
       ok: true,
       json: async () => ({
-        code: 'Ok',
-        routes: [{
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
           geometry: { type: 'LineString', coordinates: [[2.355967, 48.882554], [6.959238, 50.942583]] },
-          distance: 536572,
+          properties: { 'track-length': '536572' },
         }],
       }),
     };
@@ -108,9 +135,76 @@ test('fetchGeneratedRoute falls back to Signal when the app relay is unavailable
 
   const result = await fetchGeneratedRoute('train', [48.882554, 2.355967], [50.942583, 6.959238], fetchImpl);
 
-  assert.match(requestedUrls[0], /^\/api\/trip-record\/routing\/rail\/route\/v1\/train\//);
-  assert.match(requestedUrls[1], /^https:\/\/signal\.eu\.org\/osm\/eu\/route\/v1\/train\//);
+  assert.match(requestedUrls[0], /^\/api\/trip-record\/routing\/rail\/brouter\?/);
+  assert.match(requestedUrls[1], /^https:\/\/brouter\.de\/brouter\?/);
+  assert.equal(requestedUrls[0].split('?')[1], requestedUrls[1].split('?')[1]);
   assert.equal(result.distanceKm, 536.572);
+  assert.equal(result.durationSeconds, null);
+});
+
+test('fetchGeneratedRoute sends every rail via point in order and exports BRouter metadata', async () => {
+  const coordinates = [[-0.97229, 51.459409], [-1.52298, 52.38737], [-1.899154, 52.477697]];
+  const fetchImpl = async url => {
+    const requestUrl = new URL(url, 'http://localhost');
+    assert.equal(requestUrl.searchParams.get('lonlats'), '-0.97229,51.459409|-1.52298,52.38737|-1.899154,52.477697');
+    return {
+      ok: true,
+      json: async () => ({
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates },
+          properties: { 'track-length': '158512', 'total-time': '12681' },
+        }],
+      }),
+    };
+  };
+  const result = await fetchGeneratedRoute('train', [51.459409, -0.97229], [52.477697, -1.899154], [[52.38737, -1.52298]], fetchImpl);
+  const geojson = createRouteGeoJSON({ mode: 'train', ...result });
+  assert.deepEqual(geojson.features[0].geometry.coordinates, coordinates);
+  assert.equal(geojson.features[0].properties.route_mode, 'train');
+  assert.equal(geojson.features[0].properties.route_provider, 'BRouter');
+  assert.equal(geojson.features[0].properties.distance_km, 158.5);
+  assert.equal(geojson.features[0].properties.duration_seconds, 12681);
+});
+
+test('fetchGeneratedRoute measures rail distance when BRouter metrics are missing or invalid', async () => {
+  const coordinates = [[114.1, 22.3, 5], [114.2, 22.4, 10]];
+  for (const properties of [undefined, {}, { 'track-length': '', 'total-time': null }, { 'track-length': 'invalid', 'total-time': '-1' }]) {
+    const result = await fetchGeneratedRoute('train', [22.3, 114.1], [22.4, 114.2], async () => ({
+      ok: true,
+      json: async () => ({
+        type: 'FeatureCollection',
+        features: [{ geometry: { type: 'LineString', coordinates }, properties }],
+      }),
+    }));
+    assert.equal(result.distanceKm, calculateRouteDistanceKm(coordinates));
+    assert.equal(result.durationSeconds, null);
+  }
+});
+
+test('fetchGeneratedRoute rejects missing and invalid BRouter route geometry', async () => {
+  const payloads = [
+    { type: 'FeatureCollection', features: [] },
+    { type: 'FeatureCollection', features: [{ geometry: { type: 'Point', coordinates: [0, 0] } }] },
+    { type: 'FeatureCollection', features: [{ geometry: { type: 'LineString', coordinates: [[0, 0]] } }] },
+    { type: 'FeatureCollection', features: [{ geometry: { type: 'LineString', coordinates: [[0, 0], [181, 91]] } }] },
+  ];
+  for (const payload of payloads) {
+    await assert.rejects(fetchGeneratedRoute('train', [51, -1], [52, -1], async () => ({
+      ok: true,
+      json: async () => payload,
+    })), /找不到連接這兩個地點的路線/);
+  }
+});
+
+test('fetchGeneratedRoute reports unreachable rail services and HTTP errors', async () => {
+  await assert.rejects(fetchGeneratedRoute('train', [51, -1], [52, -1], async () => {
+    throw new TypeError('Failed to fetch');
+  }), /無法連線至鐵路路線服務/);
+  await assert.rejects(fetchGeneratedRoute('train', [51, -1], [52, -1], async () => ({
+    ok: false, status: 503,
+  })), /路線服務暫時無法使用（503）/);
 });
 
 test('findViaInsertionIndex preserves waypoint order when dragging an earlier route segment', () => {

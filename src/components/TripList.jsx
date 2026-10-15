@@ -79,6 +79,7 @@ function formatDateHeading(value) {
 
 function TripList({
   trips,
+  now,
   settings,
   onTripClick,
   onAddTrip,
@@ -112,7 +113,7 @@ function TripList({
     const allFuture = [];
     const allPast = [];
     trips.forEach(trip => {
-      (isFutureTrip(trip) ? allFuture : allPast).push(trip);
+      (isFutureTrip(trip, now) ? allFuture : allPast).push(trip);
     });
     return {
       allFuture,
@@ -120,7 +121,7 @@ function TripList({
       futureTrips: applyFilters(allFuture).sort((a, b) => sortByDateAndTime(a, b, true)),
       pastTrips: applyFilters(allPast).sort((a, b) => sortByDateAndTime(a, b, false)),
     };
-  }, [filters, settings, trips]);
+  }, [filters, now, settings, trips]);
   const displayTrips = showFuture ? futureTrips : pastTrips;
   const timelineRows = useMemo(() => buildTimelineRows(displayTrips), [displayTrips]);
   const selectableDisplayTrips = displayTrips.filter(trip => !trip._shared);

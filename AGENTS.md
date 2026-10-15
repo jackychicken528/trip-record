@@ -85,11 +85,11 @@ Five entity stores, with records containing `user_id` for server-mode multi-tena
 ### Route Generator
 
 - `RouteBuilderModal.jsx`, opened from the KML/GeoJSON section of `TripForm.jsx`, builds **road**, **rail**, or **custom** routes. The form's existing manual KML/GeoJSON upload remains available.
-- Road routing defaults to the OSRM driving service at `router.project-osrm.org`; rail routing defaults to the OSRM-compatible service at `signal.eu.org`. Override them with `VITE_ROAD_ROUTING_URL` and `VITE_RAIL_ROUTING_URL` in `.env.local` for approved/self-hosted deployments.
+- Road routing defaults to the OSRM driving service at `router.project-osrm.org`; rail routing defaults to `brouter.de/brouter` with BRouter's `rail` profile. Override them with `VITE_ROAD_ROUTING_URL` and `VITE_RAIL_ROUTING_URL` in `.env.local` for approved/self-hosted deployments; rail overrides must support the BRouter API and `rail` profile.
 - Place search uses Nominatim via `VITE_NOMINATIM_URL` and `searchOsmPlaces()` in `src/lib/routeBuilder.js`. Searches are explicit and throttled to at most one request per second for the default public service.
 - Road/rail endpoints can be set by search, numeric coordinates, or map click. After route generation, users can drag the start/end markers, drag existing via markers, or drag the route line to insert a via point; each change requests a new route. Custom mode records map clicks as a point-by-point line and supports undo/clear.
 - `src/lib/routeBuilder.js` owns service URL construction, route fetching, via-point ordering, Haversine distance calculation, and generated GeoJSON/file names. Keep its functions browser- and Node-test-compatible.
-- Leaflet/UI points use `[lat, lng]`; OSRM and GeoJSON coordinates use `[lng, lat]`. Preserve the explicit conversions in `RouteBuilderModal.jsx` and `createRouteGeoJSON()`.
+- Leaflet/UI points use `[lat, lng]`; OSRM, BRouter, and GeoJSON coordinates use `[lng, lat]`. BRouter waypoints use `|` separators, and its GeoJSON metric strings are converted to numeric distance/duration. Preserve the explicit conversions in `RouteBuilderModal.jsx` and `createRouteGeoJSON()`.
 - Generated routes are serialized as `.geojson` files and uploaded through `db.integrations.Core.UploadFile`, then stored in the existing `kml_url`, `kml_file_name`, and `kml_stored_file_name` fields. The route's first/last coordinates update the trip endpoints, and generated distance fills `distance_km` only when the user has not already entered a distance. Place searches do not rewrite station names.
 
 ### Trash and Batch Operations
@@ -124,6 +124,8 @@ Timezone-aware: `calcDurationMinutes(depTime, depTzOffset, arrTime, arrDayOffset
 ### Data Syncing
 
 `Home.jsx` syncs visible data every 3 seconds and on window focus/visibility change, so edits from another browser/server-backed session can appear while the app is open.
+
+Future/past list and map filtering uses the trip's arrival time, arrival day offset, and explicit arrival UTC offset (or browser-local time when the offset is absent). Records without a valid arrival time stay future until the arrival day's end. `Home.jsx` checks the clock every second and on focus/visibility changes, updating the shared list/map clock only when a trip changes sections.
 
 ## Routing
 

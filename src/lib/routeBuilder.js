@@ -1,6 +1,6 @@
 const env = /** @type {Record<string, string | undefined>} */ (/** @type {any} */ (import.meta).env || {});
-const DEFAULT_RAIL_ROUTING_URL = 'https://signal.eu.org/osm/eu/route/v1';
-const RAIL_ROUTING_PROXY_PREFIX = '/api/trip-record/routing/rail/route/v1';
+const DEFAULT_RAIL_ROUTING_URL = 'https://brouter.de/brouter';
+const RAIL_ROUTING_PROXY_PREFIX = '/api/trip-record/routing/rail/brouter';
 
 export const ROUTE_MODES = {
   road: {
@@ -11,8 +11,8 @@ export const ROUTE_MODES = {
   },
   train: {
     label: '鐵路',
-    profile: 'train',
-    provider: 'signal.eu.org / OSRM',
+    profile: 'rail',
+    provider: 'BRouter',
     serviceUrl: env.VITE_RAIL_ROUTING_URL || DEFAULT_RAIL_ROUTING_URL,
   },
   custom: {
@@ -40,6 +40,16 @@ export function buildRoutingUrl(mode, startPoint, endPoint, viaPoints = []) {
   if (!config?.serviceUrl || !config.profile || points.some(point => !point)) return null;
 
   const baseUrl = config.serviceUrl.replace(/\/$/, '');
+  if (mode === 'train') {
+    const params = new URLSearchParams({
+      lonlats: points.map(([lat, lng]) => `${lng},${lat}`).join('|'),
+      profile: config.profile,
+      alternativeidx: '0',
+      format: 'geojson',
+    });
+    return `${baseUrl}?${params}`;
+  }
+
   const coordinates = points.map(([lat, lng]) => `${lng},${lat}`).join(';');
   const params = new URLSearchParams({
     overview: 'full',
@@ -51,14 +61,20 @@ export function buildRoutingUrl(mode, startPoint, endPoint, viaPoints = []) {
 }
 
 function buildRailRoutingProxyUrl(url) {
-  if (!url.startsWith(`${DEFAULT_RAIL_ROUTING_URL}/`)) return null;
-  return `${RAIL_ROUTING_PROXY_PREFIX}/${url.slice(DEFAULT_RAIL_ROUTING_URL.length + 1)}`;
+  if (!url.startsWith(`${DEFAULT_RAIL_ROUTING_URL}?`)) return null;
+  return `${RAIL_ROUTING_PROXY_PREFIX}${url.slice(DEFAULT_RAIL_ROUTING_URL.length)}`;
 }
 
 async function requestGeneratedRoute(url, request) {
   const response = await request(url, { headers: { Accept: 'application/json' } });
   if (!response.ok) throw new Error(`路線服務暫時無法使用（${response.status}）。`);
   return response.json();
+}
+
+function parseBRouterMetric(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const metric = Number(value);
+  return Number.isFinite(metric) && metric >= 0 ? metric : null;
 }
 
 export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsOrFetch = [], fetchImpl = fetch) {
@@ -84,6 +100,27 @@ export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsO
   } else {
     payload = await requestGeneratedRoute(url, request);
   }
+
+  if (mode === 'train') {
+    const feature = payload.type === 'FeatureCollection' && Array.isArray(payload.features)
+      ? payload.features.find(item => item?.geometry?.type === 'LineString')
+      : null;
+    const coordinates = feature?.geometry?.coordinates;
+    if (!Array.isArray(coordinates) || coordinates.length < 2
+      || coordinates.some(point => !Array.isArray(point) || !normalizeLatLng([point[1], point[0]]))) {
+      throw new Error(payload.message || '找不到連接這兩個地點的路線。');
+    }
+
+    const distance = parseBRouterMetric(feature.properties?.['track-length']);
+    return {
+      // BRouter can include elevation; keep the existing [lng, lat] route contract.
+      coordinates: coordinates.map(([lng, lat]) => [lng, lat]),
+      distanceKm: distance !== null ? distance / 1000 : calculateRouteDistanceKm(coordinates),
+      durationSeconds: parseBRouterMetric(feature.properties?.['total-time']),
+      provider: ROUTE_MODES[mode].provider,
+    };
+  }
+
   const route = payload.routes?.[0];
   const coordinates = route?.geometry?.coordinates;
   if (payload.code !== 'Ok' || !Array.isArray(coordinates) || coordinates.length < 2) {

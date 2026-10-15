@@ -1,9 +1,11 @@
 // @ts-nocheck
 import db from '@/api/localDb';
 import { useEffect, useMemo, useState } from 'react';
+import { format } from 'date-fns';
 import {
   Banknote,
   BarChart3,
+  CalendarDays,
   Clock,
   Gauge,
   Globe,
@@ -41,11 +43,13 @@ import {
   DialogTitle,
 } from '../components/ui/dialog';
 import { buildDashboardStats } from '../lib/dashboardStats';
+import { formatCountryLabel } from '../lib/countryLabels';
 import { DASHBOARD_TIME_METRICS, getDashboardTimeMetric } from '../lib/dashboardTimeMetrics';
 import { convertTripFares } from '../lib/fareStats';
 import { formatDurationWithDays, getCategoryColor, getTripTransportType } from '../lib/tripHelpers';
 import { filterActiveTrips } from '../lib/trashTrips';
 import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
 
 const PLACE_TYPE_COLORS = {
   airport: 'text-sky-400',
@@ -142,6 +146,12 @@ export default function Dashboard() {
   const [activeList, setActiveList] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [retrySignal, setRetrySignal] = useState(0);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const periodError = dateFrom > today || dateTo > today
+    ? '請選擇今天或以前的日期。'
+    : dateFrom && dateTo && dateFrom > dateTo ? '結束日期不能早於開始日期。' : '';
 
   useEffect(() => {
     const load = async () => {
@@ -169,13 +179,17 @@ export default function Dashboard() {
     load();
   }, [retrySignal]);
 
-  const stats = useMemo(() => buildDashboardStats(trips), [trips]);
+  const stats = useMemo(
+    () => buildDashboardStats(periodError ? [] : trips, { today, dateFrom, dateTo }),
+    [trips, today, dateFrom, dateTo, periodError],
+  );
   const baseCurrency = settings?.base_currency || 'JPY';
 
   useEffect(() => {
     if (loading) return;
     let cancelled = false;
     setFareLoading(true);
+    setFareStats(null);
     setFareError('');
     convertTripFares(stats.trips, baseCurrency)
       .then(result => {
@@ -251,6 +265,37 @@ export default function Dashboard() {
     <main className="app-page app-scrollbar">
       <div className="mx-auto w-full max-w-[1720px] px-4 py-6 pb-12 sm:px-6 md:py-8 lg:px-8 2xl:px-10">
         <PageHeader title="統計" subtitle="摘要只包含今天或以前、且未放入垃圾桶的行程。" />
+
+        <section className="mb-4 rounded-2xl border border-app-separator/25 bg-app-panel p-4 sm:p-5" aria-labelledby="dashboard-period-title">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="dashboard-period-title" className="flex items-center gap-2 text-[17px] font-semibold text-app-fg">
+              <CalendarDays className="h-4 w-4 text-app-secondary" aria-hidden="true" />
+              統計期間
+            </h2>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={!dateFrom && !dateTo}
+              onClick={() => { setDateFrom(''); setDateTo(''); }}
+            >
+              全部期間
+            </Button>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-xl">
+            <label className="min-w-0 space-y-1.5 text-[13px] text-app-secondary">
+              <span>開始日期</span>
+              <Input type="date" value={dateFrom} max={dateTo || today} onChange={event => setDateFrom(event.target.value)} aria-invalid={Boolean(periodError)} aria-describedby="dashboard-period-status" />
+            </label>
+            <label className="min-w-0 space-y-1.5 text-[13px] text-app-secondary">
+              <span>結束日期</span>
+              <Input type="date" value={dateTo} min={dateFrom || undefined} max={today} onChange={event => setDateTo(event.target.value)} aria-invalid={Boolean(periodError)} aria-describedby="dashboard-period-status" />
+            </label>
+          </div>
+          <p className="mt-3 text-[12px] text-app-secondary">依行程日期統計，包含開始及結束日期；留空可不限起訖。所有圖表與排行會同步更新。</p>
+          <p id="dashboard-period-status" role="status" className={`mt-1 text-[13px] ${periodError ? 'text-app-danger' : 'text-app-secondary'}`}>
+            {periodError || (stats.totalTrips ? `${dateFrom || dateTo ? '所選期間' : '全部期間'}共有 ${stats.totalTrips.toLocaleString()} 筆行程。` : '此期間沒有行程。')}
+          </p>
+        </section>
 
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)] gap-4 mb-4">
           <Card title="累積行走距離" icon={<TrendingUp className="w-4 h-4" />} className="min-h-[340px]">
@@ -468,14 +513,14 @@ export default function Dashboard() {
               </div>
               <RankingList
                 rows={stats.countryRankings}
-                renderPrimary={row => row.country}
+                renderPrimary={row => formatCountryLabel(row.country)}
                 renderMeta={row => `${CONTINENT_LABELS[row.continent] || row.continent}，${row.endpointCount} 次出發或到達`}
                 emptyText="尚無國家資料"
                 limit={5}
                 onMore={() => openList(
                   '全部到訪國家',
                   stats.countryRankings,
-                  row => row.country,
+                  row => formatCountryLabel(row.country),
                   row => `${CONTINENT_LABELS[row.continent] || row.continent}，${row.endpointCount} 次出發或到達`,
                 )}
               />
@@ -507,7 +552,7 @@ export default function Dashboard() {
                     <div className="min-w-0">
                       <p className="text-sm text-app-fg truncate">{place.name}</p>
                       <p className={`text-xs truncate ${PLACE_TYPE_COLORS[place.type] || 'text-app-fg/35'}`}>
-                        {place.typeLabel}{place.country ? ` · ${place.country}` : ''}
+                        {place.typeLabel}{place.country ? ` · ${formatCountryLabel(place.country)}` : ''}
                       </p>
                     </div>
                   </div>
@@ -522,7 +567,7 @@ export default function Dashboard() {
                   '全部常到地點',
                   stats.topPlaces,
                   row => row.name,
-                  row => `${row.typeLabel}${row.country ? ` · ${row.country}` : ''}`,
+                  row => `${row.typeLabel}${row.country ? ` · ${formatCountryLabel(row.country)}` : ''}`,
                 )}
                 className="mt-3 w-full rounded-lg border border-app-fg/10 px-3 py-2 text-sm text-app-fg/60 hover:bg-app-fg/5 hover:text-app-fg transition-colors"
               >
@@ -534,14 +579,14 @@ export default function Dashboard() {
           <Card title="各國地點統計" icon={<Globe className="w-4 h-4" />}>
             <RankingList
               rows={stats.countryPlaceStats}
-              renderPrimary={row => row.country}
+              renderPrimary={row => formatCountryLabel(row.country)}
               renderMeta={row => `${row.distinctPlaces} 個地點 · 機場 ${row.airports} / 車站 ${row.stations} / 住宿 ${row.hotels} / 景點 ${row.attractions}`}
               emptyText="尚無各國地點資料"
               limit={8}
               onMore={() => openList(
                 '全部各國地點統計',
                 stats.countryPlaceStats,
-                row => row.country,
+                row => formatCountryLabel(row.country),
                 row => `${row.distinctPlaces} 個地點 · 機場 ${row.airports} / 車站 ${row.stations} / 住宿 ${row.hotels} / 景點 ${row.attractions}`,
               )}
             />

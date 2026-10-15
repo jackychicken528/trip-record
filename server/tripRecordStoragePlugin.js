@@ -6,8 +6,8 @@ const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'T
 const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES];
 const SESSION_COOKIE = 'trip_record_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
-const DEFAULT_RAIL_ROUTING_URL = 'https://signal.eu.org/osm/eu/route/v1';
-const RAIL_ROUTING_PROXY_PATTERN = /^\/api\/trip-record\/routing\/rail\/route\/v1\/train\/([^/]+)$/;
+const DEFAULT_RAIL_ROUTING_URL = 'https://brouter.de/brouter';
+const RAIL_ROUTING_PROXY_PATH = '/api/trip-record/routing/rail/brouter';
 
 function sendJson(res, status, data) {
   res.statusCode = status;
@@ -119,16 +119,10 @@ function normalizeEmail(email) {
 }
 
 function buildRailRoutingUpstreamUrl(requestUrl) {
-  const match = RAIL_ROUTING_PROXY_PATTERN.exec(requestUrl.pathname);
-  if (!match) return null;
-
-  let coordinateText;
-  try {
-    coordinateText = decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
-  const points = coordinateText.split(';');
+  if (requestUrl.pathname !== RAIL_ROUTING_PROXY_PATH) return null;
+  const coordinateText = requestUrl.searchParams.get('lonlats');
+  if (!coordinateText) return null;
+  const points = coordinateText.split('|');
   if (points.length < 2 || points.length > 50) return null;
   const validCoordinates = points.every((point) => {
     if (!/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(point)) return false;
@@ -139,12 +133,12 @@ function buildRailRoutingUpstreamUrl(requestUrl) {
   if (!validCoordinates) return null;
 
   const params = new URLSearchParams({
-    overview: requestUrl.searchParams.get('overview') === 'simplified' ? 'simplified' : 'full',
-    geometries: 'geojson',
-    alternatives: 'false',
-    steps: 'false',
+    lonlats: coordinateText,
+    profile: 'rail',
+    alternativeidx: '0',
+    format: 'geojson',
   });
-  return `${DEFAULT_RAIL_ROUTING_URL}/train/${coordinateText}?${params}`;
+  return `${DEFAULT_RAIL_ROUTING_URL}?${params}`;
 }
 
 function parseFirstJsonObject(text) {

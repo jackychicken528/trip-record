@@ -2,6 +2,8 @@
 
 A Vite + React app for recording trips, viewing routes on Leaflet maps, grouping itineraries, and importing/exporting trip data.
 
+The Future/Past tabs and map move completed trips to Past after their arrival time, including arrival day and UTC offsets. This updates automatically while the page is open and when returning to it. Missing arrival UTC offsets use the browser's local timezone; trips without an arrival time stay in Future until the arrival day's end.
+
 ## Local Development
 
 ```bash
@@ -65,12 +67,12 @@ Trip records store URLs such as `/api/trip-record/files/<user_id>/<stored-file-n
 The trip form keeps the original KML/GeoJSON upload control and also provides a map route builder:
 
 - **Car/bus** routes use the OSRM driving profile with OpenStreetMap road data.
-- **Train** routes use the OSRM-compatible railway router at `signal.eu.org`, matching the Railway Routing website.
+- **Train** routes use the BRouter API at `https://brouter.de/brouter` with the `rail` profile, matching [BRouter Web](https://brouter.de/brouter-web/). Start, end, and via points keep their order, and dragging markers or the route line recalculates the route.
 - **Custom** routes are drawn point-by-point on the Leaflet map.
 
 Generated routes are serialized as GeoJSON and uploaded through the same storage adapter as manually uploaded route files. The generated file URL and filenames are stored in `kml_url`, `kml_file_name`, and `kml_stored_file_name`; route endpoints and distance are copied into the trip record.
 
-The default public route and geocoding services are best-effort and unsuitable for heavy traffic. Default Signal rail requests use a validated same-origin relay to avoid browser connection failures, with a direct Signal request as the fallback. Override `VITE_ROAD_ROUTING_URL`, `VITE_RAIL_ROUTING_URL`, and `VITE_NOMINATIM_URL` with approved or self-hosted instances for production deployments.
+The default public route and geocoding services are best-effort and unsuitable for heavy traffic. Default BRouter rail requests use a validated same-origin relay to avoid browser connection failures, with a direct BRouter request as the fallback. Override `VITE_ROAD_ROUTING_URL`, `VITE_RAIL_ROUTING_URL`, and `VITE_NOMINATIM_URL` with approved or self-hosted instances for production deployments. Rail overrides must be BRouter-compatible API endpoints supporting the `rail` profile; replace any previous Signal/OSRM rail URL in `.env.local`.
 
 Set `VITE_CARTO_BASEMAP_KEY` in `.env.local` to enable the CARTO dark and plain raster basemaps without the API-key watermark. CARTO and OpenStreetMap attribution remains visible on the map.
 

@@ -41,6 +41,14 @@ function dateTimestamp(date) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
+function isTripInDateRange(trip, dateFrom, dateTo) {
+  if (!dateFrom && !dateTo) return true;
+  const date = String(trip?.date || '').slice(0, 10);
+  const timestamp = dateTimestamp(date);
+  if (timestamp === null || new Date(timestamp).toISOString().slice(0, 10) !== date) return false;
+  return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
+}
+
 function parseMonthKey(month) {
   const match = String(month || '').match(/^(\d{4})-(\d{2})$/);
   if (!match) return null;
@@ -142,7 +150,9 @@ function isSpecialTrip(trip) {
 
 export function buildDashboardStats(trips = [], options = {}) {
   const today = String(options.today || getTodayDateString()).slice(0, 10);
-  const historicalTrips = trips.filter(trip => isHistoricalTrip(trip, today));
+  const dateFrom = String(options.dateFrom || '').slice(0, 10);
+  const dateTo = String(options.dateTo || '').slice(0, 10);
+  const historicalTrips = trips.filter(trip => isHistoricalTrip(trip, today) && isTripInDateRange(trip, dateFrom, dateTo));
   const totalTrips = historicalTrips.length;
   const totalKm = Math.round(historicalTrips.reduce((sum, trip) => sum + numberValue(trip.distance_km), 0));
   const totalMinutes = historicalTrips.reduce((sum, trip) => sum + numberValue(trip.duration_minutes), 0);

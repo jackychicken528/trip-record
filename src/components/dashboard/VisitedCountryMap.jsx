@@ -2,6 +2,7 @@
 import { useMemo } from 'react';
 import { GeoJSON, MapContainer } from 'react-leaflet';
 import countries from '../../assets/ne_110m_admin_0_countries.json';
+import { formatCountryLabel } from '../../lib/countryLabels';
 import 'leaflet/dist/leaflet.css';
 
 const VISITED_STYLE = {
@@ -39,9 +40,10 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
   const onEachFeature = (feature, layer) => {
     const code = getCountryCode(feature);
     const ranking = rankingMap.get(code);
+    const label = formatCountryLabel(code, feature?.properties?.NAME_ZHT);
     const content = ranking
-      ? `${code}<br/>${ranking.trips} 筆行程，${ranking.endpointCount} 次出發或到達`
-      : code;
+      ? `${label}<br/>${ranking.trips} 筆行程，${ranking.endpointCount} 次出發或到達`
+      : label;
     layer.bindTooltip(content, { sticky: true });
   };
 

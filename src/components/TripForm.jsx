@@ -420,7 +420,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
       }
       initialFormSnapshotRef.current = JSON.stringify(form);
       setDirty(false);
-      onSave(serializedData.date);
+      onSave(serializedData);
     } catch (error) {
       console.error('Failed to save trip:', error);
       setSaveError(error.message || '儲存失敗，請稍後再試。');

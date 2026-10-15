@@ -404,7 +404,7 @@ export default function RouteBuilderModal({
   const serviceNote = mode === 'road'
     ? '道路路線由 OSRM 使用 OpenStreetMap 道路資料計算；公用服務不保證可用性。'
     : mode === 'train'
-      ? '鐵路路線由 signal.eu.org 的 OSRM 鐵路服務計算；結果可能受鐵路資料完整度影響。'
+      ? '鐵路路線由 BRouter 的 rail 設定檔計算；結果可能受鐵路資料完整度影響。'
       : customPoints.length >= 2
         ? `自訂路線約 ${shownDistance.toFixed(1)} km。`
         : '點選至少兩個位置即可建立自訂路線。';

@@ -26,7 +26,7 @@ const TripGroupModal = lazy(() => import('../components/TripGroupModal'));
 const TrashBinModal = lazy(() => import('../components/TrashBinModal'));
 
 const createDefaultTripFilters = () => ({
-  hiddenCategories: new Set(['住宿', '觀光']),
+  hiddenCategories: new Set(),
   dateFrom: '',
   dateTo: '',
 });
@@ -107,6 +107,7 @@ export default function Home() {
   const settingsVersionRef = useRef(null);
   const [mapStyle, setMapStyle] = useState(() => getMapStyleForTheme(resolvedTheme));
   const [showFuture, setShowFuture] = useState(true);
+  const [now, setNow] = useState(Date.now);
   const [showTextImport, setShowTextImport] = useState(false);
   const [showDataPortal, setShowDataPortal] = useState(false);
   const [showTrashBin, setShowTrashBin] = useState(false);
@@ -119,6 +120,25 @@ export default function Home() {
   const [mobilePanelDragHeight, setMobilePanelDragHeight] = useState(null);
   const [mapResetSignal, setMapResetSignal] = useState(0);
   const mobilePanelDrag = useRef({ active: false, startY: 0, startHeight: 0, lastY: 0, lastTime: 0, velocity: 0, moved: false });
+
+  useEffect(() => {
+    const refreshTripStatus = () => {
+      const currentTime = Date.now();
+      // Keep list/map references stable until a trip actually changes sections.
+      if (trips.some(trip => isFutureTrip(trip, currentTime) !== isFutureTrip(trip, now))) {
+        setNow(currentTime);
+      }
+    };
+    refreshTripStatus();
+    const interval = window.setInterval(refreshTripStatus, 1000);
+    window.addEventListener('focus', refreshTripStatus);
+    document.addEventListener('visibilitychange', refreshTripStatus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshTripStatus);
+      document.removeEventListener('visibilitychange', refreshTripStatus);
+    };
+  }, [now, trips]);
 
   useEffect(() => {
     const handler = () => {
@@ -316,16 +336,12 @@ export default function Home() {
     setMobilePanelDragHeight(null);
   }, []);
 
-  const handleSave = useCallback((savedDate) => {
+  const handleSave = useCallback((savedTrip) => {
     setShowForm(false);
     setEditTrip(null);
     loadData();
     // If a past trip was saved while viewing future list, switch to past
-    if (savedDate) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      if (new Date(savedDate) < today) setShowFuture(false);
-    }
+    if (savedTrip && !isFutureTrip(savedTrip)) setShowFuture(false);
   }, [loadData]);
 
   const handleTripClick = useCallback((trip) => {
@@ -378,8 +394,8 @@ export default function Home() {
   }, [loadData]);
 
   const mapTrips = useMemo(() => trips
-    .filter(t => showFuture ? isFutureTrip(t) : !isFutureTrip(t))
-    .filter(t => isTripVisibleByListFilters(t, tripFilters, settings)), [settings, showFuture, tripFilters, trips]);
+    .filter(t => showFuture ? isFutureTrip(t, now) : !isFutureTrip(t, now))
+    .filter(t => isTripVisibleByListFilters(t, tripFilters, settings)), [now, settings, showFuture, tripFilters, trips]);
   const inspectorOpen = Boolean(detailTrip || showForm);
   const inspectorWidth = inspectorOpen ? (showForm ? 520 : 440) : 0;
   const inspectorAdjacent = !isMobile && inspectorOpen && viewportWidth >= 1280;
@@ -476,6 +492,7 @@ export default function Home() {
         <div className={`min-h-0 flex-1 overflow-hidden flex-col ${mobilePanelMode === 'hidden' ? 'hidden' : 'flex'}`}>
           <TripList
             trips={trips}
+            now={now}
             settings={settings}
             onTripClick={handleTripClick}
             onAddTrip={handleAddTrip}
