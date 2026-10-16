@@ -88,6 +88,8 @@ function TripList({
   filters,
   onFiltersChange,
   onDeleted,
+  onAutoSaveTrip,
+  onRetryTripSave,
   onGroupClick,
   trashedCount = 0,
   onOpenTrash,
@@ -159,13 +161,6 @@ function TripList({
     setSelectMode(false);
     setDeleting(false);
     setDeleteProgress(null);
-    onDeleted();
-  };
-
-  const handleBatchSaved = () => {
-    setShowBatchEdit(false);
-    setSelected(new Set());
-    setSelectMode(false);
     onDeleted();
   };
 
@@ -364,7 +359,8 @@ function TripList({
           trips={selectedTrips}
           settings={settings}
           onClose={() => setShowBatchEdit(false)}
-          onSaved={handleBatchSaved}
+          onAutoSave={onAutoSaveTrip}
+          onRetrySave={onRetryTripSave}
         />
       )}
 

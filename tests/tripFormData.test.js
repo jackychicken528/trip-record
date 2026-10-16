@@ -1,12 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
+  getTripEditableData,
+  getTripFormUpdates,
   getTripStationMatchDirection,
+  prepareTripFormData,
   resolveReusableTripDistanceKm,
   resolveReusableTripRoute,
   serializeTripFormData,
 } from '../src/lib/tripFormData.js';
+
+test('copy preserves every trip content field without copying identity, ownership, trash or share metadata', () => {
+  const schema = JSON.parse(readFileSync(new URL('../entities/Trip', import.meta.url), 'utf8'));
+  const content = Object.fromEntries(Object.keys(schema.properties)
+    .filter(key => key !== 'trashed_at').map(key => [key, `original-${key}`]));
+  assert.deepEqual(getTripEditableData({
+    ...content, id: 'original', user_id: 'owner', created_by: 'owner@example.com',
+    created_date: 'yesterday', updated_date: 'today', trashed_at: 'today',
+    _shared: true, _shareToken: 'token', _sourceId: 'source',
+  }), content);
+});
+
+const editableTrip = {
+  date: '2026-10-16', category: '普通', service_name: 'Train',
+  departure_station: 'A', arrival_station: 'B',
+  departure_time: '09:00', arrival_time: '10:00',
+  departure_tz_offset: 0, arrival_tz_offset: 0, arrival_day_offset: 0,
+  notes: 'original',
+};
+
+test('autosave sends only changed fields while clearing stale derived duration', () => {
+  const previous = prepareTripFormData(editableTrip, { isUpdate: true });
+  assert.deepEqual(getTripFormUpdates({ ...editableTrip, notes: 'new' }, previous), {
+    updates: { notes: 'new' }, errors: {},
+  });
+  const { updates } = getTripFormUpdates({ ...editableTrip, arrival_time: '' }, previous);
+  assert.deepEqual(updates, { arrival_time: null, duration_minutes: null });
+});
+
+test('invalid required fields and partial times do not prevent unrelated valid edits from saving', () => {
+  const previous = prepareTripFormData(editableTrip, { isUpdate: true });
+  const { updates, errors } = getTripFormUpdates({
+    ...editableTrip, service_name: '', departure_time: '1', departure_country: 'H', fare_currency: 'US', notes: 'save me',
+  }, previous);
+  assert.deepEqual(updates, { notes: 'save me' });
+  assert.deepEqual(Object.keys(errors).sort(), ['departure_country', 'departure_time', 'fare_currency', 'service_name']);
+});
+
+test('autosave normalizes country, currency and time values and recalculates timezone-aware duration', () => {
+  const previous = prepareTripFormData(editableTrip, { isUpdate: true });
+  const { updates, errors } = getTripFormUpdates({
+    ...editableTrip, departure_time: '9:5', departure_country: 'hk', fare_currency: 'hkd',
+    arrival_time: '12:00', arrival_tz_offset: '1',
+  }, previous);
+  assert.deepEqual(errors, {});
+  assert.equal(updates.departure_time, '09:05');
+  assert.equal(updates.departure_country, 'HK');
+  assert.equal(updates.fare_currency, 'HKD');
+  assert.equal(updates.duration_minutes, 115);
+});
+
+test('special place edits mirror the name into both stations and preserve point coordinates', () => {
+  const form = { ...editableTrip, category: '住宿', service_name: 'Hotel', departure_lat: '22.3', departure_lng: '114.2' };
+  const previous = prepareTripFormData(form, { isSpecial: true, isUpdate: true });
+  const { updates } = getTripFormUpdates({ ...form, service_name: 'New hotel' }, previous, { isSpecial: true });
+  assert.deepEqual(updates, { service_name: 'New hotel', departure_station: 'New hotel', arrival_station: 'New hotel' });
+  assert.equal(previous.departure_lat, 22.3);
+  assert.equal(previous.departure_lng, 114.2);
+});
 
 test('reusable route distance fills only an empty distance field', () => {
   assert.equal(resolveReusableTripDistanceKm('', 2477.25), 2477.25);

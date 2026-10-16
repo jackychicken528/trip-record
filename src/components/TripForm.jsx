@@ -1,23 +1,26 @@
 import db from '@/api/localDb';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Button } from "@/components/ui/button";
+import { Button as LegacyButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CheckCircle2, MapPinned, Search, Upload, Trash2 } from 'lucide-react';
 
-import { getCategories, getTransportTypes, getTripTransportType, isAccommodationCategory, isAttractionCategory, isSpecialCategory, calcDurationMinutes, formatDuration, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
+import { getCategories, getTransportTypes, getTripTransportType, isAccommodationCategory, isAttractionCategory, isSpecialCategory, calcDurationMinutes, formatDuration, parseFareCurrency } from '../lib/tripHelpers';
 import { lookupStationCoordinates } from '../lib/locationLookup';
-import { normalizeCountryCode } from '../lib/countryCodes';
 import { findReusablePlaceCoordinates, normalizePlaceName } from '../lib/placeCoordinateReuse';
 import { createGeneratedRouteFileName, resolveTripDistanceKm, ROUTE_MODES } from '../lib/routeBuilder';
-import { formatTimeInput, isValidTime, normalizeTimeInput } from '../lib/timeInput';
+import { formatTimeInput, normalizeTimeInput } from '../lib/timeInput';
 import {
+  getTripEditableData,
+  getTripFormUpdates,
   getTripStationMatchDirection,
+  prepareTripFormData,
   resolveReusableTripDistanceKm,
   resolveReusableTripRoute,
   serializeTripFormData,
+  validateTripForm,
 } from '../lib/tripFormData';
 import PlaceLocationPickerModal from './PlaceLocationPickerModal';
 import RouteBuilderModal from './RouteBuilderModal';
@@ -36,25 +39,39 @@ import {
   AlertDialogTitle,
 } from './ui/alert-dialog';
 
-export default function TripForm({ trip, settings, trips = [], onClose, onSave, inline = false }) {
+const Button = /** @type {import('react').ComponentType<any>} */ (LegacyButton);
+
+export default function TripForm({ trip, settings, trips = [], onClose, onSave, onAutoSave, onRetrySave, inline = false }) {
   const transportTypes = getTransportTypes(settings);
   const categories = getCategories(settings);
   const subtypeOptions = transportTypes.flatMap(main => main.subtypes.map(subtype => ({ ...subtype, main_name: main.name, main_id: main.id })));
   const { setDirty } = useUnsavedChanges();
 
-  const [form, setForm] = useState({
-    trip_name: '',
-    date: '', category: categories[0]?.name || '普通', category_id: categories[0]?.id || '', main_category_id: categories[0]?.main_id || '', service_name: '',
-    departure_station: '', departure_time: '', departure_tz_offset: '',
-    departure_country: '',
-    arrival_station: '', arrival_time: '', arrival_day_offset: '', arrival_tz_offset: '',
-    arrival_country: '',
-    seat_class: '', car_number: '', row_number: '', seat_number: '',
-    route: '', vehicle_model: '', distance_km: '', fare_currency: '', fare: '', notes: '',
-    booking_pdf_url: '', kml_url: '',
-    booking_pdf_file_name: '', booking_pdf_stored_file_name: '',
-    kml_file_name: '', kml_stored_file_name: '',
-    departure_lat: '', departure_lng: '', arrival_lat: '', arrival_lng: '',
+  const [form, setForm] = useState(() => {
+    const data = {
+      trip_name: '',
+      date: '', category: categories[0]?.name || '普通', category_id: trip ? '' : categories[0]?.id || '', main_category_id: trip ? '' : categories[0]?.main_id || '', service_name: '',
+      departure_station: '', departure_time: '', departure_tz_offset: '',
+      departure_country: '',
+      arrival_station: '', arrival_time: '', arrival_day_offset: '', arrival_tz_offset: '',
+      arrival_country: '',
+      seat_class: '', car_number: '', row_number: '', seat_number: '',
+      route: '', vehicle_model: '', distance_km: '', fare_currency: '', fare: '', notes: '',
+      booking_pdf_url: '', kml_url: '',
+      booking_pdf_file_name: '', booking_pdf_stored_file_name: '',
+      kml_file_name: '', kml_stored_file_name: '',
+      departure_lat: '', departure_lng: '', arrival_lat: '', arrival_lng: '',
+      ...getTripEditableData(trip || {}),
+    };
+    if (!data.fare_currency && data.fare) {
+      const parsed = parseFareCurrency(data.fare);
+      if (parsed.fare_currency) Object.assign(data, parsed);
+    }
+    Object.keys(data).forEach(key => { if (data[key] == null) data[key] = ''; });
+    const type = getTripTransportType(data, settings);
+    if (!data.category_id && type.subtype?.id && !type.subtype.id.startsWith('orphan-')) data.category_id = type.subtype.id;
+    if (!data.main_category_id && type.main?.id && type.main.id !== 'main-unclassified') data.main_category_id = type.main.id;
+    return data;
   });
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
@@ -69,16 +86,20 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [saveError, setSaveError] = useState('');
   const placeCoordinateLookupKeyRef = useRef('');
-  const initialFormSnapshotRef = useRef(null);
+  const initialFormSnapshotRef = useRef(JSON.stringify(form));
+  const lastQueuedDataRef = useRef(prepareTripFormData(form, { isSpecial: isSpecialCategory(form, settings), isUpdate: true }));
+  const saveRevisionRef = useRef(0);
+  const locallyEditedFieldsRef = useRef(new Set());
+  const lastReceivedDataRef = useRef({ ...lastQueuedDataRef.current });
+  const mountedRef = useRef(false);
 
   const isSpecial = isSpecialCategory(form, settings);
   const isAccommodation = isAccommodationCategory(form, settings);
   const isAttraction = isAttractionCategory(form, settings);
 
   useEffect(() => {
-    if (!trip?.id && initialFormSnapshotRef.current === null) {
-      initialFormSnapshotRef.current = JSON.stringify(form);
-    }
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
   }, []);
 
   const matchingStationTrips = trips
@@ -152,31 +173,59 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     }
   }, [form.departure_station, form.arrival_station, form.departure_lat, form.departure_lng, form.arrival_lat, form.arrival_lng]);
 
-  useEffect(() => {
-    if (trip) {
-      const data = { ...trip };
-      ['id', 'created_date', 'updated_date', 'created_by', 'duration_minutes'].forEach(k => delete data[k]);
-      if (!data.fare_currency && data.fare) {
-        const parsedFare = parseFareCurrency(data.fare);
-        if (parsedFare.fare_currency) {
-          data.fare_currency = parsedFare.fare_currency;
-          data.fare = parsedFare.fare;
-        }
+  const trackSave = promise => {
+    const revision = ++saveRevisionRef.current;
+    setSaving(true);
+    setSaveError('');
+    promise.then(() => {
+      if (mountedRef.current && revision === saveRevisionRef.current) {
+        setSaving(false);
+        setSaveError('');
       }
-      Object.keys(data).forEach(k => { if (data[k] === null || data[k] === undefined) data[k] = ''; });
-      const type = getTripTransportType(data, settings);
-      if (!data.category_id && type.subtype?.id && !type.subtype.id.startsWith('orphan-')) data.category_id = type.subtype.id;
-      if (!data.main_category_id && type.main?.id && type.main.id !== 'main-unclassified') data.main_category_id = type.main.id;
-      initialFormSnapshotRef.current = JSON.stringify(data);
-      setForm(data);
-    }
-  }, [settings, trip?.id]);
+    }).catch(error => {
+      if (mountedRef.current && revision === saveRevisionRef.current) {
+        setSaving(false);
+        setSaveError(error.message || '儲存失敗，請稍後再試。');
+      }
+    });
+  };
+
+  useEffect(() => {
+    if (!trip?.id || trip._shared) return;
+    const { updates, errors: nextErrors } = getTripFormUpdates(form, lastQueuedDataRef.current, { isSpecial });
+    setErrors(nextErrors);
+    if (!Object.keys(updates).length) return;
+    Object.assign(lastQueuedDataRef.current, updates);
+    Object.keys(updates).forEach(key => locallyEditedFieldsRef.current.add(key));
+    trackSave(onAutoSave(trip.id, updates));
+  }, [form, isSpecial, onAutoSave, trip?.id, trip?._shared]);
+
+  // Refresh untouched fields after polling or reopening while an earlier save
+  // finishes, without replacing newer local input with an older response.
+  useEffect(() => {
+    if (!trip?.id) return;
+    const received = prepareTripFormData(trip, { isSpecial: isSpecialCategory(trip, settings), isUpdate: true });
+    const current = prepareTripFormData(form, { isSpecial, isUpdate: true });
+    const synced = {};
+    Object.entries(received).forEach(([key, value]) => {
+      if (locallyEditedFieldsRef.current.has(key)) {
+        if ((value ?? null) === (lastQueuedDataRef.current[key] ?? null)) locallyEditedFieldsRef.current.delete(key);
+        return;
+      }
+      if ((current[key] ?? null) !== (lastReceivedDataRef.current[key] ?? null)) return;
+      if ((value ?? null) === (current[key] ?? null)) return;
+      synced[key] = value ?? '';
+      lastQueuedDataRef.current[key] = value;
+    });
+    lastReceivedDataRef.current = received;
+    if (Object.keys(synced).length) setForm(previous => ({ ...previous, ...synced }));
+  }, [trip]);
 
   const hasUnsavedChanges = initialFormSnapshotRef.current !== null && JSON.stringify(form) !== initialFormSnapshotRef.current;
 
   useEffect(() => {
-    setDirty(hasUnsavedChanges);
-  }, [hasUnsavedChanges, setDirty]);
+    setDirty(trip?.id ? Boolean(saveError) || Object.keys(errors).length > 0 : hasUnsavedChanges);
+  }, [errors, hasUnsavedChanges, saveError, setDirty, trip?.id]);
 
   useEffect(() => () => setDirty(false), [setDirty]);
 
@@ -245,26 +294,6 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     return formatDuration(mins);
   }, [form.departure_time, form.departure_tz_offset, form.arrival_time, form.arrival_day_offset, form.arrival_tz_offset]);
 
-  const validate = () => {
-    const errs = {};
-    if (!form.date) errs.date = '請填入日期';
-    if (!form.category) errs.category = '請選擇類型';
-    if (!form.service_name?.trim()) errs.service_name = isSpecial ? '請填入名稱' : '請填入航班/列車名稱';
-    if (!isSpecial) {
-      if (!form.departure_station?.trim()) errs.departure_station = '請填入出發站';
-      if (!form.arrival_station?.trim()) errs.arrival_station = '請填入到達站';
-    }
-    if (form.departure_country && !normalizeCountryCode(form.departure_country)) errs.departure_country = '請填入 2 字母國家代碼';
-    if (form.arrival_country && !normalizeCountryCode(form.arrival_country)) errs.arrival_country = '請填入 2 字母國家代碼';
-    if (form.fare_currency && !normalizeCurrencyCode(form.fare_currency)) errs.fare_currency = '請填入 3 字母貨幣代碼';
-    ['departure_time', 'arrival_time'].forEach(key => {
-      if (form[key] && !isValidTime(normalizeTimeInput(form[key]))) {
-        errs[key] = '請使用 24 小時格式 HH:MM（例如 09:30）';
-      }
-    });
-    return errs;
-  };
-
   const handleFileUpload = async (e, type) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -277,12 +306,16 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     setLoading(true);
     try {
       const upload = await db.integrations.Core.UploadFile({ file });
-      setForm(prev => ({
-        ...prev,
+      const updates = {
         [urlKey]: upload.file_url || '',
         [originalNameKey]: upload.file_name || file.name,
         [storedNameKey]: upload.stored_file_name || '',
-      }));
+      };
+      if (!mountedRef.current && trip?.id) {
+        await onAutoSave(trip.id, serializeTripFormData(updates, { isUpdate: true }));
+        return;
+      }
+      setForm(prev => ({ ...prev, ...updates }));
       if (type === 'kml') {
         setAutoReusedFrom(null);
         setGeneratedRouteMode(null);
@@ -376,7 +409,8 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
   };
 
   const handleSubmit = async () => {
-    const errs = validate();
+    if (trip?.id) return;
+    const errs = validateTripForm(form, { isSpecial });
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       const firstField = Object.keys(errs)[0];
@@ -386,41 +420,10 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     setSaveError('');
     setSaving(true);
     try {
-      const data = /** @type {any} */ ({ ...form });
-      data.departure_time = normalizeTimeInput(data.departure_time);
-      data.arrival_time = normalizeTimeInput(data.arrival_time);
-      // For special categories, set departure/arrival station to service_name to satisfy entity requirements
-      if (isSpecial) {
-        data.departure_station = form.service_name;
-        data.arrival_station = form.service_name;
-        if (data.departure_country && !data.arrival_country) data.arrival_country = data.departure_country;
-      }
-      data.departure_country = normalizeCountryCode(data.departure_country);
-      data.arrival_country = normalizeCountryCode(data.arrival_country);
-      data.fare_currency = normalizeCurrencyCode(data.fare_currency);
-      if (!data.fare_currency && data.fare) {
-        const parsedFare = parseFareCurrency(data.fare);
-        if (parsedFare.fare_currency) {
-          data.fare_currency = parsedFare.fare_currency;
-          data.fare = parsedFare.fare;
-        }
-      }
-      const durationMins = calcDurationMinutes(
-        data.departure_time, data.departure_tz_offset,
-        data.arrival_time, data.arrival_day_offset, data.arrival_tz_offset
-      );
-      if (durationMins) data.duration_minutes = durationMins;
-
-      const serializedData = serializeTripFormData(data, { isUpdate: Boolean(trip?.id) });
-
-      if (trip?.id) {
-        await db.entities.Trip.update(trip.id, serializedData);
-      } else {
-        await db.entities.Trip.create(serializedData);
-      }
+      const savedTrip = await db.entities.Trip.create(prepareTripFormData(form, { isSpecial }));
       initialFormSnapshotRef.current = JSON.stringify(form);
       setDirty(false);
-      onSave(serializedData);
+      onSave(savedTrip);
     } catch (error) {
       console.error('Failed to save trip:', error);
       setSaveError(error.message || '儲存失敗，請稍後再試。');
@@ -510,7 +513,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     setDirty(false);
     onClose();
   };
-  const requestClose = () => hasUnsavedChanges ? setShowDiscardConfirm(true) : closeImmediately();
+  const requestClose = () => !trip?.id && hasUnsavedChanges ? setShowDiscardConfirm(true) : closeImmediately();
 
   if (routeBuilderOpen) {
     return (
@@ -558,10 +561,18 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     </div>
   );
 
-  const footer = (
+  const footer = trip?.id ? (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p role="status" className={`text-[12px] ${saveError || Object.keys(errors).length ? 'text-app-danger' : 'text-app-secondary'}`}>
+        {saveError ? '儲存失敗，請重試' : saving ? '儲存中…' : Object.keys(errors).length ? '無效欄位尚未儲存，其餘修改已自動儲存' : '所有修改已自動儲存'}
+      </p>
+      {saveError && <Button type="button" variant="outline" onClick={() => trackSave(onRetrySave(trip.id))}>重試儲存</Button>}
+      <Button type="button" variant="outline" onClick={requestClose}>完成</Button>
+    </div>
+  ) : (
     <div className="grid grid-cols-2 gap-3">
       <Button type="button" variant="outline" onClick={requestClose}>取消</Button>
-      <Button type="submit" form="trip-editor" disabled={saving}>{saving ? '儲存中…' : (trip?.id ? '儲存變更' : '新增行程')}</Button>
+      <Button type="submit" form="trip-editor" disabled={saving}>{saving ? '儲存中…' : '新增行程'}</Button>
     </div>
   );
 
@@ -569,7 +580,7 @@ export default function TripForm({ trip, settings, trips = [], onClose, onSave, 
     <>
       <ResponsiveTaskSurface
         title={trip?.id ? '編輯行程' : '新增行程'}
-        description="必填欄位以＊標示"
+        description={trip?.id ? '修改會即時儲存；必填欄位以＊標示' : '必填欄位以＊標示'}
         onClose={requestClose}
         footer={footer}
         size="md"

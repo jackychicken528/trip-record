@@ -4,6 +4,8 @@ A Vite + React app for recording trips, viewing routes on Leaflet maps, grouping
 
 The Future/Past tabs and map move completed trips to Past after their arrival time, including arrival day and UTC offsets. This updates automatically while the page is open and when returning to it. Missing arrival UTC offsets use the browser's local timezone; trips without an arrival time stay in Future until the arrival day's end.
 
+Owned trips can be copied from their details with **複製行程**. The copy keeps the trip fields, group, route and booking attachments and opens for editing with its own ID. Existing trips and batch edits save valid changes immediately without closing the editor; selecting another trip shows its details while pending saves finish. Incomplete or invalid fields stay in the form with an error, and failed saves offer a retry. New trips still use **新增行程** to create a complete record. Shared trips remain read-only.
+
 ## Local Development
 
 ```bash

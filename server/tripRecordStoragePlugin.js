@@ -210,6 +210,7 @@ export function tripRecordStoragePlugin() {
   const dataFile = path.join(dataDir, 'trip-record.json');
   const uploadDir = path.join(dataDir, 'uploads');
   let writeQueue = Promise.resolve();
+  let mutationQueue = Promise.resolve();
 
   async function ensureStorage() {
     await fs.mkdir(uploadDir, { recursive: true });
@@ -434,6 +435,7 @@ export function tripRecordStoragePlugin() {
       return;
     }
 
+    let releaseMutation;
     try {
       if (requestUrl.pathname.startsWith('/api/trip-record/routing/rail/')) {
         if (req.method !== 'GET') {
@@ -467,6 +469,14 @@ export function tripRecordStoragePlugin() {
         .split('/')
         .filter(Boolean)
         .map(decodeURIComponent);
+      if (['POST', 'PATCH', 'DELETE'].includes(req.method)
+        && (parts[0] === 'auth' || ENTITY_STORE_NAMES.includes(parts[0]))) {
+        // Hold the lock across read, merge and write. Serializing file writes
+        // alone lets concurrent autosaves replace each other's snapshots.
+        const previousMutation = mutationQueue;
+        mutationQueue = new Promise(resolve => { releaseMutation = resolve; });
+        await previousMutation;
+      }
       const data = await readData();
 
       if (parts[0] === 'health') {
@@ -636,6 +646,8 @@ export function tripRecordStoragePlugin() {
       sendJson(res, 405, { error: 'Method not allowed' });
     } catch (error) {
       sendJson(res, 500, { error: error.message || 'Server storage error' });
+    } finally {
+      releaseMutation?.();
     }
   }
 

@@ -1,15 +1,15 @@
-import db from '@/api/localDb';
-import { useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button as LegacyButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { calcDurationMinutes, getTransportTypes, isSpecialCategory, normalizeCurrencyCode, parseFareCurrency } from '../lib/tripHelpers';
 import { normalizeCountryCode } from '../lib/countryCodes';
 import { formatTimeInput, isValidTime, normalizeTimeInput } from '../lib/timeInput';
 import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
+
+const Button = /** @type {import('react').ComponentType<any>} */ (LegacyButton);
 
 const UNCHANGED = '__unchanged__';
 const INITIAL_FORM = {
@@ -82,13 +82,22 @@ function isFilled(value) {
   return String(value ?? '').trim() !== '';
 }
 
-export default function BatchTripEditModal({ trips, settings, onClose, onSaved }) {
+export default function BatchTripEditModal({ trips, settings, onClose, onAutoSave, onRetrySave }) {
   const transportTypes = getTransportTypes(settings);
   const subtypeOptions = transportTypes.flatMap(main => main.subtypes.map(subtype => ({ ...subtype, main_id: main.id })));
   const [form, setForm] = useState(INITIAL_FORM);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
-  const [progress, setProgress] = useState(null);
+  const [saveError, setSaveError] = useState('');
+  const lastQueuedUpdatesRef = useRef({});
+  const lastQueuedTripsRef = useRef(new Map(trips.map(trip => [trip.id, trip])));
+  const saveRevisionRef = useRef(0);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const inputCls = 'text-app-fg';
   const inputErrCls = 'border-app-danger/70 bg-app-danger/[0.07] text-app-fg';
@@ -181,77 +190,80 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
     NUMERIC_FIELDS.forEach(key => {
       if (!isFilled(form[key])) return;
       const value = parseFloat(form[key]);
-      if (Number.isNaN(value)) nextErrors[key] = '請填入數字';
+      if (!Number.isFinite(value)) nextErrors[key] = '請填入數字';
       else updates[key] = value;
     });
 
     return { updates, nextErrors };
   };
 
-  const handleSubmit = async () => {
-    const { updates, nextErrors } = buildUpdates();
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors);
-      return;
-    }
-    if (Object.keys(updates).length === 0) {
-      setErrors({ form: '請至少填入一個要批次更新的欄位。' });
-      return;
-    }
-
+  const trackSave = promises => {
+    const revision = ++saveRevisionRef.current;
     setSaving(true);
-    setProgress({ current: 0, total: trips.length });
-    try {
-      for (let i = 0; i < trips.length; i++) {
-        const trip = trips[i];
-        const data = /** @type {any} */ ({ ...updates });
-        const merged = { ...trip, ...data };
-        const isSpecial = isSpecialCategory(merged, settings);
-
-        if (isSpecial && (data.service_name || data.category) && merged.service_name) {
-          data.departure_station = merged.service_name;
-          data.arrival_station = merged.service_name;
-          merged.departure_station = merged.service_name;
-          merged.arrival_station = merged.service_name;
-        }
-        if (isSpecial && data.departure_country && !merged.arrival_country) {
-          data.arrival_country = data.departure_country;
-          merged.arrival_country = data.departure_country;
-        }
-
-        if (DURATION_FIELDS.some(key => Object.prototype.hasOwnProperty.call(data, key))) {
-          const durationMins = calcDurationMinutes(
-            merged.departure_time,
-            merged.departure_tz_offset,
-            merged.arrival_time,
-            merged.arrival_day_offset,
-            merged.arrival_tz_offset
-          );
-          if (durationMins) data.duration_minutes = durationMins;
-        }
-
-        await db.entities.Trip.update(trip.id, data);
-        setProgress({ current: i + 1, total: trips.length });
+    setSaveError('');
+    Promise.all(promises).then(() => {
+      if (mountedRef.current && revision === saveRevisionRef.current) setSaving(false);
+    }).catch(error => {
+      if (mountedRef.current && revision === saveRevisionRef.current) {
+        setSaving(false);
+        setSaveError(error.message || '部分行程未能儲存，請重試。');
       }
-      onSaved();
-    } finally {
-      setSaving(false);
-      setProgress(null);
-    }
+    });
   };
 
+  useEffect(() => {
+    const { updates, nextErrors } = buildUpdates();
+    setErrors(nextErrors);
+    const changed = Object.fromEntries(Object.entries(updates).filter(([key, value]) =>
+      !nextErrors[key] && lastQueuedUpdatesRef.current[key] !== value));
+    if (!Object.keys(changed).length) return;
+    Object.assign(lastQueuedUpdatesRef.current, changed);
+    trackSave([...lastQueuedTripsRef.current.values()].filter(trip => !trip._shared).map(trip => {
+      const data = /** @type {any} */ ({ ...changed });
+      const merged = { ...trip, ...data };
+      const isSpecial = isSpecialCategory(merged, settings);
+
+      if (isSpecial && (data.service_name || data.category) && merged.service_name) {
+        data.departure_station = merged.service_name;
+        data.arrival_station = merged.service_name;
+        merged.departure_station = merged.service_name;
+        merged.arrival_station = merged.service_name;
+      }
+      if (isSpecial && data.departure_country && !merged.arrival_country) {
+        data.arrival_country = data.departure_country;
+        merged.arrival_country = data.departure_country;
+      }
+
+      if (DURATION_FIELDS.some(key => Object.prototype.hasOwnProperty.call(data, key))) {
+        const durationMins = calcDurationMinutes(
+          merged.departure_time,
+          merged.departure_tz_offset,
+          merged.arrival_time,
+          merged.arrival_day_offset,
+          merged.arrival_tz_offset
+        );
+        data.duration_minutes = durationMins;
+      }
+      lastQueuedTripsRef.current.set(trip.id, { ...trip, ...data });
+      return onAutoSave(trip.id, data);
+    }));
+  }, [form, onAutoSave, settings]);
+
   const footer = (
-    <div className="grid grid-cols-2 gap-3">
-      <Button variant="outline" onClick={onClose} disabled={saving}>取消</Button>
-      <Button onClick={handleSubmit} disabled={saving}>{saving ? '更新中…' : `套用至 ${trips.length} 筆`}</Button>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p role="status" className={`text-[12px] ${saveError || Object.keys(errors).length ? 'text-app-danger' : 'text-app-secondary'}`}>
+        {saveError ? '部分行程未能儲存' : saving ? '儲存中…' : Object.keys(errors).length ? '無效欄位尚未儲存，其餘修改已自動儲存' : '修改會即時套用至所有選取行程'}
+      </p>
+      {saveError && <Button variant="outline" onClick={() => trackSave([...lastQueuedTripsRef.current.keys()].map(id => onRetrySave(id)))}>重試儲存</Button>}
+      <Button variant="outline" onClick={onClose}>完成</Button>
     </div>
   );
 
   return (
     <ResponsiveTaskSurface
       title="批次編輯行程"
-      description={`套用至 ${trips.length} 筆；留空欄位保持不變${selectedNames.length ? ` · ${selectedNames.join('、')}${trips.length > selectedNames.length ? '…' : ''}` : ''}`}
-      onClose={saving ? () => {} : onClose}
+      description={`即時儲存至 ${trips.length} 筆；留空欄位保持不變${selectedNames.length ? ` · ${selectedNames.join('、')}${trips.length > selectedNames.length ? '…' : ''}` : ''}`}
+      onClose={onClose}
       size="md"
       busy={saving}
       footer={footer}
@@ -259,6 +271,7 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
     >
         <div className="space-y-4">
           {errors.form && <p role="alert" className="rounded-xl border border-app-danger/20 bg-app-danger/10 px-3 py-2.5 text-[12px] text-app-danger">{errors.form}</p>}
+          {saveError && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[12px] text-app-danger">{saveError}</p>}
 
           <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
             <h3 className="text-[15px] font-semibold text-app-fg">基本資料</h3>
@@ -361,15 +374,6 @@ export default function BatchTripEditModal({ trips, settings, onClose, onSaved }
             {field('KML/GeoJSON URL', 'kml_url')}
           </section>
 
-          {progress && (
-            <div className="space-y-2 rounded-xl bg-app-fg/[0.045] p-3" role="status">
-              <div className="flex items-center justify-between text-[12px] text-app-secondary">
-                <span>更新行程</span>
-                <span>{progress.current}/{progress.total}</span>
-              </div>
-              <Progress value={progress.total ? Math.round((progress.current / progress.total) * 100) : 0} className="bg-app-fg/10 [&>div]:bg-app-accent" />
-            </div>
-          )}
         </div>
     </ResponsiveTaskSurface>
   );

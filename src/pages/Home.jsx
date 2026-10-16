@@ -2,11 +2,12 @@ import db from '@/api/localDb';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 import { GripHorizontal, Maximize2 } from 'lucide-react';
+import { toast } from 'sonner';
 import TripList from '../components/TripList';
 import TripMap from '../components/TripMap';
 import MapStylePicker from '../components/MapStylePicker';
 import { getTripTransportType, isFutureTrip, isTripVisibleByListFilters, calcDurationMinutes } from '../lib/tripHelpers';
-import { filterActiveTrips, filterTrashedTrips } from '../lib/trashTrips';
+import { filterActiveTrips, filterTrashedTrips, isTripTrashed } from '../lib/trashTrips';
 import TripDetail from '../components/TripDetail';
 import { getMapStyleForTheme, setTheme } from '../lib/theme';
 import { useTheme } from '../lib/ThemeContext';
@@ -18,6 +19,8 @@ import {
 } from '../lib/responsiveLayout';
 import IconButton from '../components/design/IconButton';
 import LoadingState from '../components/design/LoadingState';
+import { createTripAutoSaver } from '../lib/tripAutoSave';
+import { useUnsavedChanges } from '../lib/UnsavedChangesContext';
 
 const TripForm = lazy(() => import('../components/TripForm'));
 const TextImportModal = lazy(() => import('../components/TextImportModal'));
@@ -83,6 +86,7 @@ function decorateTripTransportIds(trip, settings) {
 
 export default function Home() {
   const { resolvedTheme } = useTheme();
+  const { trackPendingSave } = useUnsavedChanges();
   const [trips, setTrips] = useState([]);
   const [trashedTrips, setTrashedTrips] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -91,6 +95,50 @@ export default function Home() {
   const [editTrip, setEditTrip] = useState(null);
   const [detailTrip, setDetailTrip] = useState(null);
   const [showForm, setShowForm] = useState(false);
+  const inspectorSelectionRef = useRef(null);
+  inspectorSelectionRef.current = { detailTrip, showForm };
+  const dataRevisionRef = useRef(0);
+  const autoSaverRef = useRef(null);
+  const applySavedTrip = useCallback(savedTrip => {
+    dataRevisionRef.current += 1;
+    if (isTripTrashed(savedTrip)) {
+      setTrips(previous => previous.filter(trip => trip.id !== savedTrip.id));
+      setTrashedTrips(previous => [...previous.filter(trip => trip.id !== savedTrip.id), savedTrip]);
+      setDetailTrip(previous => previous?.id === savedTrip.id ? null : previous);
+      return;
+    }
+    setTrips(previous => previous.some(trip => trip.id === savedTrip.id)
+      ? previous.map(trip => trip.id === savedTrip.id ? { ...trip, ...savedTrip } : trip)
+      : [...previous, savedTrip]);
+    setDetailTrip(previous => previous?.id === savedTrip.id ? { ...previous, ...savedTrip } : previous);
+    setEditTrip(previous => previous?.id === savedTrip.id ? { ...previous, ...savedTrip } : previous);
+  }, []);
+  if (!autoSaverRef.current) {
+    autoSaverRef.current = createTripAutoSaver((id, updates) => db.entities.Trip.update(id, updates), {
+      onSaved: applySavedTrip,
+      onError: (error, id) => {
+        toast.error(error.message || '行程修改未能儲存，請重試。', {
+          id: `trip-save-${id}`,
+          duration: Infinity,
+          action: {
+            label: '重試儲存',
+            onClick: () => { trackPendingSave(autoSaverRef.current.retry(id)).then(() => toast.dismiss(`trip-save-${id}`)).catch(() => {}); },
+          },
+        });
+      },
+    });
+  }
+  const autoSaveTrip = useCallback((id, updates) => {
+    dataRevisionRef.current += 1;
+    return trackPendingSave(autoSaverRef.current.enqueue(id, updates)).then(savedTrip => {
+      toast.dismiss(`trip-save-${id}`);
+      return savedTrip;
+    });
+  }, [trackPendingSave]);
+  const retryTripSave = useCallback(id => trackPendingSave(autoSaverRef.current.retry(id)).then(savedTrip => {
+    toast.dismiss(`trip-save-${id}`);
+    return savedTrip;
+  }), [trackPendingSave]);
   const [panelWidth, setPanelWidth] = useState(() => {
     const stored = typeof window !== 'undefined' ? window.localStorage.getItem('trip-list-width') : null;
     return clampPanelWidth(stored || 400);
@@ -160,8 +208,9 @@ export default function Home() {
   }, [resolvedTheme]);
 
   const loadData = useCallback(async () => {
-    if (loadingData.current) return;
+    if (loadingData.current || autoSaverRef.current.isPending()) return;
     loadingData.current = true;
+    const revision = dataRevisionRef.current;
     try {
       setLoadError('');
       const [tripsData, settingsData] = await Promise.all([
@@ -177,6 +226,7 @@ export default function Home() {
       ).slice(0, 10);
       if (toUpdate.length > 0) {
         for (const t of toUpdate) {
+          if (revision !== dataRevisionRef.current || autoSaverRef.current.isPending()) return;
           const mins = calcDurationMinutes(
             t.departure_time, t.departure_tz_offset,
             t.arrival_time, t.arrival_day_offset, t.arrival_tz_offset
@@ -196,6 +246,9 @@ export default function Home() {
       const nextSettingsVersion = recordVersion(activeSettings);
       const nextTripsVersion = `${recordsVersion(ownedTrips)}::${recordsVersion(sharedTrips)}::${sharedPayloadVersion(sharePayloads)}::${nextSettingsVersion}`;
       const nextTrashedVersion = recordsVersion(nextTrashedTrips);
+
+      // A poll started before an edit must not replace a newer saved value.
+      if (revision !== dataRevisionRef.current) return;
 
       // Polling still detects edits made in another tab, but unchanged records
       // keep their existing references so Leaflet and the list do not redraw.
@@ -337,14 +390,17 @@ export default function Home() {
   }, []);
 
   const handleSave = useCallback((savedTrip) => {
+    if (savedTrip?.id) applySavedTrip(savedTrip);
     setShowForm(false);
     setEditTrip(null);
     loadData();
     // If a past trip was saved while viewing future list, switch to past
     if (savedTrip && !isFutureTrip(savedTrip)) setShowFuture(false);
-  }, [loadData]);
+  }, [applySavedTrip, loadData]);
 
   const handleTripClick = useCallback((trip) => {
+    setShowForm(false);
+    setEditTrip(null);
     setDetailTrip(trip);
   }, []);
 
@@ -356,6 +412,7 @@ export default function Home() {
   }, [isMobile]);
 
   const handleAddTrip = useCallback(() => {
+    setDetailTrip(null);
     setEditTrip(null);
     setShowForm(true);
   }, []);
@@ -378,9 +435,20 @@ export default function Home() {
     setDetailTrip(null);
   }, []);
   const editDetailTrip = useCallback((trip) => {
+    if (trip._shared) return;
     setEditTrip(trip);
     setShowForm(true);
   }, []);
+  const copiedDetailTrip = useCallback((copiedTrip, sourceId) => {
+    applySavedTrip(copiedTrip);
+    toast.success('已複製行程，可直接修改副本。');
+    const selection = inspectorSelectionRef.current;
+    if (selection.showForm || selection.detailTrip?.id !== sourceId) return;
+    setShowFuture(isFutureTrip(copiedTrip));
+    setDetailTrip(null);
+    setEditTrip(copiedTrip);
+    setShowForm(true);
+  }, [applySavedTrip]);
   const deleteDetailTrip = useCallback(() => {
     setDetailTrip(null);
     loadData();
@@ -501,6 +569,8 @@ export default function Home() {
             filters={tripFilters}
             onFiltersChange={setTripFilters}
             onDeleted={loadData}
+            onAutoSaveTrip={autoSaveTrip}
+            onRetryTripSave={retryTripSave}
             onGroupClick={setActiveGroupName}
             trashedCount={trashedTrips.length}
             onOpenTrash={openTrashBin}
@@ -526,6 +596,7 @@ export default function Home() {
                 onClose={closeInspector}
                 onEdit={editDetailTrip}
                 onDelete={deleteDetailTrip}
+                onCopied={copiedDetailTrip}
                 inline
               />
             )}
@@ -537,6 +608,8 @@ export default function Home() {
                   trips={trips}
                   onClose={closeInspector}
                   onSave={handleSave}
+                  onAutoSave={autoSaveTrip}
+                  onRetrySave={retryTripSave}
                   inline
                 />
               </Suspense>

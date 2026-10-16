@@ -4,6 +4,7 @@ import {
   Armchair,
   CalendarDays,
   Clock3,
+  Copy,
   Edit2,
   FileText,
   Gauge,
@@ -12,7 +13,7 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react';
-import { Button } from './ui/button';
+import { Button as LegacyButton } from './ui/button';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,6 +30,9 @@ import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
 import { getCategoryColor, getCategoryIcon, isSpecialCategory, isAccommodationCategory, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
 import { makeTrashUpdate } from '../lib/trashTrips';
 import { formatRelativeDay } from '../lib/relativeDay';
+import { getTripEditableData } from '../lib/tripFormData';
+
+const Button = /** @type {import('react').ComponentType<any>} */ (LegacyButton);
 
 function InfoRow({ icon: Icon, label, value, wide = false }) {
   if (!value) return null;
@@ -42,11 +46,13 @@ function InfoRow({ icon: Icon, label, value, wide = false }) {
   );
 }
 
-export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, inline = false }) {
+export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, onCopied, inline = false }) {
   const [showPdf, setShowPdf] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [copying, setCopying] = useState(false);
+  const [copyError, setCopyError] = useState('');
   const color = getCategoryColor(trip, settings);
   const iconKey = getCategoryIcon(trip, settings);
   const days = daysFromNow(trip.date);
@@ -54,6 +60,20 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
   const duration = formatDuration(trip.duration_minutes);
   const fare = formatFare(trip);
   const isSpecial = isSpecialCategory(trip, settings);
+
+  const handleCopy = async () => {
+    if (trip._shared || copying) return;
+    setCopying(true);
+    setCopyError('');
+    try {
+      const copiedTrip = await db.entities.Trip.create(getTripEditableData(trip));
+      onCopied(copiedTrip, trip.id);
+    } catch (error) {
+      setCopyError(error.message || '複製行程失敗，請稍後再試。');
+    } finally {
+      setCopying(false);
+    }
+  };
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -96,6 +116,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
       ) : (
         <>
           <Button type="button" variant="ghost" className="text-app-danger" onClick={() => setShowDeleteConfirm(true)}><Trash2 aria-hidden="true" />移到垃圾桶</Button>
+          <Button type="button" variant="outline" onClick={handleCopy} disabled={copying}><Copy aria-hidden="true" />{copying ? '複製中…' : '複製行程'}</Button>
           <Button type="button" onClick={() => onEdit(trip)}><Edit2 aria-hidden="true" />編輯</Button>
         </>
       )}
@@ -168,6 +189,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
             </dl>
           </section>
           {deleteError && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{deleteError}</p>}
+          {copyError && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{copyError}</p>}
         </div>
       </ResponsiveTaskSurface>
 
