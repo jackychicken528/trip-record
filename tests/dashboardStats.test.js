@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   buildDashboardStats,
+  buildTransportHighlights,
   getContinent,
   getPlaceType,
 } from '../src/lib/dashboardStats.js';
@@ -69,6 +70,96 @@ test('getPlaceType classifies airports, stations, hotels, and attractions', () =
   assert.equal(getPlaceType('住宿'), 'hotel');
   assert.equal(getPlaceType('觀光'), 'attraction');
   assert.equal(getPlaceType('新幹線'), 'station');
+});
+
+test('transport highlights compare all transport types within the dashboard period', () => {
+  const stats = buildDashboardStats([
+    { id: 'flight', date: '2025-01-01', category: '航空', distance_km: 2000, duration_minutes: 400 },
+    { id: 'slow-rail', date: '2025-01-02', category: '特急', distance_km: 1000, duration_minutes: 500 },
+    { id: 'local-rail', date: '2025-01-03', category: '普通', distance_km: 2, duration_minutes: 10 },
+    { id: 'missing', date: '2025-01-04', category: '普通' },
+    { id: 'high-speed', date: '2025-01-05', category: '新幹線', distance_km: 500, duration_minutes: 120 },
+    { id: 'hotel', date: '2025-01-05', category: '住宿', distance_km: 9999, duration_minutes: 9999 },
+    { id: 'sight', date: '2025-01-05', category: '觀光', distance_km: 1, duration_minutes: 1 },
+    { id: 'trashed', date: '2025-01-05', category: '普通', distance_km: 0.1, duration_minutes: 0.1, trashed_at: '2025-01-06' },
+    { id: 'future', date: '2026-01-01', category: '航空', distance_km: 99999, duration_minutes: 99999 },
+  ], { today: '2025-01-10', dateFrom: '2025-01-01', dateTo: '2025-01-05' });
+
+  const all = buildTransportHighlights(stats.trips);
+  assert.equal(all.count, 5);
+  assert.equal(all.minutes, 1030);
+  assert.equal(all.km, 3502);
+  assert.equal(all.averageMinutes, 258);
+  assert.equal(all.averageKm, 876);
+  assert.equal(all.timedCount, 4);
+  assert.equal(all.distanceCount, 4);
+  assert.equal(all.shortestTime.id, 'local-rail');
+  assert.equal(all.longestTime.id, 'slow-rail');
+  assert.equal(all.shortestDistance.id, 'local-rail');
+  assert.equal(all.longestDistance.id, 'flight');
+  assert.equal(all.shortestTime.icon, 'train');
+
+  const rail = buildTransportHighlights(stats.trips, { mainCategoryId: 'main-rail' });
+  assert.equal(rail.count, 3);
+  assert.equal(rail.minutes, 510);
+  assert.equal(rail.km, 1002);
+  assert.equal(rail.averageMinutes, 255);
+  assert.equal(rail.averageKm, 501);
+  assert.equal(rail.longestDistance.id, 'slow-rail');
+  assert.equal(rail.shortestTime.id, 'local-rail');
+
+  const air = buildTransportHighlights(stats.trips, { mainCategoryId: 'main-air' });
+  assert.equal(air.count, 1);
+  assert.equal(air.shortestTime.id, 'flight');
+  assert.equal(air.longestDistance.icon, 'plane');
+  assert.equal(air.longestDistance.mainCategoryName, '航空');
+});
+
+test('transport selections use custom main category identities and merge their subtypes', () => {
+  const settings = { transport_types: [
+    { id: 'main-coach', name: '長途車', icon: 'bus', subtypes: [{ id: 'sub-a', name: '日間巴士' }, { id: 'sub-b', name: '夜行巴士' }] },
+    { id: 'main-hotel', name: '留宿', icon: 'hotel', subtypes: [{ id: 'sub-hotel', name: '旅館' }] },
+  ] };
+  const summary = buildTransportHighlights([
+    { id: 'a', category: '舊名稱', category_id: 'sub-a', distance_km: 50, duration_minutes: 60, departure_station: 'A', arrival_station: 'B', departure_country: 'HK', arrival_country: 'HK' },
+    { id: 'b', category: '夜行巴士', distance_km: 500, duration_minutes: 600, departure_station: 'B', arrival_station: 'C', departure_country: 'HK', arrival_country: 'CN' },
+    { id: 'deleted-subtype', category: '已刪除名稱', main_category_id: 'main-coach', duration_minutes: 100 },
+    { id: 'hotel', category: '旅館', distance_km: 9999, duration_minutes: 9999 },
+    { id: 'trash', category_id: 'sub-a', distance_km: 1000, duration_minutes: 1000, trashed_at: '2025-01-01' },
+  ], { mainCategoryId: 'main-coach', settings });
+  assert.equal(summary.count, 3);
+  assert.equal(summary.km, 550);
+  assert.equal(summary.minutes, 760);
+  assert.equal(summary.placeCount, 3);
+  assert.equal(summary.routeCount, 2);
+  assert.equal(summary.domestic, 1);
+  assert.equal(summary.international, 1);
+  assert.equal(summary.unknownCountry, 1);
+  assert.equal(summary.sixHoursOrMore, 1);
+  assert.equal(summary.shortestTime.icon, 'bus');
+  assert.equal(summary.longestDistance.mainCategoryName, '長途車');
+  assert.equal(buildTransportHighlights([{ category: '旅館', duration_minutes: 9999 }], { settings }).count, 0);
+});
+
+test('transport highlights show no extrema for missing, zero, negative or invalid measurements', () => {
+  const rows = [
+    { category: '普通' },
+    { category: '特急', distance_km: 0, duration_minutes: 0 },
+    { category: '特急', distance_km: -1, duration_minutes: -1 },
+    { category: '普通', distance_km: 'invalid', duration_minutes: Infinity },
+  ];
+  const summary = buildTransportHighlights(rows);
+  assert.equal(summary.count, 4);
+  assert.equal(summary.km, 0);
+  assert.equal(summary.minutes, 0);
+  assert.equal(summary.shortestTime, null);
+  assert.equal(summary.longestTime, null);
+  assert.equal(summary.shortestDistance, null);
+  assert.equal(summary.longestDistance, null);
+  assert.equal(summary.averageKm, 0);
+  assert.equal(summary.averageMinutes, 0);
+  assert.equal(buildTransportHighlights(rows, { mainCategoryId: 'main-air' }).count, 0);
+  assert.equal(buildTransportHighlights([]).count, 0);
 });
 
 test('getContinent classifies Maldives as Asia', () => {
@@ -209,7 +300,7 @@ test('dashboard date range includes both boundaries across statistics and fares'
   assert.deepEqual(stats.cumulativeDistance.map(point => point.cumKm), [513]);
   assert.deepEqual(stats.monthlyData, [{ month: '2025-01', count: 3, km: 513, minutes: 140, hours: 2 }]);
   assert.deepEqual(stats.yearlyData, [{ year: '2025', count: 3, km: 513, hours: 2 }]);
-  assert.deepEqual(stats.categoryData.map(row => row.name).sort(), ['住宿', '新幹線', '觀光'].sort());
+  assert.deepEqual(stats.categoryData.map(row => row.name).sort(), ['住宿', '高速鐵路', '觀光'].sort());
   assert.deepEqual(stats.topRoutes, [{ route: '東京 → 京都', count: 1 }]);
   assert.deepEqual([...stats.visitedCountries], ['JP']);
   assert.equal(stats.countryRankings[0].trips, 3);
@@ -223,6 +314,53 @@ test('dashboard date range includes both boundaries across statistics and fares'
   assert.equal(fares.total, 300);
   assert.equal(fares.includedCount, 3);
   assert.equal(fares.byMonth[0].amount, 300);
+});
+
+test('dashboard combines sibling subtypes under their main categories, including legacy trips', () => {
+  const stats = buildDashboardStats([
+    { date: '2025-01-01', category: '特急', distance_km: 30 },
+    { date: '2025-01-02', category: '普通', distance_km: 20 },
+    { date: '2025-01-03', category: '新幹線', distance_km: 100 },
+    { date: '2025-01-04', category: 'KTX', distance_km: 200 },
+    { date: '2025-01-05', category: '已刪除子類別', main_category_id: 'main-rail', distance_km: 10 },
+    { date: '2025-01-06', category: '普通', trashed_at: '2025-01-07', distance_km: 900 },
+  ], { today: '2025-02-01' });
+  assert.equal(stats.totalTrips, 5);
+  assert.deepEqual(stats.categoryData.map(row => [row.name, row.count, row.km]), [['鐵路', 3, 60], ['高速鐵路', 2, 300]]);
+});
+
+test('dashboard resolves custom main category names and classifies their flight and hotel subtypes', () => {
+  const settings = { transport_types: [
+    { id: 'main-air', name: '飛機', icon: 'plane', subtypes: [{ id: 'sub-air', name: '國際航班' }] },
+    { id: 'main-hotel', name: '過夜', icon: 'hotel', subtypes: [{ id: 'sub-hotel', name: '旅館' }] },
+  ] };
+  const stats = buildDashboardStats([
+    { date: '2025-01-01', category: '舊名稱', category_id: 'sub-air', duration_minutes: 180 },
+    { date: '2025-01-02', category: '旅館', duration_minutes: 1440, service_name: '飯店' },
+  ], { today: '2025-02-01', settings });
+  assert.equal(stats.flight.count, 1);
+  assert.equal(stats.placeTotals.hotel, 1);
+  assert.equal(stats.transportMinutes, 180);
+  assert.deepEqual(stats.categoryData.map(row => row.name).sort(), ['過夜', '飛機']);
+});
+
+test('flight highlights exclude missing metrics and distinguish domestic, international and unknown endpoints', () => {
+  const stats = buildDashboardStats([
+    { date: '2025-01-01', category: '航空', departure_country: 'JP', arrival_country: 'JP', distance_km: 100, duration_minutes: 60, departure_station: 'A', arrival_station: 'B' },
+    { date: '2025-01-02', category: '航空', departure_country: 'JP', arrival_country: 'HK', distance_km: 2000, duration_minutes: 400, departure_station: 'A', arrival_station: 'B' },
+    { date: '2025-01-03', category: '航空' },
+  ], { today: '2025-02-01' });
+  assert.equal(stats.flight.domestic, 1);
+  assert.equal(stats.flight.international, 1);
+  assert.equal(stats.flight.unknownCountry, 1);
+  assert.equal(stats.flight.longHaul, 1);
+  assert.equal(stats.flight.shortest.km, 100);
+  assert.equal(stats.flight.shortestTime.minutes, 60);
+  assert.equal(stats.flight.longestTime.minutes, 400);
+  assert.equal(stats.flight.averageMinutes, 230);
+  assert.deepEqual(stats.topRouteDistances, [{ route: 'A → B', km: 2100, count: 2 }]);
+  assert.equal(stats.weekdayData.reduce((sum, row) => sum + row.count, 0), 3);
+  assert.equal(stats.weekdayData[3].count, 1);
 });
 
 test('dashboard date range supports one-sided bounds and resetting to all history', () => {

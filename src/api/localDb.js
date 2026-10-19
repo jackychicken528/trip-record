@@ -703,6 +703,13 @@ const db = {
   },
   entities,
   shares,
+  railRealtime: {
+    async lookup(trips) {
+      return serverRequest('/realtime/uk-rail', {
+        method: 'POST', body: JSON.stringify({ trips }),
+      });
+    },
+  },
   integrations: {
     Core: {
       async UploadFile({ file }) {

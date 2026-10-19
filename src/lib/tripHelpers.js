@@ -357,23 +357,34 @@ export function isFutureTrip(trip, now = Date.now()) {
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(trip.date || ''));
   if (!date) return false;
   const [, year, month, day] = date.map(Number);
+
+  if (isSpecialCategory(trip) || ['main-hotel', 'main-attraction'].includes(trip.main_category_id)) {
+    const endOfDay = new Date(year, month - 1, day, 23, 59, 59, 999).getTime();
+    return endOfDay >= now;
+  }
+
   const dayOffset = Number(trip.arrival_day_offset) || 0;
   const time = /^(\d{2}):(\d{2})$/.exec(String(trip.arrival_time || ''));
   const hasArrivalTime = time && Number(time[1]) < 24 && Number(time[2]) < 60;
-  const hours = hasArrivalTime ? Number(time[1]) : 23;
-  const minutes = hasArrivalTime ? Number(time[2]) : 59;
-  const seconds = hasArrivalTime ? 0 : 59;
-  const milliseconds = hasArrivalTime ? 0 : 999;
   const offset = trip.arrival_tz_offset;
   const hasOffset = offset !== undefined && offset !== null
     && String(offset).trim() !== '' && Number.isFinite(Number(offset));
   // Explicit offsets describe the arrival station's clock. Without one,
   // interpret the stored wall-clock time in the browser's local timezone.
   const end = hasOffset
-    ? Date.UTC(year, month - 1, day + dayOffset, hours, minutes, seconds, milliseconds)
-      - Number(offset) * 60 * 60 * 1000
-    : new Date(year, month - 1, day + dayOffset, hours, minutes, seconds, milliseconds).getTime();
-  return end >= now;
+    ? (hasArrivalTime
+      ? Date.UTC(year, month - 1, day + dayOffset, Number(time[1]), Number(time[2]))
+      : Date.UTC(year, month - 1, day + dayOffset + 1)) - Number(offset) * 60 * 60 * 1000
+    : (hasArrivalTime
+      ? new Date(year, month - 1, day + dayOffset, Number(time[1]), Number(time[2])).getTime()
+      : new Date(year, month - 1, day + dayOffset + 1).getTime());
+
+  const actualArrival = trip._railRealtime?.arrival;
+  const actualArrivalTime = actualArrival?.actual && Number.isFinite(Date.parse(actualArrival.time))
+    ? Date.parse(actualArrival.time)
+    : null;
+  const tripEnd = actualArrivalTime ?? end;
+  return tripEnd + 60 * 60 * 1000 > now;
 }
 
 export function daysFromNow(dateStr) {

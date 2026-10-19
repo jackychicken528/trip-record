@@ -1,0 +1,85 @@
+import { formatRailTime, railTimeDayLabel } from '../lib/ukRailRealtime';
+
+function getRailTimePresentation({ event, activity, date, plannedTime = '', dayOffset = 0 }) {
+  const planned = plannedTime || (event?.scheduled ? formatRailTime(event.scheduled) : '—');
+  const plannedDay = plannedTime
+    ? (dayOffset ? `（${dayOffset > 0 ? '+' : ''}${dayOffset} 日）` : '') : railTimeDayLabel(event?.scheduled, date);
+  const live = event?.time ? formatRailTime(event.time) : '';
+  const liveDay = railTimeDayLabel(event?.time, date);
+  const delay = event?.delayMinutes;
+  const changed = live && (live !== planned || liveDay !== plannedDay || (delay != null && delay !== 0));
+  const cancelled = event?.cancelled;
+  const color = cancelled || delay > 0 ? 'text-app-danger' : live ? 'text-app-success' : 'text-app-secondary';
+  const label = activity === 'departure' ? '出發' : '到達';
+  const delayLabel = Math.abs(delay) < 1 ? '少於 1' : String(Math.round(Math.abs(delay)));
+  const status = cancelled ? '已取消' : !live ? '等待即時資料'
+    : delay > 0 ? `延誤 ${delayLabel} 分` : delay < 0 ? `提早 ${delayLabel} 分` : '準時';
+  const description = `原定${label} ${planned}${plannedDay}；${event?.actual ? '實際' : '預計'}${label} ${live}${liveDay}；${status}`;
+  const platform = event?.platform != null && event.platform !== '' ? String(event.platform) : null;
+  const platformDescription = platform ? `月台 ${platform}${event.platformConfirmed ? '' : '（暫定）'}` : '月台待定';
+  return { planned, plannedDay, live, liveDay, changed, cancelled, color, label, description, platform, platformDescription };
+}
+
+export function RailRealtimeEvent({ event, activity, date, plannedTime = '', dayOffset = 0 }) {
+  if (!event && !plannedTime) return null;
+  const { planned, plannedDay, live, liveDay, changed, cancelled, color, description, platform, platformDescription }
+    = getRailTimePresentation({ event, activity, date, plannedTime, dayOffset });
+  return (
+    <span className="inline-flex flex-none items-baseline gap-x-1 whitespace-nowrap" title={description} aria-label={description}>
+      <span className={changed || cancelled ? 'text-app-secondary line-through' : `${color}${live ? ' font-bold' : ''}`}>{planned}{plannedDay}</span>
+      {(changed || cancelled) && <span className={`${color} font-bold`}>({cancelled ? '已取消' : `${live}${liveDay}`})</span>}
+      {event && <span className="font-bold text-app-secondary" title={platformDescription} aria-label={platformDescription}>[P{platform || '?'}]</span>}
+    </span>
+  );
+}
+
+export function RailRealtimeStationTimes({ event, activity, date, plannedTime = '', dayOffset = 0 }) {
+  const { planned, plannedDay, live, liveDay, changed, cancelled, color, label, description, platform, platformDescription }
+    = getRailTimePresentation({ event, activity, date, plannedTime, dayOffset });
+  const column = activity === 'departure' ? 'col-start-1 text-left' : 'col-start-3 text-right';
+  return (
+    <div className="contents" role="group" aria-label={`${label}時間與月台`}>
+      <p className={`${column} row-start-2 text-[12px] text-app-secondary ${changed || cancelled ? 'line-through' : ''}`} aria-label={`原定${label} ${planned}${plannedDay}`}>
+        {planned}{plannedDay}
+      </p>
+      <p className={`${column} row-start-3 text-[14px] font-bold ${color}`} title={description} aria-label={`${event?.actual ? '實際' : '預計'}${label} ${cancelled ? '已取消' : live ? `${live}${liveDay}` : '等待即時資料'}`}>
+        {cancelled ? '已取消' : live ? `${live}${liveDay}` : '等待即時資料'}
+      </p>
+      <p className={`${column} row-start-4 text-[13px] font-bold text-app-secondary`} title={platformDescription} aria-label={platformDescription}>[P{platform || '?'}]</p>
+    </div>
+  );
+}
+
+export function RailRealtimeTiming({ info, date, departureTime = '', arrivalTime = '', arrivalDayOffset = 0 }) {
+  if (info?.status !== 'matched') return null;
+  return (
+    <span aria-label="列車時間" className="inline-flex items-baseline gap-x-1.5 whitespace-nowrap tabular-nums">
+      <RailRealtimeEvent event={info.departure} activity="departure" date={date} plannedTime={departureTime} />
+      <span className="text-app-secondary" aria-hidden="true">→</span>
+      <RailRealtimeEvent event={info.arrival} activity="arrival" date={date} plannedTime={arrivalTime} dayOffset={arrivalDayOffset} />
+    </span>
+  );
+}
+
+export default function RailRealtimeInfo({ info, date, compact = false, showTiming = true, departureTime = '', arrivalTime = '', arrivalDayOffset = 0 }) {
+  if (!info) return null;
+  if (info.status === 'loading') return <span className="block text-[12px] text-app-secondary">正在查詢 RTT 班次…</span>;
+  if (compact && info.status === 'matched' && !showTiming && !info.stale) return null;
+  const updated = info.updatedAt || info.checkedAt;
+  return (
+    <span className={`flex flex-col gap-1 text-[12px] leading-relaxed ${compact ? '' : 'rounded-xl border border-app-separator/25 bg-app-fg/[0.025] p-3'}`}>
+      {info.status === 'matched' ? (
+        showTiming && <span className="block max-w-full overflow-x-auto">
+          <RailRealtimeTiming info={info} date={date} departureTime={departureTime} arrivalTime={arrivalTime} arrivalDayOffset={arrivalDayOffset} />
+        </span>
+      ) : <span role="status" className="text-app-secondary">{info.message || 'RTT 暫無即時資料'}</span>}
+      {info.stale && info.status === 'matched' && <span role="status" className="text-app-danger">資料可能已過時：{info.message}</span>}
+      {!compact && (
+        <span className="flex flex-wrap items-center justify-between gap-2 text-app-tertiary">
+          <a className="underline underline-offset-2" href="https://www.realtimetrains.co.uk/" target="_blank" rel="noreferrer">Realtime Trains</a>
+          {updated && <span>英國當地時間 · 最後更新 {formatRailTime(updated)}</span>}
+        </span>
+      )}
+    </span>
+  );
+}

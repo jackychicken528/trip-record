@@ -1,4 +1,5 @@
 import db from '@/api/localDb';
+import RailRealtimeInfo, { RailRealtimeEvent } from './RailRealtimeInfo';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
@@ -306,13 +307,16 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                       <div className="divide-y divide-app-separator/25">
                         {dateTrips.map(trip => {
                           const special = isSpecialCategory(trip, settings);
+                          const hasLiveTimes = trip._railRealtime?.status === 'matched';
                           const title = special ? trip.service_name : `${trip.departure_station} → ${trip.arrival_station}`;
-                          const timing = [trip.departure_time, trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? ` +${trip.arrival_day_offset} 日` : ''}` : null, formatDuration(trip.duration_minutes)].filter(Boolean).join(' ');
+                          const timing = hasLiveTimes ? formatDuration(trip.duration_minutes)
+                            : [trip.departure_time, trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? ` +${trip.arrival_day_offset} 日` : ''}` : null, formatDuration(trip.duration_minutes)].filter(Boolean).join(' ');
                           return (
                             <article key={trip.id} className="p-4">
                               <div className="flex items-center gap-2"><TripCategory trip={trip} settings={settings} /><span className="ml-auto text-[12px] text-app-secondary">{formatFare(trip)}</span></div>
                               <h4 className="mt-2 text-[15px] font-semibold leading-snug text-app-fg">{title}</h4>
                               <p className="mt-1 text-[12px] leading-relaxed text-app-secondary">{[trip.service_name !== title ? trip.service_name : null, timing, trip.seat_class, trip.distance_km ? `${trip.distance_km} km` : null].filter(Boolean).join(' · ')}</p>
+                              <RailRealtimeInfo info={trip._railRealtime} date={trip.date} departureTime={trip.departure_time} arrivalTime={trip.arrival_time} arrivalDayOffset={trip.arrival_day_offset} compact />
                               <div className="mt-2 flex items-center gap-3">
                                 {trip.booking_pdf_url && <button type="button" onClick={() => setPdfUrl(trip.booking_pdf_url)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10"><FileText className="h-4 w-4" aria-hidden="true" />確認書</button>}
                                 {trip.notes && <p className="min-w-0 flex-1 text-[12px] text-app-secondary">{trip.notes}</p>}
@@ -343,9 +347,19 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                             <td className="whitespace-nowrap px-3 py-3"><TripCategory trip={trip} settings={settings} /></td>
                             <td className="whitespace-nowrap px-3 py-3 font-medium text-app-fg">{trip.service_name}</td>
                             <td className="whitespace-nowrap px-3 py-3 text-app-fg">{special ? '—' : trip.departure_station}</td>
-                            <td className="whitespace-nowrap px-3 py-3 tabular-nums text-app-secondary">{trip.departure_time || '—'}</td>
+                            <td className="px-3 py-3 tabular-nums text-app-secondary">
+                              {trip._railRealtime?.status === 'matched'
+                                ? <RailRealtimeEvent event={trip._railRealtime.departure} activity="departure" date={trip.date} plannedTime={trip.departure_time} />
+                                : <span className="block whitespace-nowrap">{trip.departure_time || '—'}</span>}
+                              {trip._railRealtime && trip._railRealtime.status !== 'matched' && <RailRealtimeInfo info={trip._railRealtime} date={trip.date} compact />}
+                              {trip._railRealtime?.stale && <span className="block text-app-danger">即時資料可能已過時</span>}
+                            </td>
                             <td className="whitespace-nowrap px-3 py-3 text-app-fg">{special ? '—' : trip.arrival_station}</td>
-                            <td className="whitespace-nowrap px-3 py-3 tabular-nums text-app-secondary">{trip.arrival_time || '—'}{trip.arrival_day_offset ? ` +${trip.arrival_day_offset}` : ''}</td>
+                            <td className="px-3 py-3 tabular-nums text-app-secondary">
+                              {trip._railRealtime?.status === 'matched'
+                                ? <RailRealtimeEvent event={trip._railRealtime.arrival} activity="arrival" date={trip.date} plannedTime={trip.arrival_time} dayOffset={trip.arrival_day_offset} />
+                                : <span className="block whitespace-nowrap">{trip.arrival_time || '—'}{trip.arrival_day_offset ? ` +${trip.arrival_day_offset}` : ''}</span>}
+                            </td>
                             <td className="whitespace-nowrap px-3 py-3 tabular-nums text-app-secondary">{formatDuration(trip.duration_minutes) || '—'}</td>
                             <td className="min-w-72 whitespace-normal px-3 py-3 leading-relaxed text-app-secondary">{trip.route || '—'}</td>
                             <td className="whitespace-nowrap px-3 py-3 text-app-fg">{trip.seat_class || '—'}</td>

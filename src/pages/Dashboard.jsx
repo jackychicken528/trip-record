@@ -3,18 +3,15 @@ import db from '@/api/localDb';
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import {
-  Banknote,
-  BarChart3,
+  ArrowUpRight,
   CalendarDays,
-  Clock,
-  Gauge,
-  Globe,
-  Hotel,
-  Landmark,
+  ChevronDown,
+  Clock3,
+  Compass,
+  Globe2,
   MapPin,
-  Plane,
   Route,
-  TrendingUp,
+  Wallet,
 } from 'lucide-react';
 import {
   Area,
@@ -23,40 +20,36 @@ import {
   BarChart,
   Brush,
   CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-
-import StatCard from '../components/dashboard/StatCard';
+import CountryFlag from '../components/dashboard/CountryFlag';
 import VisitedCountryMap from '../components/dashboard/VisitedCountryMap';
+import CategoryIcon from '../components/CategoryIcon';
 import LoadingState from '../components/design/LoadingState';
-import PageHeader from '../components/design/PageHeader';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '../components/ui/dialog';
-import { buildDashboardStats } from '../lib/dashboardStats';
-import { formatCountryLabel } from '../lib/countryLabels';
-import { DASHBOARD_TIME_METRICS, getDashboardTimeMetric } from '../lib/dashboardTimeMetrics';
-import { convertTripFares } from '../lib/fareStats';
-import { formatDurationWithDays, getCategoryColor, getTripTransportType } from '../lib/tripHelpers';
-import { filterActiveTrips } from '../lib/trashTrips';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-
-const PLACE_TYPE_COLORS = {
-  airport: 'text-sky-400',
-  station: 'text-emerald-400',
-  hotel: 'text-amber-400',
-  attraction: 'text-fuchsia-400',
-};
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select';
+import {
+  buildDashboardStats,
+  buildTransportHighlights,
+} from '../lib/dashboardStats';
+import { getCountryName } from '../lib/countryLabels';
+import {
+  DASHBOARD_TIME_METRICS,
+  getDashboardTimeMetric,
+} from '../lib/dashboardTimeMetrics';
+import { convertTripFares } from '../lib/fareStats';
+import { getTransportTypes, getTripTransportType } from '../lib/tripHelpers';
+import './Dashboard.css';
 
 const CONTINENT_LABELS = {
   Asia: '亞洲',
@@ -65,70 +58,212 @@ const CONTINENT_LABELS = {
   'South America': '南美洲',
   Africa: '非洲',
   Oceania: '大洋洲',
-  Other: '其他',
 };
-
-function formatKm(value) {
-  return `${Math.round(value || 0).toLocaleString()} km`;
-}
-
-function formatMoney(value, currency) {
-  return `${currency} ${Math.round(value || 0).toLocaleString()}`;
-}
-
-function formatDate(value) {
-  if (!value) return '';
+const TYPE_COLORS = [
+  '#238eaa',
+  '#3c78dd',
+  '#8173da',
+  '#d99639',
+  '#4b9d81',
+  '#cc7090',
+  '#8a939f',
+  '#a89778',
+  '#899bca',
+];
+const number = (value) => Math.round(value || 0).toLocaleString('zh-Hant');
+const km = (value) => `${number(value)} km`;
+const money = (value, currency) =>
+  `${currency} ${Number(value || 0).toLocaleString('zh-Hant', { maximumFractionDigits: 2 })}`;
+const duration = (value) => {
+  const minutes = Math.round(value || 0);
+  return `${Math.floor(minutes / 60).toLocaleString('zh-Hant')} 小時 ${minutes % 60} 分`;
+};
+const dateLabel = (value) => {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return `${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
+  return Number.isNaN(date.getTime())
+    ? ''
+    : `${date.getUTCFullYear()}/${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+const compact = (value) =>
+  Math.abs(value) >= 1000
+    ? `${Number((value / 1000).toFixed(1))}k`
+    : number(value);
+const tooltipStyle = {
+  background: 'rgb(var(--app-elevated))',
+  border: '1px solid rgb(var(--app-separator) / .4)',
+  borderRadius: 12,
+  color: 'rgb(var(--app-fg))',
+  fontSize: 13,
+};
+const axisStyle = { fill: 'rgb(var(--app-secondary))', fontSize: 11 };
 
-function chartTextColor(opacity = 0.65) {
-  return `rgb(var(--app-fg) / ${opacity})`;
-}
-
-function Card({ title, icon, children, action = null, className = '' }) {
+function Section({
+  title,
+  eyebrow,
+  icon: Icon,
+  children,
+  className = '',
+  action,
+}) {
   return (
-    <section className={`rounded-2xl border border-app-separator/25 bg-app-panel p-4 shadow-sm sm:p-5 ${className}`}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          {icon && <span className="text-app-secondary">{icon}</span>}
-          <h2 className="truncate text-[17px] font-semibold tracking-[-0.01em] text-app-fg">{title}</h2>
+    <section className={`passport-section ${className}`}>
+      <header className="passport-section-heading">
+        <div>
+          <p className="passport-eyebrow">{eyebrow}</p>
+          <h2>{title}</h2>
         </div>
-        {action}
-      </div>
+        {action ||
+          (Icon && (
+            <span className="passport-section-icon">
+              <Icon size={20} aria-hidden="true" />
+            </span>
+          ))}
+      </header>
       {children}
     </section>
   );
 }
 
-function RankingList({ rows, renderPrimary, renderMeta, emptyText = '暫無資料', limit = 6, onMore = null }) {
-  const displayRows = rows.slice(0, limit);
-  if (displayRows.length === 0) {
-    return <p className="py-8 text-center text-[14px] text-app-secondary">{emptyText}</p>;
-  }
+function Segments({ label, value, onChange, options }) {
   return (
-    <div className="space-y-2">
-      {displayRows.map((row, index) => (
-        <div key={`${renderPrimary(row)}-${index}`} className="flex min-h-12 items-center justify-between gap-3 rounded-xl bg-app-fg/[0.045] px-3 py-2.5">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-6 text-[12px] font-semibold tabular-nums text-app-tertiary">#{index + 1}</span>
-            <div className="min-w-0">
-              <p className="truncate text-[14px] text-app-fg">{renderPrimary(row)}</p>
-              {renderMeta && <p className="truncate text-[12px] text-app-secondary">{renderMeta(row)}</p>}
-            </div>
-          </div>
-          {'count' in row && <span className="text-[14px] font-semibold tabular-nums text-app-fg">{row.count}</span>}
-        </div>
-      ))}
-      {rows.length > limit && (
+    <div className="passport-segments" role="group" aria-label={label}>
+      {options.map((option) => (
         <button
+          key={option.value}
           type="button"
-          onClick={onMore}
-          className="min-h-11 w-full rounded-xl border border-app-separator/35 px-3 py-2 text-[14px] font-semibold text-app-accent transition-colors hover:bg-app-accent/10"
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
         >
-          查看全部
+          {option.label}
         </button>
+      ))}
+    </div>
+  );
+}
+
+function Empty({ children = '此期間尚無資料' }) {
+  return <p className="passport-empty">{children}</p>;
+}
+
+function Metric({ label, value, detail }) {
+  return (
+    <div className="passport-metric">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+      {detail && <p>{detail}</p>}
+    </div>
+  );
+}
+
+function Ranking({
+  rows,
+  label,
+  valueKey = 'count',
+  formatValue = number,
+  renderIcon,
+  renderMeta,
+  initialLimit = 5,
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const max = Math.max(...rows.map((row) => row[valueKey]), 1);
+  if (!rows.length) return <Empty />;
+  return (
+    <div className="passport-ranking">
+      <ol aria-label={label}>
+        {(expanded ? rows : rows.slice(0, initialLimit)).map((row, index) => (
+          <li
+            key={`${row.country || row.mainCategoryId || row.route || row.name}-${index}`}
+          >
+            {renderIcon && (
+              <span className="passport-ranking-icon">{renderIcon(row)}</span>
+            )}
+            <div className="passport-ranking-body">
+              <div className="passport-ranking-line">
+                <span>{row.label || row.name || row.route}</span>
+                <strong>{formatValue(row[valueKey])}</strong>
+              </div>
+              {renderMeta && (
+                <p className="passport-ranking-meta">{renderMeta(row)}</p>
+              )}
+              <div className="passport-rank-track" aria-hidden="true">
+                <span
+                  style={{
+                    width: `${Math.max(1, (row[valueKey] / max) * 100)}%`,
+                    background: row.color,
+                  }}
+                />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {rows.length > initialLimit && (
+        <button
+          className="passport-more"
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? '收起' : `查看全部 ${rows.length} 項`}
+          <ChevronDown
+            size={15}
+            className={expanded ? 'rotate-180' : ''}
+            aria-hidden="true"
+          />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TransportTypeSelect({ label, value, onChange, types }) {
+  return (
+    <div className="passport-type-filter">
+      <span>統計類型</span>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger
+          aria-label={label}
+          className="passport-type-select h-11 md:h-11 text-[13px] md:text-[13px]"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">全部交通類型</SelectItem>
+          {types.map((type) => (
+            <SelectItem key={type.id} value={type.id}>
+              {type.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function TripRecord({ label, trip, time = false }) {
+  return (
+    <div className="passport-flight-record">
+      <p className="passport-note">{label}</p>
+      {trip ? (
+        <div className="flex items-center gap-3">
+          <span className="passport-record-icon">
+            <CategoryIcon icon={trip.icon} className="h-[18px] w-[18px]" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold break-words">
+              {trip.route || trip.serviceName}
+            </p>
+            <p className="passport-note">
+              {trip.mainCategoryName} · {trip.serviceName} ·{' '}
+              {String(trip.date).slice(0, 10)}
+            </p>
+          </div>
+          <strong className="text-right text-[17px] tabular-nums">
+            {time ? duration(trip.minutes) : km(trip.km)}
+          </strong>
+        </div>
+      ) : (
+        <p className="passport-note mt-2">尚無紀錄</p>
       )}
     </div>
   );
@@ -138,52 +273,110 @@ export default function Dashboard() {
   const [trips, setTrips] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [fareStats, setFareStats] = useState(null);
-  const [fareLoading, setFareLoading] = useState(false);
-  const [fareError, setFareError] = useState('');
-  const [timeScale, setTimeScale] = useState('month');
-  const [timeMetric, setTimeMetric] = useState('count');
-  const [activeList, setActiveList] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [retrySignal, setRetrySignal] = useState(0);
+  const [fareStats, setFareStats] = useState(null);
+  const [fareLoading, setFareLoading] = useState(true);
+  const [fareError, setFareError] = useState('');
+  const [fareRetry, setFareRetry] = useState(0);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [customPeriod, setCustomPeriod] = useState(false);
+  const [timeScale, setTimeScale] = useState('month');
+  const [timeMetric, setTimeMetric] = useState('count');
+  const [routeMetric, setRouteMetric] = useState('count');
+  const [placeType, setPlaceType] = useState('all');
+  const [timeType, setTimeType] = useState('all');
+  const [distanceType, setDistanceType] = useState('all');
   const today = format(new Date(), 'yyyy-MM-dd');
-  const periodError = dateFrom > today || dateTo > today
-    ? '請選擇今天或以前的日期。'
-    : dateFrom && dateTo && dateFrom > dateTo ? '結束日期不能早於開始日期。' : '';
+  const periodError =
+    dateFrom > today || dateTo > today
+      ? '請選擇今天或以前的日期。'
+      : dateFrom && dateTo && dateFrom > dateTo
+        ? '結束日期不能早於開始日期。'
+        : '';
 
   useEffect(() => {
+    let cancelled = false;
     const load = async () => {
       setLoading(true);
       setLoadError('');
       try {
-        const [tripRows, settingsRows] = await Promise.all([
+        const [rows, preferences] = await Promise.all([
           db.entities.Trip.list('-date'),
           db.entities.TripSettings.list('-created_date', 1),
         ]);
-        const nextSettings = settingsRows[0] || null;
-        setTrips(filterActiveTrips(tripRows).map(trip => {
-          const type = getTripTransportType(trip, nextSettings);
-          if (type.subtype?.id?.startsWith('orphan-')) return trip;
-          return { ...trip, category_id: trip.category_id || type.subtype.id, main_category_id: trip.main_category_id || type.main.id };
-        }));
-        setSettings(nextSettings);
+        if (!cancelled) {
+          setTrips(rows);
+          setSettings(preferences[0] || null);
+        }
       } catch (error) {
-        console.error('Failed to load dashboard:', error);
-        setLoadError(error.message || '暫時無法載入統計資料。');
+        if (!cancelled) setLoadError(error.message || '資料載入失敗');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     load();
+    return () => {
+      cancelled = true;
+    };
   }, [retrySignal]);
 
   const stats = useMemo(
-    () => buildDashboardStats(periodError ? [] : trips, { today, dateFrom, dateTo }),
-    [trips, today, dateFrom, dateTo, periodError],
+    () =>
+      buildDashboardStats(periodError ? [] : trips, {
+        today,
+        dateFrom,
+        dateTo,
+        settings,
+      }),
+    [trips, today, dateFrom, dateTo, periodError, settings],
   );
   const baseCurrency = settings?.base_currency || 'JPY';
+  const timeHighlights = useMemo(
+    () =>
+      buildTransportHighlights(stats.trips, {
+        mainCategoryId: timeType,
+        settings,
+      }),
+    [stats.trips, timeType, settings],
+  );
+  const distanceHighlights = useMemo(
+    () =>
+      buildTransportHighlights(stats.trips, {
+        mainCategoryId: distanceType,
+        settings,
+      }),
+    [stats.trips, distanceType, settings],
+  );
+  const transportTypes = useMemo(() => {
+    const types = getTransportTypes(settings).filter(
+      (type) => !['main-hotel', 'main-attraction'].includes(type.id),
+    );
+    for (const row of stats.categoryData) {
+      if (
+        !['main-hotel', 'main-attraction'].includes(row.mainCategoryId) &&
+        !types.some((type) => type.id === row.mainCategoryId)
+      ) {
+        types.push({ id: row.mainCategoryId, name: row.name });
+      }
+    }
+    return types;
+  }, [settings, stats.categoryData]);
+  const years = useMemo(
+    () =>
+      [
+        ...new Set(
+          trips
+            .filter((trip) => !trip.trashed_at && String(trip.date) <= today)
+            .map((trip) => String(trip.date).slice(0, 4))
+            .filter((year) => /^\d{4}$/.test(year)),
+        ),
+      ]
+        .sort()
+        .reverse(),
+    [trips, today],
+  );
 
   useEffect(() => {
     if (loading) return;
@@ -191,429 +384,890 @@ export default function Dashboard() {
     setFareLoading(true);
     setFareStats(null);
     setFareError('');
-    convertTripFares(stats.trips, baseCurrency)
-      .then(result => {
+    convertTripFares(stats.trips, baseCurrency, {
+      getCategory: (trip) =>
+        trip._dashboardMain?.name ||
+        getTripTransportType(trip, settings).main.name,
+    })
+      .then((result) => {
         if (!cancelled) setFareStats(result);
       })
-      .catch(error => {
-        if (!cancelled) {
-          setFareStats(null);
-          setFareError(error.message || '匯率資料載入失敗');
-        }
+      .catch(() => {
+        if (!cancelled) setFareError('暫時無法換算花費，請稍後再試。');
       })
       .finally(() => {
         if (!cancelled) setFareLoading(false);
       });
-    return () => { cancelled = true; };
-  }, [stats.trips, baseCurrency, loading]);
+    return () => {
+      cancelled = true;
+    };
+  }, [stats.trips, baseCurrency, loading, fareRetry, settings]);
 
-  if (loading) return <LoadingState label="正在整理統計資料…" />;
-  if (loadError) {
+  if (loading) return <LoadingState label="正在整理你的旅行護照…" />;
+  if (loadError)
     return (
-      <main className="app-page p-4 sm:p-6">
-        <div className="mx-auto max-w-2xl">
-          <PageHeader title="統計" subtitle="摘要只包含今天或以前的行程。" />
-          <div className="app-surface p-6 text-center">
-            <h2 className="text-[17px] font-semibold text-app-fg">無法載入統計資料</h2>
-            <p className="mt-2 text-[14px] text-app-secondary">{loadError}</p>
-            <Button type="button" onClick={() => setRetrySignal(value => value + 1)} className="mt-5">重新載入</Button>
-          </div>
+      <div className="app-page p-6">
+        <div className="app-surface mx-auto max-w-xl p-8 text-center">
+          <h1 className="text-2xl font-bold">無法載入統計資料</h1>
+          <p className="my-4 text-app-secondary">{loadError}</p>
+          <Button onClick={() => setRetrySignal((value) => value + 1)}>
+            重新載入
+          </Button>
         </div>
-      </main>
+      </div>
     );
-  }
 
-  const tooltipStyle = {
-    background: 'rgb(var(--app-panel))',
-    border: '1px solid rgb(var(--app-fg) / 0.12)',
-    borderRadius: '8px',
-    color: 'rgb(var(--app-fg))',
-  };
-  const axisStyle = { fill: chartTextColor(0.62), fontSize: 12 };
-  const categoryData = stats.categoryData.map(row => ({
+  const selectedYear =
+    !customPeriod && dateFrom && dateTo ? dateFrom.slice(0, 4) : '';
+  const periodLabel =
+    dateFrom || dateTo
+      ? `${dateFrom || '最早紀錄'} — ${dateTo || today}`
+      : '全部旅程';
+  const categories = stats.categoryData.map((row, index) => ({
     ...row,
-    color: getCategoryColor({ category: row.name, category_id: row.categoryId }, settings),
+    color: TYPE_COLORS[index % TYPE_COLORS.length],
   }));
-  const totalFareLabel = fareLoading
-    ? '換算中…'
-    : fareStats ? formatMoney(fareStats.total, fareStats.baseCurrency) : '無法換算';
-  const topFareCategory = fareStats?.byCategory?.[0];
-  const placeTotal = Object.values(stats.placeTotals).reduce((sum, count) => sum + count, 0);
-  const timeData = timeScale === 'year' ? stats.yearlyData : stats.monthlyData;
-  const timeKey = timeScale === 'year' ? 'year' : 'month';
-  const selectedTimeMetric = getDashboardTimeMetric(timeMetric);
-  const brushStartIndex = timeScale === 'month' ? Math.max(timeData.length - 24, 0) : 0;
-  const repeatedRouteCount = stats.topRoutes.filter(route => route.count > 1).length;
-  const singleRouteCount = stats.topRoutes.filter(route => route.count === 1).length;
-  const averageTripsPerRoute = stats.topRoutes.length
-    ? Math.round((stats.totalTrips / stats.topRoutes.length) * 10) / 10
-    : 0;
-  const openList = (title, rows, renderPrimary, renderMeta, valueLabel = '次數') => {
-    setActiveList({ title, rows, renderPrimary, renderMeta, valueLabel });
-  };
-  const formatTimeMetricValue = (value) => {
-    if (selectedTimeMetric.key === 'km') return formatKm(value);
-    if (selectedTimeMetric.key === 'hours') return `${Math.round(value || 0).toLocaleString()} 小時`;
-    return `${Math.round(value || 0).toLocaleString()} 次`;
-  };
-  const formatTimeMetricAxis = (value) => {
-    if (selectedTimeMetric.key === 'km') return `${Math.round(value / 1000)}k`;
-    return Math.round(value).toLocaleString();
+  const timeData =
+    timeScale === 'year'
+      ? stats.yearlyData
+      : timeScale === 'weekday'
+        ? stats.weekdayData
+        : stats.monthlyData;
+  const timeKey =
+    timeScale === 'year' ? 'year' : timeScale === 'weekday' ? 'day' : 'month';
+  const metric = getDashboardTimeMetric(timeMetric);
+  const formatMetric = (value) =>
+    timeMetric === 'km'
+      ? km(value)
+      : timeMetric === 'hours'
+        ? `${Number(Number(value).toFixed(1)).toLocaleString()} 小時`
+        : `${number(value)} 筆`;
+  const hasFareTotal =
+    fareStats &&
+    (fareStats.includedCount > 0 || !fareStats.conversionFailedCount);
+  const countries = stats.countryRankings.map((row) => ({
+    ...row,
+    label: getCountryName(row.country),
+  }));
+  const places = stats.topPlaces.filter(
+    (row) => placeType === 'all' || row.type === placeType,
+  );
+  const cumulativeData = stats.cumulativeDistance.filter(
+    (row) => row.timestamp !== null,
+  );
+  const chooseYear = (year) => {
+    setCustomPeriod(false);
+    setDateFrom(year ? `${year}-01-01` : '');
+    setDateTo(
+      year ? (year === today.slice(0, 4) ? today : `${year}-12-31`) : '',
+    );
   };
 
   return (
-    <main className="app-page app-scrollbar">
-      <div className="mx-auto w-full max-w-[1720px] px-4 py-6 pb-12 sm:px-6 md:py-8 lg:px-8 2xl:px-10">
-        <PageHeader title="統計" subtitle="摘要只包含今天或以前、且未放入垃圾桶的行程。" />
+    <div className="app-page app-scrollbar passport-page">
+      <div className="passport-container">
+        <header className="passport-header">
+          <div>
+            <p className="passport-eyebrow">TRIP RECORD · 你的旅行足跡</p>
+            <h1>
+              旅行護照
+              <span className="passport-title-dot" />
+            </h1>
+            <p className="passport-note">每一段旅程，都值得被記住。</p>
+          </div>
+          <div className="passport-header-badge">
+            <Compass size={17} aria-hidden="true" />
+            <span>探索世界的每一步</span>
+          </div>
+        </header>
 
-        <section className="mb-4 rounded-2xl border border-app-separator/25 bg-app-panel p-4 sm:p-5" aria-labelledby="dashboard-period-title">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="dashboard-period-title" className="flex items-center gap-2 text-[17px] font-semibold text-app-fg">
-              <CalendarDays className="h-4 w-4 text-app-secondary" aria-hidden="true" />
-              統計期間
-            </h2>
-            <Button
+        <nav className="passport-periods" aria-label="統計期間">
+          <div className="passport-year-tabs">
+            <button
               type="button"
-              variant="ghost"
-              disabled={!dateFrom && !dateTo}
-              onClick={() => { setDateFrom(''); setDateTo(''); }}
+              aria-pressed={!dateFrom && !dateTo && !customPeriod}
+              onClick={() => chooseYear('')}
             >
               全部期間
+            </button>
+            {years.map((year) => (
+              <button
+                key={year}
+                type="button"
+                aria-pressed={selectedYear === year}
+                onClick={() => chooseYear(year)}
+              >
+                {year}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="passport-custom-period"
+            aria-expanded={customPeriod}
+            aria-controls="passport-custom-dates"
+            onClick={() => setCustomPeriod((value) => !value)}
+          >
+            <CalendarDays size={16} aria-hidden="true" />
+            自訂期間
+          </button>
+        </nav>
+        {customPeriod && (
+          <div id="passport-custom-dates" className="passport-date-fields">
+            <label>
+              開始日期
+              <Input
+                type="date"
+                value={dateFrom}
+                max={dateTo || today}
+                onChange={(event) => setDateFrom(event.target.value)}
+                aria-invalid={Boolean(periodError)}
+                aria-describedby="passport-period-status"
+              />
+            </label>
+            <span className="hidden sm:block" aria-hidden="true">
+              —
+            </span>
+            <label>
+              結束日期
+              <Input
+                type="date"
+                value={dateTo}
+                min={dateFrom || undefined}
+                max={today}
+                onChange={(event) => setDateTo(event.target.value)}
+                aria-invalid={Boolean(periodError)}
+                aria-describedby="passport-period-status"
+              />
+            </label>
+            <Button variant="ghost" onClick={() => chooseYear('')}>
+              重設期間
             </Button>
           </div>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-xl">
-            <label className="min-w-0 space-y-1.5 text-[13px] text-app-secondary">
-              <span>開始日期</span>
-              <Input type="date" value={dateFrom} max={dateTo || today} onChange={event => setDateFrom(event.target.value)} aria-invalid={Boolean(periodError)} aria-describedby="dashboard-period-status" />
-            </label>
-            <label className="min-w-0 space-y-1.5 text-[13px] text-app-secondary">
-              <span>結束日期</span>
-              <Input type="date" value={dateTo} min={dateFrom || undefined} max={today} onChange={event => setDateTo(event.target.value)} aria-invalid={Boolean(periodError)} aria-describedby="dashboard-period-status" />
-            </label>
+        )}
+        <p
+          id="passport-period-status"
+          className={`passport-period-status ${periodError ? 'text-app-danger' : ''}`}
+          role="status"
+        >
+          {periodError ||
+            `${periodLabel} · ${number(stats.totalTrips)} 筆行程 · 統計至 ${today}`}
+        </p>
+
+        <section className="passport-cover" aria-label="旅行護照摘要">
+          <div className="passport-map-panel">
+            <div className="passport-map-heading">
+              <span>
+                <Globe2 size={15} aria-hidden="true" />
+                世界足跡
+              </span>
+              <span>{stats.visitedCountries.size} 個國家與地區</span>
+            </div>
+            <VisitedCountryMap
+              visitedCountries={stats.visitedCountries}
+              countryRankings={stats.countryRankings}
+              passport
+              className="passport-world-map"
+            />
+            <div className="passport-flag-strip" aria-label="到訪國家與地區">
+              {countries.slice(0, 14).map((row) => (
+                <CountryFlag key={row.country} country={row.country} />
+              ))}
+              {countries.length > 14 && (
+                <span className="passport-extra-flags">
+                  +{countries.length - 14}
+                </span>
+              )}
+              {!countries.length && <p>下一個目的地，從這裡開始。</p>}
+            </div>
+            <p className="passport-map-attribution">
+              地圖資料 © Natural Earth
+            </p>
           </div>
-          <p className="mt-3 text-[12px] text-app-secondary">依行程日期統計，包含開始及結束日期；留空可不限起訖。所有圖表與排行會同步更新。</p>
-          <p id="dashboard-period-status" role="status" className={`mt-1 text-[13px] ${periodError ? 'text-app-danger' : 'text-app-secondary'}`}>
-            {periodError || (stats.totalTrips ? `${dateFrom || dateTo ? '所選期間' : '全部期間'}共有 ${stats.totalTrips.toLocaleString()} 筆行程。` : '此期間沒有行程。')}
-          </p>
+          <div className="passport-cover-summary">
+            <div className="passport-cover-label">
+              <span>我的旅行護照</span>
+              <Compass size={23} aria-hidden="true" />
+            </div>
+            <p className="passport-cover-distance">
+              {number(stats.totalKm)}
+              <span>km</span>
+            </p>
+            <p className="passport-cover-caption">累積旅行距離</p>
+            <dl className="passport-cover-metrics">
+              <Metric label="行程紀錄" value={number(stats.totalTrips)} />
+              <Metric
+                label="旅行時間"
+                value={`${Number((stats.transportMinutes / 60).toFixed(1)).toLocaleString()} 小時`}
+              />
+              <Metric label="到訪地點" value={number(stats.topPlaces.length)} />
+              <Metric
+                label="探索洲別"
+                value={number(stats.continentStats.length)}
+              />
+            </dl>
+            <div className="passport-cover-footer">
+              <span>
+                {dateFrom || 'ALL TIME'} / {dateTo || today}
+              </span>
+              <span>
+                繼續探索 <ArrowUpRight size={13} aria-hidden="true" />
+              </span>
+            </div>
+          </div>
         </section>
 
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)] gap-4 mb-4">
-          <Card title="累積行走距離" icon={<TrendingUp className="w-4 h-4" />} className="min-h-[340px]">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-              <StatCard icon={<Gauge className="w-4 h-4" />} label="總距離" value={formatKm(stats.totalKm)} sub={`均 ${formatKm(stats.averageKmPerTrip)}/程`} color="text-violet-400" />
-              <StatCard icon={<Plane className="w-4 h-4" />} label="飛行距離" value={formatKm(stats.flight.km)} sub={`${stats.flight.count} 段飛行`} color="text-sky-400" />
-              <StatCard icon={<Clock className="w-4 h-4" />} label="交通時間" value={formatDurationWithDays(stats.totalMinutes) || '0:00:00'} sub="日:時:分" color="text-emerald-400" />
-              <StatCard icon={<Route className="w-4 h-4" />} label="最常路線" value={stats.mostCommonRoute?.count || 0} sub={stats.mostCommonRoute?.route || '尚無路線紀錄'} color="text-amber-400" />
-            </div>
-            <div className="h-64" aria-label={`累積距離圖，總距離 ${formatKm(stats.totalKm)}`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={stats.cumulativeDistance.filter(point => point.timestamp)} accessibilityLayer>
-                  <defs>
-                    <linearGradient id="distanceFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#38bdf8" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="rgb(var(--app-fg) / 0.06)" vertical={false} />
-                  <XAxis
-                    dataKey="timestamp"
-                    type="number"
-                    scale="time"
-                    domain={['dataMin', 'dataMax']}
-                    tick={axisStyle}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={formatDate}
-                  />
-                  <YAxis tick={axisStyle} axisLine={false} tickLine={false} tickFormatter={value => `${Math.round(value / 1000)}k`} />
-                  <Tooltip contentStyle={tooltipStyle} labelFormatter={formatDate} formatter={value => [formatKm(value), '累積距離']} />
-                  <Area type="monotone" dataKey="cumKm" stroke="rgb(var(--app-accent))" strokeWidth={2.5} fill="url(#distanceFill)" dot={false} isAnimationActive={false} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-            <p className="mt-2 text-[12px] leading-relaxed text-app-secondary">截至最近一筆行程，累積 {formatKm(stats.totalKm)}；平均每程 {formatKm(stats.averageKmPerTrip)}。</p>
-          </Card>
-
-          <Card title="累積花費" icon={<Banknote className="w-4 h-4" />} className="min-h-[340px]">
-            <div className="mb-3 rounded-xl bg-app-success/10 p-4">
-              <p className="mb-1 text-[12px] text-app-secondary">依行程日期匯率換算</p>
-              <p className="text-[28px] font-bold tracking-[-0.02em] text-app-fg [overflow-wrap:anywhere]">{totalFareLabel}</p>
-              <p className="mt-2 text-[12px] text-app-secondary">
-                {fareStats
-                  ? `納入 ${fareStats.includedCount} 筆，排除 ${fareStats.excludedCount} 筆`
-                  : fareError || `以 ${baseCurrency} 為基準貨幣`}
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              <StatCard icon={<Banknote className="w-4 h-4" />} label="平均費用" value={fareStats ? formatMoney(fareStats.average, fareStats.baseCurrency) : '—'} sub="每筆有費用紀錄" color="text-emerald-400" />
-              <StatCard icon={<BarChart3 className="w-4 h-4" />} label="花費最多類型" value={topFareCategory?.category || '—'} sub={topFareCategory ? formatMoney(topFareCategory.amount, fareStats.baseCurrency) : '尚無費用資料'} color="text-lime-400" />
-            </div>
-            <div className="h-36" aria-label={`最近月份花費長條圖，總計 ${totalFareLabel}`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={(fareStats?.byMonth || []).slice(-8)} accessibilityLayer>
-                  <XAxis dataKey="month" tick={axisStyle} axisLine={false} tickLine={false} />
-                  <YAxis tick={axisStyle} axisLine={false} tickLine={false} tickFormatter={value => `${Math.round(value / 1000)}k`} />
-                  <Tooltip contentStyle={tooltipStyle} formatter={value => [formatMoney(value, fareStats?.baseCurrency || baseCurrency), '花費']} />
-                  <Bar dataKey="amount" fill="rgb(var(--app-success))" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            <p className="mt-3 text-[12px] text-app-secondary">匯率來源：公開歷史匯率資料；結果會快取。</p>
-          </Card>
-        </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-          <StatCard icon={<Plane className="w-5 h-5" />} label="完成行程" value={stats.totalTrips.toLocaleString()} sub={`${categoryData.length} 種分類`} color="text-sky-400" />
-          <StatCard icon={<Globe className="w-5 h-5" />} label="到訪國家" value={stats.visitedCountries.size.toLocaleString()} sub={`覆蓋率 ${Math.round(stats.visitedCountries.size / stats.totalCountries * 100)}%`} color="text-orange-400" />
-          <StatCard icon={<MapPin className="w-5 h-5" />} label="造訪地點" value={placeTotal.toLocaleString()} sub={`${stats.topPlaces.length} 個地點`} color="text-fuchsia-400" />
-          <StatCard icon={<Landmark className="w-5 h-5" />} label="最長非飛行" value={stats.longestNonFlight ? formatKm(stats.longestNonFlight.km) : '—'} sub={stats.longestNonFlight?.route || '尚無資料'} color="text-cyan-400" />
-        </div>
-
-        <Card title="飛行紀錄重點" icon={<Plane className="w-4 h-4" />} className="mb-4">
-          <div className="grid grid-cols-1 lg:grid-cols-[0.8fr_1.2fr] gap-4">
-            <div className="grid grid-cols-2 gap-3">
-              <StatCard icon={<Gauge className="w-4 h-4" />} label="飛行總距離" value={formatKm(stats.flight.km)} sub={`佔 ${stats.totalKm ? Math.round(stats.flight.km / stats.totalKm * 100) : 0}%`} color="text-sky-400" />
-              <StatCard icon={<Clock className="w-4 h-4" />} label="飛行時間" value={formatDurationWithDays(stats.flight.minutes) || '0:00:00'} sub="日:時:分" color="text-cyan-400" />
-              <StatCard icon={<Plane className="w-4 h-4" />} label="最長飛行" value={stats.flight.longest ? formatKm(stats.flight.longest.km) : '—'} sub={stats.flight.longest?.route || '尚無資料'} color="text-blue-400" className="col-span-2" />
-            </div>
-            <RankingList
-              rows={stats.flight.topRoutes}
-              renderPrimary={row => row.route}
-              renderMeta={row => `${row.count} 次飛行`}
-              emptyText="尚無飛行路線資料"
-              onMore={() => openList('全部飛行路線', stats.flight.topRoutes, row => row.route, row => `${row.count} 次飛行`)}
-            />
-          </div>
-        </Card>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
-          <Card
-            title="時間趨勢"
-            icon={<BarChart3 className="w-4 h-4" />}
-            className="lg:col-span-2"
-            action={(
-              <div className="flex flex-wrap justify-end gap-2">
-                <div className="flex rounded-xl bg-app-fg/[0.07] p-1" role="group" aria-label="統計指標">
-                  {DASHBOARD_TIME_METRICS.map(metric => (
-                    <button
-                      key={metric.key}
-                      type="button"
-                      onClick={() => setTimeMetric(metric.key)}
-                      aria-pressed={timeMetric === metric.key}
-                      className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold transition-colors ${timeMetric === metric.key ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-secondary hover:text-app-fg'}`}
-                    >
-                      {metric.shortLabel}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex rounded-xl bg-app-fg/[0.07] p-1" role="group" aria-label="統計時間範圍">
-                  <button
-                    type="button"
-                    onClick={() => setTimeScale('month')}
-                    aria-pressed={timeScale === 'month'}
-                    className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold transition-colors ${timeScale === 'month' ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-secondary hover:text-app-fg'}`}
-                  >
-                    月
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTimeScale('year')}
-                    aria-pressed={timeScale === 'year'}
-                    className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold transition-colors ${timeScale === 'year' ? 'bg-app-surface text-app-fg shadow-sm' : 'text-app-secondary hover:text-app-fg'}`}
-                  >
-                    年
-                  </button>
-                </div>
-              </div>
-            )}
-          >
-            <div className="h-56" aria-label={`${timeScale === 'month' ? '每月' : '每年'}${selectedTimeMetric.label}長條圖`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={timeData} accessibilityLayer>
-                  <CartesianGrid stroke="rgb(var(--app-fg) / 0.06)" vertical={false} />
-                  <XAxis
-                    dataKey={timeKey}
-                    tick={axisStyle}
-                    axisLine={false}
-                    tickLine={false}
-                    interval={0}
-                    angle={timeScale === 'month' ? -35 : 0}
-                    textAnchor={timeScale === 'month' ? 'end' : 'middle'}
-                    height={timeScale === 'month' ? 48 : 30}
-                    tickMargin={8}
-                  />
-                  <YAxis tick={axisStyle} axisLine={false} tickLine={false} tickFormatter={formatTimeMetricAxis} />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    formatter={value => [formatTimeMetricValue(value), selectedTimeMetric.label]}
-                  />
-                  <Bar dataKey={selectedTimeMetric.dataKey} name={selectedTimeMetric.label} fill={selectedTimeMetric.color} radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  {timeData.length > 1 && (
-                    <Brush
-                      dataKey={timeKey}
-                      height={22}
-                      stroke="#38bdf8"
-                      travellerWidth={8}
-                      fill="rgb(var(--app-panel))"
-                      startIndex={brushStartIndex}
-                      endIndex={timeData.length - 1}
-                    />
-                  )}
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            <p className="mt-2 text-[12px] leading-relaxed text-app-secondary">目前顯示{timeScale === 'month' ? '每月' : '每年'}{selectedTimeMetric.label}，共 {timeData.length} 個時間區段。</p>
-          </Card>
-
-          <Card title="類型分佈" icon={<Route className="w-4 h-4" />}>
-            <div className="h-56" aria-label={`行程類型分佈，共 ${categoryData.length} 種類型`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart accessibilityLayer>
-                  <Pie data={categoryData} cx="50%" cy="50%" innerRadius={46} outerRadius={82} dataKey="count" nameKey="name" isAnimationActive={false}>
-                    {categoryData.map(row => <Cell key={row.name} fill={row.color} />)}
-                  </Pie>
-                  <Tooltip contentStyle={tooltipStyle} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px] text-app-secondary" aria-label="類型圖例">
-              {categoryData.map(row => <li key={row.name} className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 flex-none rounded-full" style={{ backgroundColor: row.color }} aria-hidden="true" /><span className="truncate">{row.name}</span><span className="ml-auto tabular-nums">{row.count}</span></li>)}
-            </ul>
-          </Card>
-        </div>
-
-        <Card title="路線摘要" icon={<Route className="w-4 h-4" />} className="mb-4">
-          <div className="grid grid-cols-1 lg:grid-cols-[0.9fr_1.1fr] gap-4">
-            <div className="grid grid-cols-2 gap-3">
-              <StatCard icon={<Route className="w-4 h-4" />} label="重複路線" value={repeatedRouteCount.toLocaleString()} sub="搭乘 2 次或以上" color="text-sky-400" />
-              <StatCard icon={<Route className="w-4 h-4" />} label="單次路線" value={singleRouteCount.toLocaleString()} sub="只搭乘 1 次" color="text-amber-400" />
-              <StatCard icon={<Gauge className="w-4 h-4" />} label="平均每線" value={averageTripsPerRoute.toLocaleString()} sub="行程 / 路線" color="text-emerald-400" />
-              <StatCard icon={<Plane className="w-4 h-4" />} label="飛行路線" value={stats.flight.topRoutes.length.toLocaleString()} sub={`${stats.flight.count.toLocaleString()} 段飛行`} color="text-cyan-400" />
-            </div>
-            <RankingList
-              rows={stats.topRoutes}
-              renderPrimary={row => row.route}
-              renderMeta={row => `${row.count} 次`}
-              emptyText="尚無路線資料"
-              limit={5}
-              onMore={() => openList('全部常用路線', stats.topRoutes, row => row.route, row => `${row.count} 次`)}
-            />
-          </div>
-        </Card>
-
-        <Card title="到訪國家地圖" icon={<Globe className="w-4 h-4" />} className="mb-4">
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)] gap-4 items-stretch">
-            <div className="flex h-full min-h-[28rem] flex-col">
-              <VisitedCountryMap visitedCountries={stats.visitedCountries} countryRankings={stats.countryRankings} className="md:h-auto min-h-[24rem] flex-1" />
-              <p className="mt-2 text-[12px] text-app-secondary">地圖資料：Natural Earth。</p>
-            </div>
+        {!stats.totalTrips && (
+          <div className="passport-no-trips">
+            <Compass size={24} aria-hidden="true" />
             <div>
-              <div className="grid grid-cols-1 gap-3 mb-3">
-                <StatCard icon={<Globe className="w-4 h-4" />} label="到訪國家" value={stats.visitedCountries.size} sub={`共 ${stats.totalCountries}`} color="text-orange-400" />
-              </div>
-              <RankingList
-                rows={stats.countryRankings}
-                renderPrimary={row => formatCountryLabel(row.country)}
-                renderMeta={row => `${CONTINENT_LABELS[row.continent] || row.continent}，${row.endpointCount} 次出發或到達`}
-                emptyText="尚無國家資料"
-                limit={5}
-                onMore={() => openList(
-                  '全部到訪國家',
-                  stats.countryRankings,
-                  row => formatCountryLabel(row.country),
-                  row => `${CONTINENT_LABELS[row.continent] || row.continent}，${row.endpointCount} 次出發或到達`,
-                )}
-              />
-              {stats.tripsWithoutCountry > 0 && (
-                <p className="text-xs text-app-fg/35 mt-3">
-                  有 {stats.tripsWithoutCountry} 筆行程未填出發或到達國家代碼，未納入國家地圖與排行。
-                </p>
-              )}
+              <strong>這一頁，等你寫下新的足跡</strong>
+              <p>此期間沒有行程。試試其他年份，或回到行程頁新增紀錄。</p>
             </div>
           </div>
-        </Card>
+        )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
-          <Card title="常到地點" icon={<MapPin className="w-4 h-4" />} className="lg:col-span-2">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-              <StatCard icon={<Plane className="w-4 h-4" />} label="機場" value={stats.placeTotals.airport} sub="飛行端點" color="text-sky-400" />
-              <StatCard icon={<Route className="w-4 h-4" />} label="車站" value={stats.placeTotals.station} sub="交通端點" color="text-emerald-400" />
-              <StatCard icon={<Hotel className="w-4 h-4" />} label="住宿" value={stats.placeTotals.hotel} sub="住宿紀錄" color="text-amber-400" />
-              <StatCard icon={<Landmark className="w-4 h-4" />} label="觀光" value={stats.placeTotals.attraction} sub="景點紀錄" color="text-fuchsia-400" />
+        <div className="passport-grid">
+          <Section
+            title="累積旅行距離"
+            eyebrow="走過的每一公里"
+            icon={Route}
+            className="passport-wide"
+          >
+            <div className="passport-big-number">
+              {number(stats.totalKm)}
+              <span>km</span>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {stats.topPlaces.length === 0 && (
-                <p className="text-sm text-app-fg/35 py-8 text-center md:col-span-2">尚無地點資料</p>
+            <p className="passport-note">
+              平均每程 {km(stats.averageKmPerTrip)} ·{' '}
+              {number(stats.totalKm * 0.621371)} 英里
+            </p>
+            <div
+              className="passport-chart passport-distance-chart"
+              role="img"
+              aria-label={`依日期累積旅行距離，總計 ${km(stats.totalKm)}`}
+            >
+              {cumulativeData.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={cumulativeData}
+                    margin={{ top: 20, right: 12, left: 0, bottom: 0 }}
+                    accessibilityLayer
+                  >
+                    <defs>
+                      <linearGradient
+                        id="passport-distance-fill"
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="1"
+                      >
+                        <stop
+                          offset="0%"
+                          stopColor="#37b5bd"
+                          stopOpacity={0.28}
+                        />
+                        <stop
+                          offset="100%"
+                          stopColor="#37b5bd"
+                          stopOpacity={0.01}
+                        />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid
+                      stroke="rgb(var(--app-separator) / .3)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="timestamp"
+                      type="number"
+                      scale="time"
+                      domain={['dataMin', 'dataMax']}
+                      tick={axisStyle}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={dateLabel}
+                      minTickGap={38}
+                    />
+                    <YAxis
+                      width={49}
+                      tick={axisStyle}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={compact}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      labelFormatter={(value) =>
+                        new Date(value).toISOString().slice(0, 10)
+                      }
+                      formatter={(value) => [km(value), '累積距離']}
+                    />
+                    <Area
+                      type="stepAfter"
+                      dataKey="cumKm"
+                      stroke="var(--passport-chart-color)"
+                      strokeWidth={2.5}
+                      fill="url(#passport-distance-fill)"
+                      dot={cumulativeData.length === 1 ? { r: 5 } : false}
+                      isAnimationActive={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              ) : (
+                <Empty>填入行程距離後，就能看見累積的足跡。</Empty>
               )}
-              {stats.topPlaces.slice(0, 12).map((place, index) => (
-                <div key={`${place.type}-${place.country}-${place.name}`} className="flex items-center justify-between gap-3 rounded-lg bg-app-fg/5 px-3 py-2">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-6 text-xs font-semibold text-app-fg/35 tabular-nums">#{index + 1}</span>
-                    <div className="min-w-0">
-                      <p className="text-sm text-app-fg truncate">{place.name}</p>
-                      <p className={`text-xs truncate ${PLACE_TYPE_COLORS[place.type] || 'text-app-fg/35'}`}>
-                        {place.typeLabel}{place.country ? ` · ${formatCountryLabel(place.country)}` : ''}
-                      </p>
-                    </div>
+            </div>
+            <div className="passport-distance-milestones">
+              {[
+                { icon: '🌏', label: '環繞地球', value: stats.totalKm / 40075 },
+                {
+                  icon: '🌙',
+                  label: '前往月球',
+                  value: stats.totalKm / 384400,
+                },
+              ].map((item) => (
+                <div key={item.label}>
+                  <span className="passport-milestone-icon" aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  <span>
+                    <strong>
+                      {Number(item.value.toFixed(2)).toLocaleString()}
+                      <small> 次</small>
+                    </strong>
+                    <span>{item.label}</span>
+                  </span>
+                  <div className="passport-milestone-track" aria-hidden="true">
+                    <span
+                      style={{ width: `${Math.min(100, item.value * 100)}%` }}
+                    />
                   </div>
-                  <span className="text-sm font-semibold text-app-fg/70 tabular-nums">{place.count}</span>
                 </div>
               ))}
             </div>
-            {stats.topPlaces.length > 12 && (
-              <button
-                type="button"
-                onClick={() => openList(
-                  '全部常到地點',
-                  stats.topPlaces,
-                  row => row.name,
-                  row => `${row.typeLabel}${row.country ? ` · ${formatCountryLabel(row.country)}` : ''}`,
-                )}
-                className="mt-3 w-full rounded-lg border border-app-fg/10 px-3 py-2 text-sm text-app-fg/60 hover:bg-app-fg/5 hover:text-app-fg transition-colors"
-              >
-                查看全部
-              </button>
-            )}
-          </Card>
+          </Section>
 
-          <Card title="各國地點統計" icon={<Globe className="w-4 h-4" />}>
-            <RankingList
-              rows={stats.countryPlaceStats}
-              renderPrimary={row => formatCountryLabel(row.country)}
-              renderMeta={row => `${row.distinctPlaces} 個地點 · 機場 ${row.airports} / 車站 ${row.stations} / 住宿 ${row.hotels} / 景點 ${row.attractions}`}
-              emptyText="尚無各國地點資料"
-              limit={8}
-              onMore={() => openList(
-                '全部各國地點統計',
-                stats.countryPlaceStats,
-                row => formatCountryLabel(row.country),
-                row => `${row.distinctPlaces} 個地點 · 機場 ${row.airports} / 車站 ${row.stations} / 住宿 ${row.hotels} / 景點 ${row.attractions}`,
+          <Section title="旅行總花費" eyebrow="每一段旅程的投入" icon={Wallet}>
+            <p className="passport-currency-label">基準貨幣 · {baseCurrency}</p>
+            <p className="passport-money" aria-live="polite">
+              {fareLoading
+                ? '換算中…'
+                : hasFareTotal
+                  ? Number(fareStats.total).toLocaleString('zh-Hant', {
+                      maximumFractionDigits: 2,
+                    })
+                  : '暫時無法換算'}
+              {hasFareTotal && !fareLoading && <span>{baseCurrency}</span>}
+            </p>
+            <p className="passport-note">
+              {fareLoading
+                ? '正在依行程日期換算匯率'
+                : fareStats
+                  ? `已納入 ${fareStats.includedCount} 筆費用紀錄`
+                  : fareError}
+            </p>
+            {(fareError || fareStats?.conversionFailedCount > 0) && (
+              <p className="passport-fare-warning" role="status">
+                {fareStats?.conversionFailedCount
+                  ? `${fareStats.conversionFailedCount} 筆匯率暫時無法取得，未計入總額。`
+                  : fareError}
+                <button
+                  onClick={() => setFareRetry((value) => value + 1)}
+                  type="button"
+                  disabled={fareLoading}
+                >
+                  重新換算
+                </button>
+              </p>
+            )}
+            <dl className="passport-small-metrics">
+              <Metric
+                label="平均每筆花費"
+                value={
+                  hasFareTotal ? money(fareStats.average, baseCurrency) : '—'
+                }
+              />
+              <Metric
+                label="花費最多的主類別"
+                value={fareStats?.byCategory[0]?.category || '—'}
+                detail={
+                  fareStats?.byCategory[0]
+                    ? money(fareStats.byCategory[0].amount, baseCurrency)
+                    : undefined
+                }
+              />
+            </dl>
+            <div
+              className="passport-chart passport-spending-chart"
+              role="img"
+              aria-label={`每月花費，以 ${baseCurrency} 顯示`}
+            >
+              {fareStats?.byMonth.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={fareStats.byMonth.slice(-8)}
+                    margin={{ left: -12, top: 12, right: 0 }}
+                    accessibilityLayer
+                  >
+                    <CartesianGrid
+                      stroke="rgb(var(--app-separator) / .3)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="month"
+                      tick={axisStyle}
+                      tickFormatter={(value) =>
+                        value.slice(2).replace('-', '/')
+                      }
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={axisStyle}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={compact}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      cursor={{ fill: 'rgb(var(--app-fg) / .04)' }}
+                      formatter={(value) => [
+                        money(value, baseCurrency),
+                        '花費',
+                      ]}
+                    />
+                    <Bar
+                      dataKey="amount"
+                      fill="var(--passport-chart-color)"
+                      radius={[5, 5, 0, 0]}
+                      maxBarSize={28}
+                      isAnimationActive={false}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <Empty>
+                  {fareLoading ? '正在整理花費…' : '此期間沒有可換算的費用紀錄'}
+                </Empty>
               )}
+            </div>
+            <p className="passport-footnote">
+              依行程日期的歷史匯率換算。
+              {fareStats?.excludedCount > 0
+                ? `${fareStats.excludedCount} 筆缺少金額、幣別或匯率，未計入。`
+                : '匯率來源：Frankfurter。'}
+            </p>
+          </Section>
+
+          <Section
+            title="旅行頻率"
+            eyebrow="你的旅行節奏"
+            icon={CalendarDays}
+            className="passport-wide"
+          >
+            <div className="passport-stat-line">
+              <div className="passport-big-number">
+                {number(stats.totalTrips)}
+                <span>筆行程</span>
+              </div>
+              <p className="passport-note">
+                每個有行程的月份
+                <br />
+                <strong className="text-app-fg">
+                  平均 {stats.tripsPerActiveMonth} 筆
+                </strong>
+              </p>
+            </div>
+            <div className="passport-chart-controls">
+              <Segments
+                label="統計時間分組"
+                value={timeScale}
+                onChange={setTimeScale}
+                options={[
+                  { value: 'year', label: '每年' },
+                  { value: 'month', label: '每月' },
+                  { value: 'weekday', label: '星期' },
+                ]}
+              />
+              <Segments
+                label="統計指標"
+                value={timeMetric}
+                onChange={setTimeMetric}
+                options={DASHBOARD_TIME_METRICS.map((row) => ({
+                  value: row.key,
+                  label: row.shortLabel,
+                }))}
+              />
+            </div>
+            <div
+              className="passport-chart passport-activity-chart"
+              role="img"
+              aria-label={`${timeScale === 'year' ? '每年' : timeScale === 'month' ? '每月' : '每星期'}${metric.label}`}
+            >
+              {stats.totalTrips ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    key={`${timeScale}-${timeMetric}-${periodLabel}`}
+                    data={timeData}
+                    margin={{ top: 18, right: 5, left: -12 }}
+                    accessibilityLayer
+                  >
+                    <CartesianGrid
+                      stroke="rgb(var(--app-separator) / .3)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey={timeKey}
+                      tick={axisStyle}
+                      axisLine={false}
+                      tickLine={false}
+                      minTickGap={25}
+                      tickFormatter={(value) =>
+                        timeScale === 'month'
+                          ? value.slice(2).replace('-', '/')
+                          : value
+                      }
+                    />
+                    <YAxis
+                      tick={axisStyle}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={compact}
+                      allowDecimals={timeMetric !== 'count'}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      cursor={{ fill: 'rgb(var(--app-fg) / .04)' }}
+                      formatter={(value) => [formatMetric(value), metric.label]}
+                    />
+                    <Bar
+                      dataKey={metric.dataKey}
+                      fill="var(--passport-chart-color)"
+                      radius={[5, 5, 0, 0]}
+                      maxBarSize={32}
+                      isAnimationActive={false}
+                    />
+                    {timeScale !== 'weekday' && timeData.length > 18 && (
+                      <Brush
+                        dataKey={timeKey}
+                        startIndex={Math.max(timeData.length - 18, 0)}
+                        height={20}
+                        stroke="#5685a4"
+                        fill="rgb(var(--app-panel))"
+                        travellerWidth={8}
+                      />
+                    )}
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <Empty />
+              )}
+            </div>
+          </Section>
+
+          <Section title="行程類型" eyebrow="你喜歡怎樣出發" icon={Compass}>
+            <div className="passport-big-number">
+              {categories.length}
+              <span>個主類別</span>
+            </div>
+            <p className="passport-note mb-5">按主類別合併計算旗下所有子類別</p>
+            <div className="passport-category-strip" aria-hidden="true">
+              {categories.map((row) => (
+                <span
+                  key={row.mainCategoryId}
+                  style={{ flex: row.count, background: row.color }}
+                />
+              ))}
+            </div>
+            <Ranking
+              rows={categories}
+              label="行程主類別排行"
+              initialLimit={6}
+              formatValue={(value) => `${number(value)} 筆`}
+              renderIcon={(row) => (
+                <span
+                  className="passport-category-icon"
+                  style={{
+                    color: row.color,
+                    backgroundColor: `${row.color}18`,
+                  }}
+                >
+                  <CategoryIcon icon={row.icon} className="h-5 w-5" />
+                </span>
+              )}
+              renderMeta={(row) =>
+                `${Math.round((row.count / stats.totalTrips) * 100)}% · ${km(row.km)}`
+              }
             />
-          </Card>
-        </div>
-      </div>
-      <Dialog open={Boolean(activeList)} onOpenChange={open => { if (!open) setActiveList(null); }}>
-        <DialogContent className="max-w-2xl max-h-[82vh] overflow-hidden bg-app-panel border-app-fg/10 text-app-fg">
-          <DialogHeader>
-            <DialogTitle>{activeList?.title}</DialogTitle>
-          </DialogHeader>
-          <div className="max-h-[62vh] overflow-y-auto pr-1 space-y-2">
-            {(activeList?.rows || []).map((row, index) => (
-              <div key={`${activeList.renderPrimary(row)}-${index}`} className="flex items-center justify-between gap-3 rounded-lg bg-app-fg/5 px-3 py-2">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-8 text-xs font-semibold text-app-fg/35 tabular-nums">#{index + 1}</span>
-                  <div className="min-w-0">
-                    <p className="text-sm text-app-fg truncate">{activeList.renderPrimary(row)}</p>
-                    {activeList.renderMeta && <p className="text-xs text-app-fg/35 truncate">{activeList.renderMeta(row)}</p>}
+          </Section>
+
+          <Section title="旅行時間" eyebrow="把時間留給旅途" icon={Clock3}>
+            <TransportTypeSelect
+              label="時間統計主類別"
+              value={timeType}
+              onChange={setTimeType}
+              types={transportTypes}
+            />
+            <div className="passport-big-number">
+              {number(Math.floor(Math.round(timeHighlights.minutes) / 60))}
+              <span>小時</span>
+              <span className="passport-time-minutes">
+                {Math.round(timeHighlights.minutes) % 60}
+                <small> 分</small>
+              </span>
+            </div>
+            <p className="passport-note">
+              {timeType === 'all'
+                ? '全部交通類型'
+                : transportTypes.find((type) => type.id === timeType)
+                    ?.name}{' '}
+              · 納入 {timeHighlights.timedCount} 筆有時間的紀錄
+            </p>
+            <dl className="passport-small-metrics">
+              <Metric
+                label="相當於天數"
+                value={`${Number((timeHighlights.minutes / 1440).toFixed(1))} 天`}
+              />
+              <Metric
+                label="相當於週數"
+                value={`${Number((timeHighlights.minutes / 10080).toFixed(1))} 週`}
+              />
+              <Metric
+                label="交通行程"
+                value={`${number(timeHighlights.count)} 筆`}
+              />
+              <Metric
+                label="平均行程時間"
+                value={
+                  timeHighlights.timedCount
+                    ? duration(timeHighlights.averageMinutes)
+                    : '—'
+                }
+                detail="依有時間的紀錄計算"
+              />
+            </dl>
+            <TripRecord
+              label="最短行程時間"
+              trip={timeHighlights.shortestTime}
+              time
+            />
+            <TripRecord
+              label="最長行程時間"
+              trip={timeHighlights.longestTime}
+              time
+            />
+          </Section>
+
+          <Section
+            title="旅行距離"
+            eyebrow="每一段旅程的遠近"
+            icon={Route}
+            className="passport-wide"
+          >
+            <TransportTypeSelect
+              label="距離統計主類別"
+              value={distanceType}
+              onChange={setDistanceType}
+              types={transportTypes}
+            />
+            <div className="passport-stat-line">
+              <div className="passport-big-number">
+                {number(distanceHighlights.count)}
+                <span>段行程</span>
+              </div>
+              <div className="passport-flight-breakdown">
+                <span>
+                  <strong>{distanceHighlights.domestic}</strong> 境內
+                </span>
+                <span>
+                  <strong>{distanceHighlights.international}</strong> 跨境
+                </span>
+                <span>
+                  <strong>{distanceHighlights.sixHoursOrMore}</strong> 6
+                  小時以上
+                </span>
+              </div>
+            </div>
+            <p className="passport-note">
+              {distanceType === 'all'
+                ? '全部交通類型'
+                : transportTypes.find((type) => type.id === distanceType)
+                    ?.name}{' '}
+              · 納入 {distanceHighlights.distanceCount} 筆有距離的紀錄
+            </p>
+            {distanceHighlights.unknownCountry > 0 && (
+              <p className="passport-footnote">
+                {distanceHighlights.unknownCountry}{' '}
+                段未填完整國家代碼，未分類為境內或跨境。
+              </p>
+            )}
+            <dl className="passport-small-metrics">
+              <Metric
+                label="累積行程距離"
+                value={km(distanceHighlights.km)}
+                detail={`佔全部距離 ${stats.totalKm ? Math.round((distanceHighlights.km / stats.totalKm) * 100) : 0}%`}
+              />
+              <Metric
+                label="平均行程距離"
+                value={
+                  distanceHighlights.distanceCount
+                    ? km(distanceHighlights.averageKm)
+                    : '—'
+                }
+                detail="依有距離的紀錄計算"
+              />
+              <Metric
+                label={distanceType === 'main-air' ? '到訪機場' : '到訪地點'}
+                value={`${distanceHighlights.placeCount} 個`}
+              />
+              <Metric
+                label="交通路線"
+                value={`${distanceHighlights.routeCount} 條`}
+              />
+            </dl>
+            <TripRecord
+              label="最短行程距離"
+              trip={distanceHighlights.shortestDistance}
+            />
+            <TripRecord
+              label="最長行程距離"
+              trip={distanceHighlights.longestDistance}
+            />
+          </Section>
+
+          <Section
+            title="常用路線"
+            eyebrow="有些旅程，值得一再出發"
+            icon={Route}
+            className="passport-wide"
+            action={
+              <Segments
+                label="路線排行指標"
+                value={routeMetric}
+                onChange={setRouteMetric}
+                options={[
+                  { value: 'count', label: '次數' },
+                  { value: 'km', label: '距離' },
+                ]}
+              />
+            }
+          >
+            <div className="passport-big-number">
+              {stats.topRoutes.length}
+              <span>條路線</span>
+            </div>
+            <p className="passport-note mb-5">
+              {stats.topRoutes.filter((row) => row.count > 1).length} 條曾再訪 ·
+              依出發與抵達方向分別統計
+            </p>
+            <Ranking
+              key={routeMetric}
+              rows={
+                routeMetric === 'count'
+                  ? stats.topRoutes
+                  : stats.topRouteDistances
+              }
+              label="常用路線排行"
+              valueKey={routeMetric}
+              formatValue={(value) =>
+                routeMetric === 'count' ? `${number(value)} 次` : km(value)
+              }
+              initialLimit={7}
+            />
+          </Section>
+
+          <Section
+            title="到訪國家與地區"
+            eyebrow="世界，慢慢收集"
+            icon={Globe2}
+          >
+            <div className="passport-big-number">
+              {stats.visitedCountries.size}
+              <span>個國家與地區</span>
+            </div>
+            <p className="passport-note mb-4">每筆行程在同一國家只計算一次</p>
+            <Ranking
+              rows={countries}
+              label="到訪國家與地區排行"
+              valueKey="trips"
+              formatValue={(value) => `${number(value)} 筆`}
+              renderIcon={(row) => (
+                <CountryFlag country={row.country} decorative />
+              )}
+              initialLimit={5}
+            />
+            <div className="passport-continents">
+              {stats.continentStats.map((row) => (
+                <div key={row.continent}>
+                  <p>{CONTINENT_LABELS[row.continent]}</p>
+                  <strong>
+                    {row.visited}
+                    <span> / {row.total}</span>
+                  </strong>
+                  <div aria-hidden="true">
+                    <span
+                      style={{ width: `${(row.visited / row.total) * 100}%` }}
+                    />
                   </div>
                 </div>
-                {'count' in row && <span className="text-sm font-semibold text-app-fg/70 tabular-nums">{row.count}</span>}
+              ))}
+            </div>
+            {stats.tripsWithoutCountry > 0 && (
+              <p className="passport-footnote mt-4">
+                {stats.tripsWithoutCountry} 筆行程未填國家代碼，未納入國家統計。
+              </p>
+            )}
+          </Section>
+
+          <Section
+            title="常到地點"
+            eyebrow="你與世界的交會點"
+            icon={MapPin}
+            className="passport-full"
+          >
+            <div className="passport-place-heading">
+              <div className="passport-big-number">
+                {stats.topPlaces.length}
+                <span>個地點</span>
               </div>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
-    </main>
+              <Segments
+                label="地點類型"
+                value={placeType}
+                onChange={setPlaceType}
+                options={[
+                  { value: 'all', label: '全部' },
+                  { value: 'airport', label: '機場' },
+                  { value: 'station', label: '車站' },
+                  { value: 'hotel', label: '住宿' },
+                  { value: 'attraction', label: '景點' },
+                ]}
+              />
+            </div>
+            <Ranking
+              key={placeType}
+              rows={places}
+              label="常到地點排行"
+              initialLimit={6}
+              formatValue={(value) => `${number(value)} 次`}
+              renderIcon={(row) => (
+                <CountryFlag country={row.country} decorative />
+              )}
+              renderMeta={(row) =>
+                `${row.typeLabel} · ${getCountryName(row.country)}`
+              }
+            />
+            <p className="passport-footnote mt-4">
+              機場與車站按出發或抵達次數統計；住宿與景點每筆行程計算一次。
+            </p>
+          </Section>
+        </div>
+        <footer className="passport-page-footer">
+          <Compass size={18} aria-hidden="true" />
+          <p>把足跡留在地圖上，把回憶帶在身邊。</p>
+          <span>只納入今天或以前、且未放入垃圾桶的行程。</span>
+        </footer>
+      </div>
+    </div>
   );
 }

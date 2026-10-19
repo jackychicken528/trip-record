@@ -1,6 +1,6 @@
 // @ts-nocheck
-import { useMemo } from 'react';
-import { GeoJSON, MapContainer } from 'react-leaflet';
+import { useEffect, useMemo } from 'react';
+import { GeoJSON, MapContainer, useMap } from 'react-leaflet';
 import countries from '../../assets/ne_110m_admin_0_countries.json';
 import { formatCountryLabel } from '../../lib/countryLabels';
 import 'leaflet/dist/leaflet.css';
@@ -24,7 +24,22 @@ function getCountryCode(feature) {
   return props.ISO_A2_EH || props.ISO_A2 || props.WB_A2 || props.POSTAL || '';
 }
 
-export default function VisitedCountryMap({ visitedCountries = new Set(), countryRankings = [], className = '' }) {
+function FitWorld() {
+  const map = useMap();
+  useEffect(() => {
+    const fit = () => {
+      map.invalidateSize();
+      map.fitBounds([[-56, -175], [80, 180]], { padding: [5, 5], animate: false });
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+  return null;
+}
+
+export default function VisitedCountryMap({ visitedCountries = new Set(), countryRankings = [], className = '', passport = false }) {
   const visitedSet = useMemo(() => new Set([...visitedCountries].map(code => String(code).toUpperCase())), [visitedCountries]);
   const rankingMap = useMemo(() => {
     const map = new Map();
@@ -34,6 +49,9 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
 
   const styleFeature = (feature) => {
     const code = getCountryCode(feature);
+    if (passport) return visitedSet.has(code)
+      ? { color: '#a1e2e2', weight: 0.5, fillColor: '#62c6cc', fillOpacity: 1 }
+      : { color: '#102e4b', weight: 0.5, fillColor: '#486b89', fillOpacity: 0.8 };
     return visitedSet.has(code) ? VISITED_STYLE : DEFAULT_STYLE;
   };
 
@@ -41,9 +59,8 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
     const code = getCountryCode(feature);
     const ranking = rankingMap.get(code);
     const label = formatCountryLabel(code, feature?.properties?.NAME_ZHT);
-    const content = ranking
-      ? `${label}<br/>${ranking.trips} 筆行程，${ranking.endpointCount} 次出發或到達`
-      : label;
+    const content = document.createElement('span');
+    content.textContent = ranking ? `${label} · ${ranking.trips} 筆行程，${ranking.endpointCount} 次出發或到達` : label;
     layer.bindTooltip(content, { sticky: true });
   };
 
@@ -52,10 +69,11 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
       <MapContainer
         center={[22, 20]}
         zoom={1.45}
-        minZoom={1}
+        minZoom={0}
         maxZoom={5}
         className="w-full h-full"
-        zoomControl={false}
+        zoomControl={passport}
+        zoomSnap={passport ? 0 : 1}
         scrollWheelZoom={false}
         attributionControl={false}
         worldCopyJump
@@ -63,6 +81,7 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
         zoomAnimation={false}
         fadeAnimation={false}
       >
+        {passport && <FitWorld />}
         <GeoJSON key={[...visitedSet].sort().join('-')} data={countries} style={styleFeature} onEachFeature={onEachFeature} />
       </MapContainer>
     </div>

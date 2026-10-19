@@ -4,7 +4,9 @@ const CACHE_PREFIX = 'trip-record-fx-rate:v1';
 const FRANKFURTER_BASE_URL = 'https://api.frankfurter.dev/v2';
 
 function getDefaultCacheStorage() {
-  if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  try {
+    if (typeof window !== 'undefined') return window.localStorage;
+  } catch { /* Conversion can proceed when browser storage is unavailable. */ }
   return null;
 }
 
@@ -26,7 +28,9 @@ function getRateFromPayload(payload, from, to) {
 
 async function fetchHistoricalRate(date, from, to, fetchImpl) {
   const query = new URLSearchParams({ date });
-  const response = await fetchImpl(`${FRANKFURTER_BASE_URL}/rate/${from}/${to}?${query.toString()}`);
+  const response = await fetchImpl(`${FRANKFURTER_BASE_URL}/rate/${from}/${to}?${query.toString()}`, {
+    signal: AbortSignal.timeout(12000),
+  });
   if (!response.ok) {
     throw new Error(`Exchange rate request failed: ${response.status}`);
   }
@@ -43,7 +47,8 @@ async function getHistoricalRate(date, from, to, options = {}) {
 
   const cacheStorage = options.cacheStorage ?? getDefaultCacheStorage();
   const cacheKey = makeRateCacheKey(date, from, to);
-  const cached = cacheStorage?.getItem(cacheKey);
+  let cached;
+  try { cached = cacheStorage?.getItem(cacheKey); } catch { /* Cache reads are optional. */ }
   if (cached) {
     const parsed = Number(cached);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
@@ -53,12 +58,12 @@ async function getHistoricalRate(date, from, to, options = {}) {
   if (!fetchImpl) throw new Error('Fetch is not available for exchange rates.');
 
   const rate = await fetchHistoricalRate(date, from, to, fetchImpl);
-  cacheStorage?.setItem(cacheKey, String(rate));
+  try { cacheStorage?.setItem(cacheKey, String(rate)); } catch { /* Cache writes are optional. */ }
   return rate;
 }
 
 export function parseFareAmount(value) {
-  const raw = String(value || '').trim();
+  const raw = String(value ?? '').trim();
   if (!raw) return null;
 
   const match = raw.match(/[-+]?\d[\d,]*(?:\.\d+)?/);
@@ -79,7 +84,7 @@ export async function convertTripFares(trips, baseCurrency = 'JPY', options = {}
     const fromCurrency = normalizeCurrencyCode(trip?.fare_currency);
     const date = String(trip?.date || '').slice(0, 10);
 
-    if (!amount || !fromCurrency || !date) {
+    if (amount === null || !fromCurrency || !date) {
       excluded.push({ trip, reason: 'missing-fare' });
       continue;
     }
@@ -94,13 +99,17 @@ export async function convertTripFares(trips, baseCurrency = 'JPY', options = {}
 
   const rates = new Map();
   await Promise.all([...ratePromises.entries()].map(async ([key, promise]) => {
-    rates.set(key, await promise);
+    try { rates.set(key, await promise); } catch { rates.set(key, null); }
   }));
 
-  const convertedTrips = rows.map(row => {
-    const rate = rates.get(row.rateKey) || 1;
+  const convertedTrips = rows.flatMap(row => {
+    const rate = rates.get(row.rateKey);
+    if (rate === null) {
+      excluded.push({ trip: row.trip, reason: 'exchange-rate-unavailable' });
+      return [];
+    }
     const convertedAmount = roundMoney(row.amount * rate);
-    return { ...row, rate, convertedAmount };
+    return [{ ...row, rate, convertedAmount }];
   });
 
   const byCategoryMap = new Map();
@@ -110,7 +119,7 @@ export async function convertTripFares(trips, baseCurrency = 'JPY', options = {}
 
   convertedTrips.forEach(row => {
     total += row.convertedAmount;
-    const category = row.trip.category || '未分類';
+    const category = options.getCategory?.(row.trip) || row.trip.category || '未分類';
     const month = row.date.slice(0, 7);
     const year = row.date.slice(0, 4);
     byCategoryMap.set(category, (byCategoryMap.get(category) || 0) + row.convertedAmount);
@@ -135,6 +144,7 @@ export async function convertTripFares(trips, baseCurrency = 'JPY', options = {}
     includedCount: convertedTrips.length,
     excludedCount: excluded.length,
     excluded,
+    conversionFailedCount: excluded.filter(row => row.reason === 'exchange-rate-unavailable').length,
     convertedTrips,
     byCategory: categoryRows,
     byMonth,

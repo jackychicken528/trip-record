@@ -2,10 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+/* SF Pro Rounded is accessed through the Apple system font, never embedded.
+   Nunito provides a bundled, offline-capable rounded fallback on other systems. */
+@font-face {
+  font-family: 'Nunito';
+  src: url('/fonts/Nunito-Variable.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+}
+
+:root .leaflet-container,
+:root .leaflet-tooltip,
+:root .leaflet-popup-content-wrapper {
+  font-family: var(--font-system);
+}
+
 @layer base {
   :root {
     color-scheme: dark;
-    --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+    --font-system: ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 
     /* shadcn compatibility */
     --background: 240 3% 11%;

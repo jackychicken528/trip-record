@@ -1,0 +1,98 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import db from '../api/localDb';
+import { getTripTransportType } from './tripHelpers.js';
+import { isUkRailTrip, railTripKey, railEnquiryStartsAt, isRailEnquiryInWindow, railLookupErrorMessage } from './ukRailRealtime.js';
+
+export function useUkRailRealtime(trips, settings) {
+  const [results, setResults] = useState({});
+  const cache = useRef(new Map());
+  const warned = useRef(new Set());
+  const requestRunning = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const eligible = useMemo(() => trips.map(trip => {
+    const type = getTripTransportType(trip, settings);
+    return { ...trip, _nationalRail: ['train', 'train-fast'].includes(type.main.icon) };
+  }).filter(isUkRailTrip), [trips, settings]);
+
+  useEffect(() => {
+    const refresh = async () => {
+      if (requestRunning.current || document.hidden || !eligible.length) return;
+      const now = Date.now();
+      const due = eligible.filter(trip => {
+        const startsAt = railEnquiryStartsAt(trip);
+        const item = cache.current.get(railTripKey(trip));
+        if (!isRailEnquiryInWindow(trip, item, now)) return false;
+        return !item || (item.checkedAt && Date.parse(item.checkedAt) < startsAt)
+          || (item.nextRefreshAt != null && item.nextRefreshAt <= now);
+      }).sort((a, b) => `${a.date} ${a.departure_time}`.localeCompare(`${b.date} ${b.departure_time}`)).slice(0, 100);
+      if (!due.length) return;
+      requestRunning.current = true;
+      // Also reveal loading state when a train enters its four-hour window.
+      setResults(Object.fromEntries(cache.current));
+      try {
+        const data = await db.railRealtime.lookup(due.map(trip => ({
+          id: trip.id, date: trip.date, category: trip.category, main_category_id: trip.main_category_id,
+          _nationalRail: trip._nationalRail, service_name: trip.service_name,
+          departure_country: trip.departure_country, arrival_country: trip.arrival_country,
+          departure_station: trip.departure_station, arrival_station: trip.arrival_station,
+          departure_time: trip.departure_time, arrival_time: trip.arrival_time, arrival_day_offset: trip.arrival_day_offset,
+        })));
+        for (const trip of due) {
+          const key = railTripKey(trip);
+          const item = data[trip.id];
+          if (!item) continue;
+          cache.current.set(key, item);
+        }
+      } catch (error) {
+        for (const trip of due) {
+          const key = railTripKey(trip);
+          const previous = cache.current.get(key);
+          cache.current.set(key, { ...previous, status: previous?.status === 'matched' ? 'matched' : 'error', stale: true,
+            message: railLookupErrorMessage(error),
+            nextRefreshAt: Date.now() + 60_000,
+          });
+        }
+      } finally {
+        requestRunning.current = false;
+        if (mounted.current) setResults(Object.fromEntries(cache.current));
+      }
+    };
+    // Reconcile cached results when edits change the timetable identity.
+    setResults(Object.fromEntries(cache.current));
+    refresh();
+    const interval = window.setInterval(refresh, 1000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [eligible]);
+
+  useEffect(() => {
+    for (const trip of eligible) {
+      const key = railTripKey(trip);
+      const item = results[key];
+      if (!isRailEnquiryInWindow(trip, item)) continue;
+      if (['not_found', 'station_not_found', 'ambiguous'].includes(item?.status) && !warned.current.has(key)) {
+        warned.current.add(key);
+        toast.warning(`${trip.departure_station} → ${trip.arrival_station}：${item.message}`, { duration: 12_000 });
+      }
+    }
+  }, [eligible, results]);
+
+  return useMemo(() => Object.fromEntries(eligible
+    .filter(trip => {
+      const startsAt = railEnquiryStartsAt(trip);
+      const item = results[railTripKey(trip)];
+      return startsAt != null && Date.now() >= startsAt
+        && (item?.status === 'matched' || isRailEnquiryInWindow(trip, item));
+    })
+    .map(trip => [trip.id, results[railTripKey(trip)] || { status: 'loading' }])), [eligible, results]);
+}

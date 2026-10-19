@@ -31,6 +31,7 @@ import { getCategoryColor, getCategoryIcon, isSpecialCategory, isAccommodationCa
 import { makeTrashUpdate } from '../lib/trashTrips';
 import { formatRelativeDay } from '../lib/relativeDay';
 import { getTripEditableData } from '../lib/tripFormData';
+import RailRealtimeInfo, { RailRealtimeStationTimes } from './RailRealtimeInfo';
 
 const Button = /** @type {import('react').ComponentType<any>} */ (LegacyButton);
 
@@ -58,6 +59,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
   const days = daysFromNow(trip.date);
   const relativeDay = formatRelativeDay(days);
   const duration = formatDuration(trip.duration_minutes);
+  const hasLiveTimes = trip._railRealtime?.status === 'matched';
   const fare = formatFare(trip);
   const isSpecial = isSpecialCategory(trip, settings);
 
@@ -115,9 +117,9 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
         <span className="inline-flex min-h-10 items-center gap-1.5 text-[13px] text-app-secondary"><Share2 className="h-4 w-4" aria-hidden="true" />共享行程為唯讀</span>
       ) : (
         <>
-          <Button type="button" variant="ghost" className="text-app-danger" onClick={() => setShowDeleteConfirm(true)}><Trash2 aria-hidden="true" />移到垃圾桶</Button>
-          <Button type="button" variant="outline" onClick={handleCopy} disabled={copying}><Copy aria-hidden="true" />{copying ? '複製中…' : '複製行程'}</Button>
-          <Button type="button" onClick={() => onEdit(trip)}><Edit2 aria-hidden="true" />編輯</Button>
+          <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => setShowDeleteConfirm(true)} aria-label="移到垃圾桶" title="移到垃圾桶"><Trash2 aria-hidden="true" /></Button>
+          <Button type="button" variant="outline" size="icon" onClick={handleCopy} disabled={copying} aria-label={copying ? '複製中' : '複製行程'} title={copying ? '複製中' : '複製行程'}><Copy aria-hidden="true" /></Button>
+          <Button type="button" size="icon" onClick={() => onEdit(trip)} aria-label="編輯" title="編輯"><Edit2 aria-hidden="true" /></Button>
         </>
       )}
     </div>
@@ -151,28 +153,36 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
                 {startTime && <p className="mt-2 inline-flex items-center gap-1.5 text-[14px] text-app-secondary"><Clock3 className="h-4 w-4" aria-hidden="true" />{startTime}</p>}
               </div>
             ) : (
-              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-                <div className="min-w-0">
-                  <p className="break-words text-[20px] font-bold leading-tight tracking-[-0.02em] text-app-fg">{trip.departure_station}</p>
-                  {startTime && <p className="mt-1 text-[12px] tabular-nums text-app-secondary">{startTime}</p>}
+              <div className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${hasLiveTimes ? 'items-center gap-x-2 gap-y-1 tabular-nums sm:gap-x-3' : 'items-center gap-3'}`}>
+                <div className={hasLiveTimes ? 'contents' : 'min-w-0'}>
+                  <p className={`break-words font-bold leading-tight tracking-[-0.02em] text-app-fg ${hasLiveTimes ? 'col-start-1 row-start-1 min-w-0 text-[18px] sm:text-[20px]' : 'text-[20px]'}`}>{trip.departure_station}</p>
+                  {hasLiveTimes
+                    ? <RailRealtimeStationTimes event={trip._railRealtime.departure} activity="departure" date={trip.date} plannedTime={trip.departure_time} />
+                    : startTime && <p className="mt-1 text-[12px] tabular-nums text-app-secondary">{startTime}</p>}
                 </div>
-                <div className="flex flex-col items-center gap-1 text-app-secondary" aria-hidden="true">
+                <div className={`flex flex-col items-center gap-1 text-app-secondary ${hasLiveTimes ? 'col-start-2 row-start-1 self-center' : ''}`} aria-hidden="true">
                   <div className="flex items-center">
                     <span className="h-2 w-2 rounded-full border-2" style={{ borderColor: color }} />
-                    <span className="h-px w-5" style={{ backgroundColor: color }} />
+                    <span className={`h-px ${hasLiveTimes ? 'w-3 sm:w-5' : 'w-5'}`} style={{ backgroundColor: color }} />
                     <CategoryIcon icon={iconKey} className="h-5 w-5" style={{ color }} />
-                    <span className="h-px w-5" style={{ backgroundColor: color }} />
+                    <span className={`h-px ${hasLiveTimes ? 'w-3 sm:w-5' : 'w-5'}`} style={{ backgroundColor: color }} />
                     <span className="h-2 w-2 rounded-full border-2" style={{ borderColor: color }} />
                   </div>
-                  {duration && <span className="text-[12px] tabular-nums">{duration}</span>}
+                  {!hasLiveTimes && duration && <span className="text-[12px] tabular-nums">{duration}</span>}
                 </div>
-                <div className="min-w-0 text-right">
-                  <p className="break-words text-[20px] font-bold leading-tight tracking-[-0.02em] text-app-fg">{trip.arrival_station}</p>
-                  {endTime && <p className="mt-1 text-[12px] tabular-nums text-app-secondary">{endTime}</p>}
+                <div className={hasLiveTimes ? 'contents' : 'min-w-0 text-right'}>
+                  <p className={`break-words font-bold leading-tight tracking-[-0.02em] text-app-fg ${hasLiveTimes ? 'col-start-3 row-start-1 min-w-0 text-right text-[18px] sm:text-[20px]' : 'text-[20px]'}`}>{trip.arrival_station}</p>
+                  {hasLiveTimes
+                    ? <RailRealtimeStationTimes event={trip._railRealtime.arrival} activity="arrival" date={trip.date} plannedTime={trip.arrival_time} dayOffset={trip.arrival_day_offset} />
+                    : endTime && <p className="mt-1 text-[12px] tabular-nums text-app-secondary">{endTime}</p>}
                 </div>
+                {hasLiveTimes && duration && <span className="col-start-2 row-start-2 text-center text-[12px] tabular-nums text-app-secondary">{duration}</span>}
               </div>
             )}
             {!isSpecial && trip.service_name && <p className="mt-4 text-center text-[13px] font-medium text-app-secondary">{trip.service_name}</p>}
+            {trip._railRealtime && (!hasLiveTimes || trip._railRealtime.stale) && (
+              <div className="mt-3"><RailRealtimeInfo info={trip._railRealtime} date={trip.date} compact showTiming={false} /></div>
+            )}
           </section>
 
           <section className="rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
@@ -181,7 +191,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
               <InfoRow icon={CalendarDays} label="日期" value={trip.date} />
               <InfoRow icon={Armchair} label={isSpecial ? (isAccommodationCategory(trip, settings) ? '房型' : '票種') : '座席等級'} value={trip.seat_class} />
               <InfoRow icon={MapPin} label="座位" value={seatInfo} />
-              <InfoRow icon={Route} label="車型／機型" value={trip.vehicle_model} />
+              <InfoRow icon={Route} label="車型／機型" value={trip._railRealtime?.vehicleModel ? `${trip._railRealtime.vehicleModel}（RTT）` : trip.vehicle_model} />
               <InfoRow icon={Gauge} label="里程" value={trip.distance_km ? `${trip.distance_km} km` : ''} />
               <InfoRow label={isSpecial ? '費用' : '票價'} value={fare} />
               <InfoRow icon={Route} label="經由線路" value={trip.route} wide />

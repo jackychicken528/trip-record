@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createUkRailRealtime } from './ukRailRealtime.js';
 
 const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription'];
 const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES];
@@ -203,12 +204,13 @@ async function verifyPassword(password, user) {
   return crypto.timingSafeEqual(Buffer.from(password_hash, 'hex'), Buffer.from(user.password_hash, 'hex'));
 }
 
-export function tripRecordStoragePlugin() {
+export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFRESH_TOKEN, rttWithoutLocalAuth = false, rttFetch } = {}) {
   const dataDir = process.env.TRIP_RECORD_DATA_DIR
     ? path.resolve(process.env.TRIP_RECORD_DATA_DIR)
     : path.resolve(process.cwd(), '.server-data');
   const dataFile = path.join(dataDir, 'trip-record.json');
   const uploadDir = path.join(dataDir, 'uploads');
+  const ukRailRealtime = createUkRailRealtime({ refreshToken: rttRefreshToken, dataDir, fetchImpl: rttFetch });
   let writeQueue = Promise.resolve();
   let mutationQueue = Promise.resolve();
 
@@ -544,6 +546,23 @@ export function tripRecordStoragePlugin() {
           trips: trips.map((trip) => rewriteSharedFileUrls(publicRecord(trip), token)),
           group: publicRecord(group),
         });
+        return;
+      }
+
+      if (parts[0] === 'realtime' && parts[1] === 'uk-rail') {
+        if (!rttWithoutLocalAuth && !await requireUser(req, res, data)) return;
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        if (!Array.isArray(body.trips) || body.trips.length > 100
+          || body.trips.some(trip => !trip || typeof trip.id !== 'string' || trip.id.length > 250)) {
+          sendJson(res, 400, { error: 'Invalid train lookup request' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        sendJson(res, 200, await ukRailRealtime.lookup(body.trips));
         return;
       }
 

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { getCategoryColor, getCategoryIcon, isSpecialCategory, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
 import CategoryIcon from './CategoryIcon';
 import { formatRelativeDay } from '../lib/relativeDay';
+import RailRealtimeInfo, { RailRealtimeTiming } from './RailRealtimeInfo';
 
 const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
   const { trip, settings, onClick, selected = false } = props;
@@ -19,6 +20,7 @@ const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
       ? 'text-[30px] tracking-[-0.06em] md:text-[28px]'
       : 'text-[38px] tracking-[-0.045em] md:text-[36px]';
   const duration = formatDuration(trip.duration_minutes);
+  const hasLiveTimes = trip._railRealtime?.status === 'matched';
   const isSpecial = isSpecialCategory(trip, settings);
   const fare = formatFare(trip);
   const title = isSpecial
@@ -95,13 +97,18 @@ const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
           {title}
         </span>
 
-        <span className="flex min-w-0 items-center gap-2 text-[12px] leading-none text-app-secondary">
-          <span className="min-w-0 flex-1 truncate">{timing || '未設定時間'}</span>
-          {metrics && <span className="flex-none whitespace-nowrap">{metrics}</span>}
+        <span className={`flex min-w-0 items-baseline gap-x-2 gap-y-1 text-[12px] leading-relaxed text-app-secondary ${hasLiveTimes ? 'flex-wrap' : ''}`}>
+          <span className={hasLiveTimes ? 'block max-w-full overflow-x-auto' : 'min-w-0 flex-1 truncate'}>
+            {hasLiveTimes
+              ? <RailRealtimeTiming info={trip._railRealtime} date={trip.date} departureTime={trip.departure_time} arrivalTime={trip.arrival_time} arrivalDayOffset={trip.arrival_day_offset} />
+              : timing || '未設定時間'}
+          </span>
+          {metrics && <span className="ml-auto flex-none whitespace-nowrap">{metrics}</span>}
           {isSpecial && trip.departure_lat && trip.departure_lng && (
             <MapPinned className="h-3.5 w-3.5 flex-none text-app-tertiary" aria-label="已有位置" />
           )}
         </span>
+        <RailRealtimeInfo info={trip._railRealtime} date={trip.date} compact showTiming={!hasLiveTimes} />
       </span>
     </button>
   );

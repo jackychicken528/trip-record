@@ -1,4 +1,6 @@
 import { getTripCountryCodes } from './countryCodes.js';
+import { getTransportTypes, getTripTransportType } from './tripHelpers.js';
+import { filterActiveTrips } from './trashTrips.js';
 
 export const CONTINENTS = {
   Asia: ['JP','CN','KR','TW','HK','MO','SG','TH','VN','MY','ID','PH','IN','PK','BD','LK','NP','MM','KH','LA','BN','MV','MN','KZ','UZ','TJ','TM','KG','AZ','GE','AM','AF','IR','IQ','SA','AE','QA','KW','BH','OM','YE','JO','LB','SY','IL','PS','CY','TR'],
@@ -148,11 +150,78 @@ function isSpecialTrip(trip) {
     || ['main-hotel', 'main-attraction'].includes(trip?.main_category_id);
 }
 
+// The dashboard supplies trips after applying its shared date range. Each
+// highlight card can then select a main transport type independently.
+export function buildTransportHighlights(trips = [], { mainCategoryId = 'all', settings = null } = {}) {
+  const types = getTransportTypes(settings);
+  const places = new Set();
+  const routes = new Set();
+  const summary = {
+    count: 0, km: 0, minutes: 0, distanceCount: 0, timedCount: 0,
+    domestic: 0, international: 0, unknownCountry: 0, sixHoursOrMore: 0,
+    shortestDistance: null, longestDistance: null, shortestTime: null, longestTime: null,
+  };
+
+  filterActiveTrips(trips).forEach(trip => {
+    const main = trip._dashboardMain
+      || types.find(type => type.id === trip.main_category_id)
+      || getTripTransportType(trip, settings).main;
+    const resolvedTrip = { ...trip, main_category_id: main.id };
+    if (isSpecialTrip(resolvedTrip) || (mainCategoryId !== 'all' && main.id !== mainCategoryId)) return;
+
+    const km = Math.max(0, numberValue(trip.distance_km));
+    const minutes = Math.max(0, numberValue(trip.duration_minutes));
+    const route = getRouteKey(trip);
+    const record = {
+      id: trip.id, serviceName: trip.service_name || trip.category || main.name,
+      route, km, minutes, date: trip.date, icon: main.icon, mainCategoryName: main.name,
+    };
+    summary.count += 1;
+    summary.km += km;
+    summary.minutes += minutes;
+    if (km > 0) {
+      summary.distanceCount += 1;
+      if (!summary.shortestDistance || km < summary.shortestDistance.km) summary.shortestDistance = record;
+      if (!summary.longestDistance || km > summary.longestDistance.km) summary.longestDistance = record;
+    }
+    if (minutes > 0) {
+      summary.timedCount += 1;
+      if (!summary.shortestTime || minutes < summary.shortestTime.minutes) summary.shortestTime = record;
+      if (!summary.longestTime || minutes > summary.longestTime.minutes) summary.longestTime = record;
+    }
+    if (minutes >= 360) summary.sixHoursOrMore += 1;
+    const countries = getTripCountryCodes(trip);
+    if (countries.length !== 2) summary.unknownCountry += 1;
+    else if (countries[0] === countries[1]) summary.domestic += 1;
+    else summary.international += 1;
+    if (route) routes.add(route);
+    const placeType = getPlaceType(resolvedTrip);
+    for (const endpoint of ['departure', 'arrival']) {
+      const name = String(trip[`${endpoint}_station`] || '').trim();
+      if (name) places.add(`${placeType}:${trip[`${endpoint}_country`] || 'UNKNOWN'}:${name}`);
+    }
+  });
+
+  return {
+    ...summary,
+    km: Math.round(summary.km),
+    averageKm: summary.distanceCount ? Math.round(summary.km / summary.distanceCount) : 0,
+    averageMinutes: summary.timedCount ? Math.round(summary.minutes / summary.timedCount) : 0,
+    placeCount: places.size,
+    routeCount: routes.size,
+  };
+}
+
 export function buildDashboardStats(trips = [], options = {}) {
   const today = String(options.today || getTodayDateString()).slice(0, 10);
   const dateFrom = String(options.dateFrom || '').slice(0, 10);
   const dateTo = String(options.dateTo || '').slice(0, 10);
-  const historicalTrips = trips.filter(trip => isHistoricalTrip(trip, today) && isTripInDateRange(trip, dateFrom, dateTo));
+  const types = getTransportTypes(options.settings);
+  const historicalTrips = filterActiveTrips(trips).filter(trip => isHistoricalTrip(trip, today) && isTripInDateRange(trip, dateFrom, dateTo)).map(trip => {
+    const type = getTripTransportType(trip, options.settings);
+    const main = types.find(row => row.id === trip.main_category_id) || type.main;
+    return { ...trip, main_category_id: main.id, _dashboardMain: main };
+  });
   const totalTrips = historicalTrips.length;
   const totalKm = Math.round(historicalTrips.reduce((sum, trip) => sum + numberValue(trip.distance_km), 0));
   const totalMinutes = historicalTrips.reduce((sum, trip) => sum + numberValue(trip.duration_minutes), 0);
@@ -175,6 +244,7 @@ export function buildDashboardStats(trips = [], options = {}) {
   const yearlyMap = new Map();
   const categoryMap = new Map();
   const routeMap = new Map();
+  const routeDistanceMap = new Map();
   const flightRouteMap = new Map();
   const countryMap = new Map();
   const countryTripMap = new Map();
@@ -188,16 +258,32 @@ export function buildDashboardStats(trips = [], options = {}) {
   let flightCount = 0;
   let longestFlight = null;
   let longestNonFlight = null;
+  let shortestFlight = null;
+  let longestFlightTime = null;
+  let shortestFlightTime = null;
+  let domesticFlights = 0;
+  let internationalFlights = 0;
+  let longHaulFlights = 0;
+  let timedFlights = 0;
+  let transportMinutes = 0;
+  const weekdayData = ['日', '一', '二', '三', '四', '五', '六'].map(day => ({ day: `週${day}`, count: 0, km: 0, hours: 0 }));
 
   historicalTrips.forEach(trip => {
     const km = numberValue(trip.distance_km);
     const minutes = numberValue(trip.duration_minutes);
-    const category = trip.category || '未分類';
     const month = String(trip.date || '').slice(0, 7);
     const year = String(trip.date || '').slice(0, 4);
     const route = getRouteKey(trip);
     const isFlight = getPlaceType(trip) === 'airport';
     const countryCodes = [...new Set(getTripCountryCodes(trip))];
+    const timestamp = dateTimestamp(trip.date);
+    if (timestamp !== null) {
+      const weekday = weekdayData[new Date(timestamp).getUTCDay()];
+      weekday.count += 1;
+      weekday.km += km;
+      weekday.hours += minutes / 60;
+    }
+    if (!isSpecialTrip(trip)) transportMinutes += minutes;
 
     if (month) {
       const data = monthlyMap.get(month) || { month, count: 0, km: 0, minutes: 0 };
@@ -214,13 +300,16 @@ export function buildDashboardStats(trips = [], options = {}) {
       yearlyMap.set(year, data);
     }
 
-    const categoryKey = trip.category_id || category;
-    const categoryData = categoryMap.get(categoryKey) || { name: category, categoryId: trip.category_id || '', count: 0, minutes: 0 };
+    const main = trip._dashboardMain;
+    const categoryKey = main.id;
+    const categoryData = categoryMap.get(categoryKey) || { name: main.name, mainCategoryId: main.id, icon: main.icon, count: 0, minutes: 0, km: 0 };
     categoryData.count += 1;
     categoryData.minutes += minutes;
+    categoryData.km += km;
     categoryMap.set(categoryKey, categoryData);
 
     incrementMap(routeMap, route);
+    incrementMap(routeDistanceMap, route, km);
     if (isFlight) incrementMap(flightRouteMap, route);
 
     if (countryCodes.length === 0) {
@@ -240,11 +329,23 @@ export function buildDashboardStats(trips = [], options = {}) {
       flightKm += km;
       flightMinutes += minutes;
       flightCount += 1;
-      if (!longestFlight || km > longestFlight.km) {
+      if (getTripCountryCodes(trip).length === 2) {
+        if (countryCodes.length === 1) domesticFlights += 1;
+        else internationalFlights += 1;
+      }
+      if (minutes >= 360) longHaulFlights += 1;
+      const flightRow = { serviceName: trip.service_name || '未命名航班', route, km, minutes, date: trip.date };
+      if (minutes > 0) {
+        timedFlights += 1;
+        if (!longestFlightTime || minutes > longestFlightTime.minutes) longestFlightTime = flightRow;
+        if (!shortestFlightTime || minutes < shortestFlightTime.minutes) shortestFlightTime = flightRow;
+      }
+      if (km > 0 && (!shortestFlight || km < shortestFlight.km)) shortestFlight = flightRow;
+      if (km > 0 && (!longestFlight || km > longestFlight.km)) {
         longestFlight = {
           serviceName: trip.service_name || '未命名航班',
           route,
-          km: Math.round(km),
+          km,
           date: trip.date,
         };
       }
@@ -316,12 +417,14 @@ export function buildDashboardStats(trips = [], options = {}) {
     trips: historicalTrips,
     totalKm,
     totalMinutes,
+    transportMinutes,
     activeMonths: monthlyMap.size,
     tripsPerActiveMonth: monthlyMap.size ? Math.round((totalTrips / monthlyMap.size) * 10) / 10 : 0,
     averageKmPerTrip: totalTrips ? Math.round(totalKm / totalTrips) : 0,
     cumulativeDistance,
     monthlyData,
     yearlyData,
+    weekdayData,
     categoryData,
     flight: {
       count: flightCount,
@@ -329,10 +432,19 @@ export function buildDashboardStats(trips = [], options = {}) {
       minutes: flightMinutes,
       averageKm: flightCount ? Math.round(flightKm / flightCount) : 0,
       longest: longestFlight,
+      shortest: shortestFlight,
+      longestTime: longestFlightTime,
+      shortestTime: shortestFlightTime,
+      domestic: domesticFlights,
+      international: internationalFlights,
+      unknownCountry: flightCount - domesticFlights - internationalFlights,
+      longHaul: longHaulFlights,
+      averageMinutes: timedFlights ? Math.round(flightMinutes / timedFlights) : 0,
       topRoutes: topRouteRows(flightRouteMap),
     },
     longestNonFlight,
     topRoutes: topRouteRows(routeMap),
+    topRouteDistances: [...routeDistanceMap.entries()].map(([route, km]) => ({ route, km: Math.round(km), count: routeMap.get(route) || 0 })).sort((a, b) => b.km - a.km || a.route.localeCompare(b.route)),
     mostCommonRoute: topRouteRows(routeMap, 1)[0] || null,
     visitedCountries: new Set(countryTripMap.keys()),
     countryRankings: [...countryTripMap.entries()]

@@ -21,6 +21,7 @@ import IconButton from '../components/design/IconButton';
 import LoadingState from '../components/design/LoadingState';
 import { createTripAutoSaver } from '../lib/tripAutoSave';
 import { useUnsavedChanges } from '../lib/UnsavedChangesContext';
+import { useUkRailRealtime } from '../lib/useUkRailRealtime';
 
 const TripForm = lazy(() => import('../components/TripForm'));
 const TextImportModal = lazy(() => import('../components/TextImportModal'));
@@ -90,6 +91,9 @@ export default function Home() {
   const [trips, setTrips] = useState([]);
   const [trashedTrips, setTrashedTrips] = useState([]);
   const [settings, setSettings] = useState(null);
+  const railRealtime = useUkRailRealtime(trips, settings);
+  const displayTrips = useMemo(() => trips.map(trip => railRealtime[trip.id]
+    ? { ...trip, _railRealtime: railRealtime[trip.id] } : trip), [trips, railRealtime]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [editTrip, setEditTrip] = useState(null);
@@ -173,7 +177,7 @@ export default function Home() {
     const refreshTripStatus = () => {
       const currentTime = Date.now();
       // Keep list/map references stable until a trip actually changes sections.
-      if (trips.some(trip => isFutureTrip(trip, currentTime) !== isFutureTrip(trip, now))) {
+      if (displayTrips.some(trip => isFutureTrip(trip, currentTime) !== isFutureTrip(trip, now))) {
         setNow(currentTime);
       }
     };
@@ -186,7 +190,7 @@ export default function Home() {
       window.removeEventListener('focus', refreshTripStatus);
       document.removeEventListener('visibilitychange', refreshTripStatus);
     };
-  }, [now, trips]);
+  }, [displayTrips, now]);
 
   useEffect(() => {
     const handler = () => {
@@ -461,9 +465,9 @@ export default function Home() {
     loadData();
   }, [loadData]);
 
-  const mapTrips = useMemo(() => trips
+  const mapTrips = useMemo(() => displayTrips
     .filter(t => showFuture ? isFutureTrip(t, now) : !isFutureTrip(t, now))
-    .filter(t => isTripVisibleByListFilters(t, tripFilters, settings)), [now, settings, showFuture, tripFilters, trips]);
+    .filter(t => isTripVisibleByListFilters(t, tripFilters, settings)), [displayTrips, now, settings, showFuture, tripFilters]);
   const inspectorOpen = Boolean(detailTrip || showForm);
   const inspectorWidth = inspectorOpen ? (showForm ? 520 : 440) : 0;
   const inspectorAdjacent = !isMobile && inspectorOpen && viewportWidth >= 1280;
@@ -559,7 +563,7 @@ export default function Home() {
         </div>
         <div className={`min-h-0 flex-1 overflow-hidden flex-col ${mobilePanelMode === 'hidden' ? 'hidden' : 'flex'}`}>
           <TripList
-            trips={trips}
+            trips={displayTrips}
             now={now}
             settings={settings}
             onTripClick={handleTripClick}
@@ -586,12 +590,12 @@ export default function Home() {
       {inspectorOpen && (
           <aside
             key={showForm ? `form-${editTrip?.id || 'new'}` : `detail-${detailTrip?.id}`}
-            className={`absolute inset-0 z-40 overflow-hidden bg-app-panel shadow-2xl md:bottom-0 md:left-[var(--trip-panel-width)] md:right-0 md:top-0 xl:bottom-3 xl:left-[calc(var(--trip-panel-width)+12px)] xl:right-auto xl:top-3 xl:rounded-2xl xl:border xl:border-app-separator/35 ${showForm ? 'xl:w-[520px]' : 'xl:w-[440px]'}`}
+            className="absolute inset-0 z-40 overflow-hidden bg-app-panel shadow-2xl md:bottom-0 md:left-[var(--trip-panel-width)] md:right-0 md:top-0 xl:bottom-3 xl:left-[calc(var(--trip-panel-width)+12px)] xl:right-auto xl:top-3 xl:w-[520px] xl:rounded-2xl xl:border xl:border-app-separator/35"
             aria-label={showForm ? (editTrip ? '編輯行程' : '新增行程') : '行程詳情'}
           >
             {detailTrip && !showForm && (
               <TripDetail
-                trip={detailTrip}
+                trip={{ ...detailTrip, _railRealtime: railRealtime[detailTrip.id] }}
                 settings={settings}
                 onClose={closeInspector}
                 onEdit={editDetailTrip}
@@ -644,7 +648,7 @@ export default function Home() {
         <Suspense fallback={null}>
           <TripGroupModal
             groupName={activeGroupName}
-            trips={trips}
+            trips={displayTrips}
             settings={settings}
             onClose={closeGroupModal}
           />
