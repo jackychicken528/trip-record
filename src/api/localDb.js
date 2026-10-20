@@ -703,6 +703,26 @@ const db = {
   },
   entities,
   shares,
+  notifications: {
+    async config() {
+      if (hasSupabaseConfig || !shouldUseServerStorage) return { supported: false };
+      return serverRequest('/notifications/config');
+    },
+    async status(endpoint) {
+      return serverRequest('/notifications/status', { method: 'POST', body: JSON.stringify({ endpoint }) });
+    },
+    async subscribe(subscription, reminder_minutes, time_zone) {
+      return serverRequest('/notifications/subscribe', {
+        method: 'POST', body: JSON.stringify({ subscription, reminder_minutes, time_zone }),
+      });
+    },
+    async unsubscribe(endpoint) {
+      return serverRequest('/notifications/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) });
+    },
+    async test(endpoint) {
+      return serverRequest('/notifications/test', { method: 'POST', body: JSON.stringify({ endpoint }) });
+    },
+  },
   railRealtime: {
     async lookup(trips) {
       return serverRequest('/realtime/uk-rail', {

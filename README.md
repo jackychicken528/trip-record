@@ -36,6 +36,74 @@ Optional overrides:
 PORT=8080 HOST=127.0.0.1 ./host-website.sh
 ```
 
+## iPhone Home Screen app and private HTTPS hosting
+
+With Tailscale connected **inside WSL**, run:
+
+```bash
+./host-https.sh
+```
+
+The helper detects the WSL machine's full `*.ts.net` hostname, allows that exact
+hostname in Vite, configures Tailscale Serve to proxy HTTPS to the local app, and
+builds/starts the app on `127.0.0.1:4173`. Stop any existing app process on that
+port first. If prompted, enable HTTPS certificates in the Tailscale admin DNS
+settings. The helper prints the HTTPS URL; no purchased domain or router port
+forwarding is needed. Access remains private to devices permitted by your
+Tailscale network policy. Use the printed hostname without `:4173`.
+
+On iPhone, connect Tailscale, open the HTTPS URL in Safari, then choose **Share →
+Add to Home Screen** (enable **Open as Web App** if shown). Launch the installed
+icon. The app includes standalone display, Home Screen icons, and safe-area
+spacing. Settings also includes installation instructions and an install button
+on browsers that expose an installation prompt.
+
+For manual hosting, set `TRIP_RECORD_ALLOWED_HOSTS` to the exact Tailscale
+hostname and optionally set `WEB_PUSH_SUBJECT` to your HTTPS URL or a monitored
+`mailto:` contact in `.env.local`. Then start the usual hosting script and run
+`tailscale serve --bg http://127.0.0.1:4173`. Check the proxy with `tailscale serve
+status`, or stop its HTTPS listener with `tailscale serve --https=443 off`.
+
+## Departure notifications
+
+In the Home Screen app, log in and open **設定 → 出發提醒 → 啟用通知**. Allow
+notifications, select a lead time (5, 15, 30 or 60 minutes; default 30), and use
+**傳送測試通知** to verify delivery. iPhone requires iOS 16.4+ and a Home Screen
+installation. Notification permission is requested only after tapping Enable.
+Each device opts in separately; disabling notifications or logging out stops
+that device/session's reminders. Logging in again requires enabling them again.
+
+The built-in server checks every 30 seconds and sends standard encrypted Web
+Push, including while the browser is closed. Only the account owner's active
+transport records are included, excluding trash, lodging, sightseeing, and
+joined shared itineraries. A trip's explicit departure UTC offset takes
+precedence; trips without one use the device's IANA time zone captured when
+enabling/updating notifications, including DST. Update the setting after
+travelling if that fallback zone should change. Tapping a reminder opens its
+trip. Delivery depends on connectivity and OS notification/Focus settings.
+
+Reminder delivery history, device subscriptions, and VAPID keys are private
+server files in `.server-data/web-push.json` and
+`.server-data/web-push-vapid.json`. Keep these with server backups; deleting the
+VAPID keys requires devices to enable notifications again. Expired subscriptions
+and expired login sessions are removed automatically. Sent reminders are
+deduplicated across server restarts. A server that was temporarily offline only
+catches up reminders from the last five minutes, before departure, to avoid
+flooding users with old notifications. Failed deliveries are retried during
+that window. Test messages are limited to one per device per minute.
+
+Windows, WSL, Tailscale, and the app server must stay running for hosting and
+scheduled reminders. Tailscale Serve's `--bg` persists the HTTPS proxy; it does
+not start the Node server after a reboot. Restart `./host-https.sh` after
+restarting WSL. The phone needs Tailscale to open the private app; Web Push is
+delivered through the browser vendor's push service over the internet.
+
+Notifications currently require built-in server storage and its authenticated
+accounts. Supabase and browser-only IndexedDB retain Home Screen support but
+show notifications as unavailable. The service worker only caches a static
+connection-help page and an icon; it does not cache private trips, booking
+documents, or API responses, and it does not provide offline trip editing.
+
 ## Data Storage
 
 By default, trip records, settings, itinerary group details, PDFs, KML, and GeoJSON files are stored on the app server under `.server-data/`. Users must create an account or log in; each browser sees only the logged-in user's data.

@@ -12,6 +12,14 @@ export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env };
   return {
     logLevel: 'error', // Suppress warnings, only show errors
+    server: {
+      allowedHosts: (env.TRIP_RECORD_ALLOWED_HOSTS || '').split(',').map(host => host.trim()).filter(Boolean),
+      fs: {
+        // The dev server must never serve local accounts or Web Push keys.
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.server-data/**', '**/web-push*.json*'],
+      },
+    },
+    preview: { strictPort: true },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
@@ -19,6 +27,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       tripRecordStoragePlugin({
+        pushSubject: env.WEB_PUSH_SUBJECT || env.TRIP_RECORD_HTTPS_ORIGIN,
         rttRefreshToken: env.RTT_REFRESH_TOKEN,
         rttWithoutLocalAuth: env.VITE_DISABLE_SERVER_STORAGE === 'true'
           || Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY),

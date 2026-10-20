@@ -68,7 +68,7 @@ export default function AppShell({ children }) {
   return (
     <div className="min-h-dvh bg-app-bg text-app-fg">
       <aside
-        className="app-glass fixed inset-y-0 left-0 z-50 hidden w-16 flex-col border-y-0 border-l-0 md:flex xl:w-[72px]"
+        className="app-glass fixed inset-y-0 left-0 z-50 hidden w-16 flex-col border-y-0 border-l-0 pt-[env(safe-area-inset-top,0px)] md:flex xl:w-[72px]"
         aria-label="主要導覽"
       >
         <div className="flex h-16 items-center justify-center" aria-hidden="true">
@@ -84,7 +84,7 @@ export default function AppShell({ children }) {
       </main>
 
       <nav
-        className="app-glass fixed inset-x-0 bottom-0 z-50 flex min-h-[var(--app-tab-height)] items-start gap-1 border-x-0 border-b-0 px-3 pb-[env(safe-area-inset-bottom,0px)] pt-1.5 md:hidden"
+        className="app-glass fixed inset-x-0 bottom-0 z-50 flex min-h-[var(--app-tab-height)] items-start gap-1 border-x-0 border-b-0 pl-[max(12px,env(safe-area-inset-left,0px))] pr-[max(12px,env(safe-area-inset-right,0px))] pb-[env(safe-area-inset-bottom,0px)] pt-1.5 md:hidden"
         aria-label="主要導覽"
       >
         {NAV_ITEMS.map(item => <NavItem key={item.to} item={item} mobile onNavigate={handleNavigate} />)}

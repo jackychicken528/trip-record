@@ -35,7 +35,9 @@ echo
 
 echo "Starting the built website preview server..."
 echo "Local URL: http://localhost:$PORT"
-echo "LAN URL:   http://<this-computer-ip>:$PORT"
+if [[ "$HOST" == "0.0.0.0" || "$HOST" == "::" ]]; then
+  echo "LAN URL:   http://<this-computer-ip>:$PORT"
+fi
 echo
 echo "Leave this window open while the website is hosted."
 echo "Press Ctrl+C to stop hosting."

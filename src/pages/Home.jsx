@@ -1,5 +1,6 @@
 import db from '@/api/localDb';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { GripHorizontal, Maximize2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -86,6 +87,7 @@ function decorateTripTransportIds(trip, settings) {
 }
 
 export default function Home() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { resolvedTheme } = useTheme();
   const { trackPendingSave } = useUnsavedChanges();
   const [trips, setTrips] = useState([]);
@@ -407,6 +409,20 @@ export default function Home() {
     setEditTrip(null);
     setDetailTrip(trip);
   }, []);
+
+  useEffect(() => {
+    const tripId = searchParams.get('trip');
+    if (loading || loadError || !tripId) return;
+    const trip = trips.find(item => item.id === tripId);
+    if (trip) {
+      handleTripClick(trip);
+      setShowFuture(isFutureTrip(trip));
+      if (isMobile) setMobilePanelMode('half');
+    } else toast.error('此行程不存在或已移至垃圾桶。');
+    const next = new URLSearchParams(searchParams);
+    next.delete('trip');
+    setSearchParams(next, { replace: true });
+  }, [loading, loadError, trips, searchParams, setSearchParams, handleTripClick, isMobile]);
 
   const handleMapTripClick = useCallback((trip) => {
     setShowForm(false);

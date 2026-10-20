@@ -31,6 +31,7 @@ import { getMapStyleForTheme } from '@/lib/theme';
 import { DEFAULT_TRANSPORT_TYPES, MAP_STYLE_LABELS, flattenTransportTypes, getTransportTypes } from '../lib/tripHelpers';
 import { DEFAULT_STATION_CLUSTER_DISTANCE_METERS } from '../lib/stationClustering';
 import { CATEGORY_ICON_OPTIONS } from '../lib/transportIcons';
+import AppNotifications from '../components/AppNotifications';
 
 const CURRENCIES = ['JPY', 'TWD', 'HKD', 'USD', 'EUR', 'GBP', 'CNY', 'KRW', 'SGD', 'AUD', 'CAD', 'THB'];
 
@@ -343,6 +344,7 @@ export default function Settings() {
 
         <div className="grid gap-4 lg:grid-cols-1 lg:items-start xl:grid-cols-[minmax(420px,0.78fr)_minmax(0,1.22fr)]">
           <div className="space-y-4">
+            <AppNotifications />
             <FormSection title="外觀" description="跟隨系統會隨裝置的淺色或深色外觀自動切換。">
               <SegmentedControl
                 label="介面主題"

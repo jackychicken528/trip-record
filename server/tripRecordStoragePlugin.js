@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createUkRailRealtime } from './ukRailRealtime.js';
+import { createWebPushService } from './webPush.js';
 
 const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription'];
 const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES];
@@ -21,17 +22,25 @@ function sendEmpty(res, status = 204) {
   res.end();
 }
 
-function readBody(req) {
+function readBody(req, limit = Infinity) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
+    let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
 
-async function readJsonBody(req) {
-  const body = (await readBody(req)).toString('utf8');
+async function readJsonBody(req, limit) {
+  const body = (await readBody(req, limit)).toString('utf8');
   return body ? JSON.parse(body) : {};
 }
 
@@ -75,10 +84,11 @@ function parseCookies(req) {
   );
 }
 
-function setSessionCookie(res, sessionId) {
+function setSessionCookie(res, sessionId, req) {
+  const secure = req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https';
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE}=${encodeURIComponent(sessionId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}`
+    `${SESSION_COOKIE}=${encodeURIComponent(sessionId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`
   );
 }
 
@@ -204,13 +214,14 @@ async function verifyPassword(password, user) {
   return crypto.timingSafeEqual(Buffer.from(password_hash, 'hex'), Buffer.from(user.password_hash, 'hex'));
 }
 
-export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFRESH_TOKEN, rttWithoutLocalAuth = false, rttFetch } = {}) {
+export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFRESH_TOKEN, rttWithoutLocalAuth = false, rttFetch, pushSubject, pushSendNotification } = {}) {
   const dataDir = process.env.TRIP_RECORD_DATA_DIR
     ? path.resolve(process.env.TRIP_RECORD_DATA_DIR)
     : path.resolve(process.cwd(), '.server-data');
   const dataFile = path.join(dataDir, 'trip-record.json');
   const uploadDir = path.join(dataDir, 'uploads');
   const ukRailRealtime = createUkRailRealtime({ refreshToken: rttRefreshToken, dataDir, fetchImpl: rttFetch });
+  const notifications = createWebPushService({ dataDir, readData, subject: pushSubject, sendNotification: pushSendNotification });
   let writeQueue = Promise.resolve();
   let mutationQueue = Promise.resolve();
 
@@ -276,7 +287,7 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
     return user;
   }
 
-  async function createSession(data, user, res) {
+  async function createSession(data, user, res, req) {
     const now = new Date();
     const session = {
       id: crypto.randomUUID(),
@@ -286,7 +297,7 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
     };
     data.Session = data.Session.filter((item) => new Date(item.expires_at) > now);
     data.Session.push(session);
-    setSessionCookie(res, session.id);
+    setSessionCookie(res, session.id, req);
   }
 
   async function sendUploadedFile(req, res, userIdValue, fileNameValue, cacheControl = 'public, max-age=31536000, immutable') {
@@ -397,7 +408,7 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
         updated_date: now,
       };
       data.User.push(user);
-      await createSession(data, user, res);
+      await createSession(data, user, res, req);
       await writeData(data);
       sendJson(res, 201, publicUser(user));
       return true;
@@ -412,7 +423,7 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
         return true;
       }
 
-      await createSession(data, user, res);
+      await createSession(data, user, res, req);
       await writeData(data);
       sendJson(res, 200, publicUser(user));
       return true;
@@ -423,6 +434,9 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
       data.Session = data.Session.filter((session) => session.id !== sessionId);
       clearSessionCookie(res);
       await writeData(data);
+      // Session revocation also stops the scheduler. Push-file failures must
+      // never keep someone logged in when they request a logout.
+      await notifications.removeSession(sessionId).catch(error => console.warn('Notification logout cleanup failed:', error.code || error.name));
       sendJson(res, 200, { ok: true });
       return true;
     }
@@ -569,6 +583,50 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
       const user = await requireUser(req, res, data);
       if (!user) return;
 
+      if (parts[0] === 'notifications') {
+        res.setHeader('Cache-Control', 'no-store');
+        if (rttWithoutLocalAuth) {
+          sendJson(res, 200, { supported: false, reason: 'Notifications require built-in server storage' });
+          return;
+        }
+        if (req.method === 'GET' && parts[1] === 'config') {
+          sendJson(res, 200, await notifications.config());
+          return;
+        }
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return;
+        }
+        let validOrigin = !req.headers.origin;
+        try { if (req.headers.origin) validOrigin = new URL(req.headers.origin).host === req.headers.host; }
+        catch { validOrigin = false; }
+        if (req.headers['sec-fetch-site'] === 'cross-site' || !validOrigin) {
+          sendJson(res, 403, { error: 'Cross-origin notification requests are not allowed' });
+          return;
+        }
+        let body;
+        try { body = await readJsonBody(req, 16384); }
+        catch (error) { sendJson(res, error.statusCode || 400, { error: 'Invalid notification request' }); return; }
+        if (!body || typeof body !== 'object') {
+          sendJson(res, 400, { error: 'Invalid notification request' });
+          return;
+        }
+        const sessionId = parseCookies(req)[SESSION_COOKIE];
+        if (parts[1] === 'subscribe') {
+          sendJson(res, 200, await notifications.subscribe(user.id, sessionId, body));
+          return;
+        }
+        if (typeof body.endpoint !== 'string' || body.endpoint.length > 4096) {
+          sendJson(res, 400, { error: 'Invalid notification endpoint' });
+          return;
+        }
+        if (parts[1] === 'status') sendJson(res, 200, await notifications.status(user.id, sessionId, body.endpoint));
+        else if (parts[1] === 'unsubscribe') sendJson(res, 200, await notifications.unsubscribe(user.id, sessionId, body.endpoint));
+        else if (parts[1] === 'test') sendJson(res, 200, await notifications.test(user.id, sessionId, body.endpoint));
+        else sendJson(res, 404, { error: 'Unknown notification operation' });
+        return;
+      }
+
       if (parts[0] === 'uploads' && req.method === 'POST') {
         const body = await readBody(req);
         const originalName = safeSegment(requestUrl.searchParams.get('fileName'));
@@ -664,19 +722,30 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
 
       sendJson(res, 405, { error: 'Method not allowed' });
     } catch (error) {
-      sendJson(res, 500, { error: error.message || 'Server storage error' });
+      sendJson(res, error.statusCode || 500, { error: error.message || 'Server storage error' });
     } finally {
       releaseMutation?.();
     }
+  }
+
+  function startReminders(server) {
+    if (rttWithoutLocalAuth || !server.httpServer) return;
+    const check = () => notifications.tick().catch(error => console.warn('Trip reminder check failed:', error.code || error.name));
+    const timer = setInterval(check, 30000);
+    timer.unref();
+    server.httpServer.once('listening', check);
+    server.httpServer.once('close', () => clearInterval(timer));
   }
 
   return {
     name: 'trip-record-server-storage',
     configureServer(server) {
       server.middlewares.use(handleApi);
+      startReminders(server);
     },
     configurePreviewServer(server) {
       server.middlewares.use(handleApi);
+      startReminders(server);
     },
   };
 }
