@@ -3,7 +3,8 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { MAP_STYLES, getCategoryColor, isAccommodationCategory, isSpecialCategory, parseKML } from '../lib/tripHelpers';
+import { MAP_STYLES, getCategoryColor, getCategoryIcon, isAccommodationCategory, isSpecialCategory, parseKML } from '../lib/tripHelpers';
+import { renderTransportIconSvg } from '../lib/transportIcons';
 import { isFlightTrip } from '../lib/locationLookup';
 import { shouldFitAllTrips } from '../lib/mapFit';
 import {
@@ -185,13 +186,11 @@ const SpecialMarker = memo(function SpecialMarker({ trip, settings, onTripClick,
 
   const isHotel = isAccommodationCategory(trip, settings);
   const pane = isHotel ? 'hotelMarkers' : 'attractionMarkers';
-  const svgPath = isHotel
-    ? '<path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>'
-    : '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>';
+  const markerSvg = renderTransportIconSvg(getCategoryIcon(trip, settings), Math.round(sz * 0.57));
 
   const icon = L.divIcon({
-    html: `<div style="width:${sz}px;height:${sz}px;background:${color};border-radius:${focused ? 9 : 7}px;border:${focused ? 3 : 2}px solid ${focused ? '#fff' : 'rgba(0,0,0,0.5)'};display:flex;align-items:center;justify-content:center;box-shadow:0 2px ${focused ? 12 : 6}px rgba(0,0,0,0.55)">
-      <svg viewBox="0 0 24 24" width="${Math.round(sz * 0.57)}" height="${Math.round(sz * 0.57)}" fill="white">${svgPath}</svg>
+    html: `<div style="width:${sz}px;height:${sz}px;background:${color};color:white;border-radius:${focused ? 9 : 7}px;border:${focused ? 3 : 2}px solid ${focused ? '#fff' : 'rgba(0,0,0,0.5)'};display:flex;align-items:center;justify-content:center;box-shadow:0 2px ${focused ? 12 : 6}px rgba(0,0,0,0.55)">
+      ${markerSvg}
     </div>`,
     className: '',
     iconSize: [sz, sz],

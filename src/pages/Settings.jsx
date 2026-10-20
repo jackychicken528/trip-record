@@ -30,19 +30,7 @@ import { useTheme } from '@/lib/ThemeContext';
 import { getMapStyleForTheme } from '@/lib/theme';
 import { DEFAULT_TRANSPORT_TYPES, MAP_STYLE_LABELS, flattenTransportTypes, getTransportTypes } from '../lib/tripHelpers';
 import { DEFAULT_STATION_CLUSTER_DISTANCE_METERS } from '../lib/stationClustering';
-
-const CATEGORY_ICONS = [
-  { key: 'plane', label: '飛機' },
-  { key: 'train-fast', label: '新幹線' },
-  { key: 'train', label: '列車' },
-  { key: 'metro', label: '地鐵' },
-  { key: 'tram', label: '輕軌' },
-  { key: 'bus', label: '巴士' },
-  { key: 'ferry', label: '渡輪' },
-  { key: 'circle', label: '其他' },
-  { key: 'hotel', label: '住宿' },
-  { key: 'attraction', label: '觀光' },
-];
+import { CATEGORY_ICON_OPTIONS } from '../lib/transportIcons';
 
 const CURRENCIES = ['JPY', 'TWD', 'HKD', 'USD', 'EUR', 'GBP', 'CNY', 'KRW', 'SGD', 'AUD', 'CAD', 'THB'];
 
@@ -168,7 +156,7 @@ export default function Settings() {
           point_size: pointSize,
           special_icon_size: specialIconSize,
           station_cluster_distance_m: stationClusterDistance,
-          transport_types: transportTypes,
+          transport_types: getTransportTypes({ transport_types: transportTypes }),
           // Keep the legacy flat field populated for older clients/importers.
           categories: flattenTransportTypes(transportTypes),
           base_currency: baseCurrency,
@@ -243,7 +231,7 @@ export default function Settings() {
         main_id: mainId,
         name,
         color: draft.color || '#888888',
-        icon: draft.icon || 'circle',
+        icon: main.icon,
         is_default: false,
         legacy_names: [],
       }],
@@ -427,7 +415,7 @@ export default function Settings() {
               </div>
             </FormSection>
 
-            <FormSection title="行程類型" description="主類型只負責分組；顏色只套用到子類型。拖曳主類型或子類型可改變所有篩選器的順序。">
+            <FormSection title="行程類型" description="主類型設定共用圖示；子類型設定各自顏色。拖曳主類型或子類型可改變所有篩選器的順序。">
               <div className="space-y-3">
                 {transportTypes.map((main, mainIndex) => (
                   <div
@@ -457,8 +445,8 @@ export default function Settings() {
                         className="h-9 min-w-0 flex-1 text-[14px] font-semibold"
                       />
                       <Select value={main.icon || 'circle'} onValueChange={icon => updateMain(main.id, { icon })}>
-                        <SelectTrigger className="hidden h-9 w-28 flex-none text-[12px] sm:flex"><SelectValue /></SelectTrigger>
-                        <SelectContent>{CATEGORY_ICONS.map(icon => <SelectItem key={icon.key} value={icon.key}>{icon.label}</SelectItem>)}</SelectContent>
+                        <SelectTrigger aria-label={`主類型${main.name}圖示`} className="hidden h-9 w-36 flex-none text-[12px] sm:flex"><SelectValue /></SelectTrigger>
+                        <SelectContent>{CATEGORY_ICON_OPTIONS.map(icon => <SelectItem key={icon.key} value={icon.key} textValue={icon.label}><span className="inline-flex items-center gap-2"><CategoryIcon icon={icon.key} className="h-4 w-4" />{icon.label}</span></SelectItem>)}</SelectContent>
                       </Select>
                       <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, -1)} disabled={mainIndex === 0} aria-label={`主類型${main.name}上移`} title="上移"><ChevronUp aria-hidden="true" /></Button>
                       <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, 1)} disabled={mainIndex === transportTypes.length - 1} aria-label={`主類型${main.name}下移`} title="下移"><ChevronDown aria-hidden="true" /></Button>
@@ -494,10 +482,6 @@ export default function Settings() {
                             <span className="h-5 w-5 rounded-md" style={{ backgroundColor: subtype.color }} aria-hidden="true" />
                             <input type="color" value={subtype.color} onChange={event => updateSubtype(main.id, subtype.id, { color: event.target.value })} className="absolute inset-0 cursor-pointer opacity-0" aria-label={`${subtype.name}顏色`} />
                           </label>
-                          <Select value={subtype.icon || 'circle'} onValueChange={icon => updateSubtype(main.id, subtype.id, { icon })}>
-                            <SelectTrigger className="hidden h-9 w-24 flex-none text-[12px] md:flex"><SelectValue /></SelectTrigger>
-                            <SelectContent>{CATEGORY_ICONS.map(icon => <SelectItem key={icon.key} value={icon.key}>{icon.label}</SelectItem>)}</SelectContent>
-                          </Select>
                           <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, -1)} disabled={subtypeIndex === 0} aria-label={`子類型${subtype.name}上移`} title="上移"><ChevronUp aria-hidden="true" /></Button>
                           <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, 1)} disabled={subtypeIndex === main.subtypes.length - 1} aria-label={`子類型${subtype.name}下移`} title="下移"><ChevronDown aria-hidden="true" /></Button>
                           <Button type="button" variant="ghost" size="icon" onClick={() => removeSubtype(main.id, subtype.id)} aria-label={`刪除子類型${subtype.name}`} title={`刪除子類型${subtype.name}`} className="text-app-danger"><Trash2 aria-hidden="true" /></Button>

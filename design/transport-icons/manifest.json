@@ -1,0 +1,64 @@
+{
+  "status": "selected",
+  "appliedToApp": true,
+  "selectedStyle": "outline",
+  "perspective": "front",
+  "scope": "main-types",
+  "viewBox": "0 0 24 24",
+  "glyphs": [
+    {
+      "id": "aviation",
+      "name": "航空",
+      "en": "Air travel",
+      "key": "plane"
+    },
+    {
+      "id": "water",
+      "name": "水上交通",
+      "en": "Water transport",
+      "key": "ferry"
+    },
+    {
+      "id": "high-speed-rail",
+      "name": "高速鐵路",
+      "en": "High-speed rail",
+      "key": "train-fast"
+    },
+    {
+      "id": "railway",
+      "name": "鐵路",
+      "en": "Conventional rail",
+      "key": "train"
+    },
+    {
+      "id": "metro",
+      "name": "城市軌道",
+      "en": "Metro / urban rail",
+      "key": "metro"
+    },
+    {
+      "id": "bus",
+      "name": "巴士",
+      "en": "Bus / coach",
+      "key": "bus"
+    },
+    {
+      "id": "hotel",
+      "name": "住宿",
+      "en": "Accommodation",
+      "key": "hotel"
+    },
+    {
+      "id": "attraction",
+      "name": "觀光",
+      "en": "Sightseeing",
+      "key": "attraction"
+    },
+    {
+      "id": "other",
+      "name": "其他",
+      "en": "Other",
+      "key": "circle"
+    }
+  ]
+}

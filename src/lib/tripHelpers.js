@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+import { normalizeTransportIcon } from './transportIcons.js';
+
 export const DEFAULT_CATEGORIES = [
   { name: '航空', color: '#60a5fa', icon: 'plane', is_default: true },
   { name: '新幹線', color: '#f472b6', icon: 'train-fast', is_default: true },
@@ -8,7 +10,7 @@ export const DEFAULT_CATEGORIES = [
   { name: '快速', color: '#34d399', icon: 'train', is_default: true },
   { name: '普通', color: '#94a3b8', icon: 'train', is_default: true },
   { name: '地鐵', color: '#22d3ee', icon: 'metro', is_default: true },
-  { name: '輕軌', color: '#a3e635', icon: 'tram', is_default: true },
+  { name: '輕軌', color: '#a3e635', icon: 'metro', is_default: true },
   { name: '巴士', color: '#fbbf24', icon: 'bus', is_default: true },
   { name: '渡輪', color: '#38bdf8', icon: 'ferry', is_default: true },
   { name: '其他', color: '#e2e8f0', icon: 'circle', is_default: true },
@@ -63,6 +65,7 @@ export const DEFAULT_TRANSPORT_TYPES = [
   subtypes: main.subtypes.map(name => ({
     ...(DEFAULT_CATEGORY_BY_NAME.get(name) || { color: '#94a3b8', icon: main.icon, is_default: true }),
     name,
+    icon: main.icon,
   })),
 }));
 
@@ -180,11 +183,12 @@ function normalizeTransportTypes(rawTypes) {
     usedMainIds.add(mainId);
     const rawSubtypes = rawMain?.subtypes || rawMain?.sub_categories || rawMain?.children || [];
     const subtypes = Array.isArray(rawSubtypes) ? rawSubtypes : [];
+    const mainIcon = normalizeTransportIcon(rawMain?.icon);
     return {
       ...rawMain,
       id: mainId,
       name: mainName,
-      icon: rawMain?.icon || 'circle',
+      icon: mainIcon,
       is_default: rawMain?.is_default ?? false,
       subtypes: subtypes.map((rawSubtype, subtypeIndex) => {
         const subtypeName = String(rawSubtype?.name || '').trim() || `子類別 ${subtypeIndex + 1}`;
@@ -197,7 +201,7 @@ function normalizeTransportTypes(rawTypes) {
           main_id: mainId,
           name: subtypeName,
           color: rawSubtype?.color || FALLBACK_CATEGORY_COLOR,
-          icon: rawSubtype?.icon || 'circle',
+          icon: mainIcon,
           is_default: rawSubtype?.is_default ?? false,
           legacy_names: Array.isArray(rawSubtype?.legacy_names) ? rawSubtype.legacy_names : [],
         };
@@ -207,10 +211,11 @@ function normalizeTransportTypes(rawTypes) {
 }
 
 export function getTransportTypes(settings) {
-  if (Array.isArray(settings?.transport_types) && settings.transport_types.length > 0) {
-    return normalizeTransportTypes(settings.transport_types);
-  }
-  return migrateLegacyCategories(settings?.categories);
+  return normalizeTransportTypes(
+    Array.isArray(settings?.transport_types) && settings.transport_types.length > 0
+      ? settings.transport_types
+      : migrateLegacyCategories(settings?.categories),
+  );
 }
 
 export function flattenTransportTypes(transportTypes) {
@@ -336,7 +341,7 @@ export function getCategoryColor(category, settings) {
 }
 
 export function getCategoryIcon(category, settings) {
-  return findSubtype(category, settings)?.subtype?.icon || 'circle';
+  return findSubtype(category, settings)?.main?.icon || 'circle';
 }
 
 export function isAccommodationCategory(tripOrCategory, settings) {

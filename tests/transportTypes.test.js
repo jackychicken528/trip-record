@@ -5,8 +5,11 @@ import {
   flattenTransportTypes,
   getTransportFilterGroups,
   getTransportTypes,
+  getCategoryIcon,
+  getCategoryColor,
   isTripVisibleByTransportFilters,
 } from '../src/lib/tripHelpers.js';
+import { getTransportIcon } from '../src/lib/transportIcons.js';
 
 test('default transport types expose main groups and coloured subtypes', () => {
   const types = getTransportTypes();
@@ -40,4 +43,65 @@ test('main and subtype filter keys hide the matching trips', () => {
   assert.equal(isTripVisibleByTransportFilters(trips[0], new Set([rail.key]), undefined), false);
   assert.equal(isTripVisibleByTransportFilters(trips[0], new Set([subtype.key]), undefined), false);
   assert.equal(isTripVisibleByTransportFilters(trips[1], new Set([subtype.key]), undefined), true);
+});
+
+test('all subtypes inherit the icon of their main trip type', () => {
+  const types = getTransportTypes();
+  for (const main of types) {
+    assert.equal(getTransportIcon(main.icon).key, main.icon);
+    for (const subtype of main.subtypes) {
+      assert.equal(subtype.icon, main.icon);
+      assert.equal(getCategoryIcon({ category_id: subtype.id }), main.icon);
+    }
+  }
+  const rail = types.filter(main => ['main-high-speed-rail', 'main-rail', 'main-city-rail'].includes(main.id));
+  assert.equal(new Set(rail.map(main => getTransportIcon(main.icon).body)).size, 3);
+});
+
+test('older subtype icon choices inherit their parent without changing colours or identity', () => {
+  const settings = { transport_types: [{
+    id: 'main-rail', name: '鐵路', icon: 'train', subtypes: [
+      { id: 'express', name: '急行', icon: 'train-express', color: '#123456', is_default: true },
+      { id: 'custom', name: '特快', icon: 'plane', color: '#abcdef', is_default: false },
+    ],
+  }] };
+  const before = structuredClone(settings);
+  const [express, custom] = getTransportTypes(settings)[0].subtypes;
+  assert.equal(express.icon, 'train');
+  assert.equal(custom.icon, 'train');
+  assert.equal(express.id, 'express');
+  assert.equal(custom.id, 'custom');
+  assert.equal(getCategoryColor({ category_id: 'express' }, settings), '#123456');
+  assert.equal(getCategoryColor({ category_id: 'custom' }, settings), '#abcdef');
+  assert.deepEqual(settings, before);
+});
+
+test('changing or moving a subtype to a new main type updates its inherited icon', () => {
+  const subtype = { id: 'custom', name: '旅遊專線', color: '#123456', icon: 'train-express' };
+  const settings = { transport_types: [
+    { id: 'rail', name: '鐵路', icon: 'train', subtypes: [subtype] },
+    { id: 'water', name: '水上交通', icon: 'ferry', subtypes: [] },
+  ] };
+  assert.equal(getCategoryIcon({ category_id: 'custom' }, settings), 'train');
+  settings.transport_types[0].icon = 'bus';
+  assert.equal(getCategoryIcon({ category_id: 'custom' }, settings), 'bus');
+  settings.transport_types[0].subtypes = [];
+  settings.transport_types[1].subtypes = [subtype];
+  assert.equal(getCategoryIcon({ category_id: 'custom' }, settings), 'ferry');
+  assert.equal(flattenTransportTypes(getTransportTypes(settings))[0].icon, 'ferry');
+});
+
+test('legacy flat categories and retired main icon keys resolve to main-type symbols', () => {
+  const settings = { categories: [
+    { name: '新幹線', icon: 'train-shinkansen', color: '#123456' },
+    { name: '急行', icon: 'train-express', color: '#abcdef' },
+    { name: '輕軌', icon: 'light-rail', color: '#654321' },
+  ] };
+  assert.equal(getCategoryIcon('新幹線', settings), 'train-fast');
+  assert.equal(getCategoryIcon('急行', settings), 'train');
+  assert.equal(getCategoryIcon('輕軌', settings), 'metro');
+  const customMain = { transport_types: [{ id: 'custom', name: '區域交通', icon: 'train-intercity', subtypes: [{ id: 'one', name: '專線' }] }] };
+  assert.equal(getCategoryIcon({ category_id: 'one' }, customMain), 'train');
+  assert.equal(getTransportIcon('tram').key, 'metro');
+  assert.equal(getCategoryIcon('未知類型', settings), 'circle');
 });
