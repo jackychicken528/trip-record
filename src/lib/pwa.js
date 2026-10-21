@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 let registrationPromise;
 let installPrompt;
 
@@ -10,9 +11,9 @@ export function isIOS() {
 }
 
 export function notificationSupportMessage() {
-  if (!window.isSecureContext) return '請使用 HTTPS 網址開啟網站，才能啟用通知。';
-  if (isIOS() && !isStandalone()) return '請先加入主畫面，再從主畫面開啟 Trip Record 以啟用通知（需要 iOS 16.4 或以上）。';
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return '此瀏覽器不支援推播通知，請使用支援的瀏覽器或更新系統。';
+  if (!window.isSecureContext) return t("請使用 HTTPS 網址開啟網站，才能啟用通知。");
+  if (isIOS() && !isStandalone()) return t("請先加入主畫面，再從主畫面開啟 Trip Record 以啟用通知（需要 iOS 16.4 或以上）。");
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return t("此瀏覽器不支援推播通知，請使用支援的瀏覽器或更新系統。");
   return '';
 }
 
@@ -45,7 +46,21 @@ export function preparePwa() {
     window.dispatchEvent(new Event('pwa-install-change'));
   });
   if (window.isSecureContext && 'serviceWorker' in navigator) {
-    getServiceWorker().catch(error => console.warn('App service worker unavailable:', error.message));
+    const warmAssets = (registration, entries = performance.getEntriesByType('resource')) => {
+      const urls = entries.map(entry => entry.name).filter(name => {
+        try { const url = new URL(name); return url.origin === location.origin && /^\/(assets|fonts|icons)\//.test(url.pathname); }
+        catch { return false; }
+      });
+      if (urls.length) registration.active?.postMessage({ type: 'CACHE_APP_ASSETS', urls });
+    };
+    getServiceWorker().then(registration => {
+      warmAssets(registration);
+      if (document.readyState !== 'complete') window.addEventListener('load', () => warmAssets(registration), { once: true });
+      if ('PerformanceObserver' in window) {
+        const observer = new PerformanceObserver(list => warmAssets(registration, list.getEntries()));
+        observer.observe({ type: 'resource', buffered: true });
+      }
+    }).catch(error => console.warn('App service worker unavailable:', error.message));
   }
 }
 

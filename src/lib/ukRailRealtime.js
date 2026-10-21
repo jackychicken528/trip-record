@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 const MINUTE = 60_000;
 const railCategories = /^(特急|新快速|急行|普通|準急|特快|快速|市域鐵路|高速鐵路|鐵路|火車|列車|national rail|rail|train)$/i;
 const excludedServices = /underground|\btube\b|\bmetro\b|\btram\b|\bdlr\b|地鐵|地下鐵|輕軌|路面電車/i;
@@ -76,9 +77,9 @@ export function isRailEnquiryInWindow(trip, result, now = Date.now()) {
 }
 
 export function railLookupErrorMessage(error) {
-  if ([404, 405].includes(error?.status)) return 'RTT 查詢服務尚未載入，請重新啟動網站伺服器。';
-  if (error?.status === 401) return '登入已失效，請重新登入以取得 RTT 即時資料。';
-  return '暫時無法取得 RTT 即時資料，稍後自動重試。';
+  if ([404, 405].includes(error?.status)) return t("RTT 查詢服務尚未載入，請重新啟動網站伺服器。");
+  if (error?.status === 401) return t("登入已失效，請重新登入以取得 RTT 即時資料。");
+  return t("暫時無法取得 RTT 即時資料，稍後自動重試。");
 }
 
 export function nextRailRefreshAt(trip, result, now = Date.now()) {
@@ -193,7 +194,7 @@ export function readRailService(payload, trip, departureCode, arrivalCode) {
 }
 
 export function formatRailTime(time) {
-  if (!time || !Number.isFinite(Date.parse(time))) return '等待即時資料';
+  if (!time || !Number.isFinite(Date.parse(time))) return t("等待即時資料");
   return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(time));
 }
 
@@ -202,5 +203,5 @@ export function railTimeDayLabel(time, plannedDate) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(time)).map(p => [p.type, p.value]));
   const date = `${parts.year}-${parts.month}-${parts.day}`;
   const days = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${plannedDate}T12:00:00Z`)) / 86_400_000);
-  return days ? `（${days > 0 ? '+' : ''}${days} 日）` : '';
+  return days ? t("（{0}{1} 日）", { 0: days > 0 ? '+' : '', 1: days }) : '';
 }

@@ -1,9 +1,12 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.mjs', import.meta.url).toString();
 
 function PdfPage({ pdf, pageNumber, containerWidth }) {
+  useLanguage();
   const canvasRef = useRef(null);
   const [error, setError] = useState('');
 
@@ -35,7 +38,7 @@ function PdfPage({ pdf, pageNumber, containerWidth }) {
         await renderTask.promise;
       } catch (err) {
         if (!cancelled && err?.name !== 'RenderingCancelledException') {
-          setError(err?.message || 'PDF 頁面無法顯示');
+          setError(err?.message || t("PDF 頁面無法顯示"));
         }
       }
     }
@@ -52,7 +55,7 @@ function PdfPage({ pdf, pageNumber, containerWidth }) {
     <div className="flex justify-center px-4 py-3">
       {error ? (
         <div className="w-full rounded-xl border border-app-danger/20 bg-app-danger/10 px-4 py-3 text-[14px] text-app-danger">
-          {error}
+          {t(error)}
         </div>
       ) : (
         <canvas ref={canvasRef} className="max-w-full rounded-sm bg-white shadow-lg" />
@@ -62,6 +65,7 @@ function PdfPage({ pdf, pageNumber, containerWidth }) {
 }
 
 export default function PdfPreview({ url }) {
+  useLanguage();
   const containerRef = useRef(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [pdf, setPdf] = useState(null);
@@ -101,7 +105,7 @@ export default function PdfPreview({ url }) {
         setPdf(loadedPdf);
         setPageCount(loadedPdf.numPages);
       } catch (err) {
-        if (!cancelled) setError(err?.message || 'PDF 無法載入');
+        if (!cancelled) setError(err?.message || t("PDF 無法載入"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -119,15 +123,15 @@ export default function PdfPreview({ url }) {
     <div ref={containerRef} className="app-scrollbar h-full overflow-auto bg-[#D1D1D6] dark:bg-[#3A3A3C]">
       {loading && (
         <div className="flex h-full items-center justify-center text-[14px] text-app-secondary" role="status">
-          載入 PDF 中…
+          {t("載入 PDF 中…")}
         </div>
       )}
 
       {!loading && error && (
         <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-app-secondary">
-          <p className="text-[14px]">{error}</p>
+          <p className="text-[14px]">{t(error)}</p>
           <a href={url} target="_blank" rel="noopener noreferrer" className="min-h-11 rounded-xl px-3 py-2.5 text-[14px] font-semibold text-app-accent hover:bg-app-accent/10">
-            在新分頁開啟訂位確認書
+            {t("在新分頁開啟訂位確認書")}
           </a>
         </div>
       )}

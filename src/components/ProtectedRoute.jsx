@@ -1,12 +1,15 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import LoadingState from '@/components/design/LoadingState';
 
-const DefaultFallback = () => <LoadingState label="正在驗證帳戶…" fullScreen />;
+const DefaultFallback = () => <LoadingState label={t("正在驗證帳戶…")} fullScreen />;
 
 export default function ProtectedRoute({ fallback = <DefaultFallback />, unauthenticatedElement }) {
+  useLanguage();
   const { isAuthenticated, isLoadingAuth, authChecked, authError, checkUserAuth } = useAuth();
 
   useEffect(() => {

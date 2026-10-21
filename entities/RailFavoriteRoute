@@ -1,0 +1,32 @@
+{
+  "name": "RailFavoriteRoute",
+  "type": "object",
+  "properties": {
+    "origin": {
+      "type": "object"
+    },
+    "destination": {
+      "type": "object"
+    },
+    "vias": {
+      "type": "array"
+    }
+  },
+  "required": [
+    "origin",
+    "destination",
+    "vias"
+  ],
+  "rls": {
+    "create": true,
+    "read": {
+      "created_by": "{{user.email}}"
+    },
+    "update": {
+      "created_by": "{{user.email}}"
+    },
+    "delete": {
+      "created_by": "{{user.email}}"
+    }
+  }
+}

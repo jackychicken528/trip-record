@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import db from '@/api/localDb';
 import { useState } from 'react';
 import { CheckCircle2, Download, Upload } from 'lucide-react';
@@ -95,6 +97,7 @@ function cleanImportedTrip(trip) {
 }
 
 export default function DataPortalModal({ existingTrips = [], onClose, onImported }) {
+  useLanguage();
   const [importing, setImporting] = useState(false);
   const [exportMsg, setExportMsg] = useState('');
   const [importMsg, setImportMsg] = useState('');
@@ -115,10 +118,10 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
       anchor.download = `trips_export_${new Date().toISOString().slice(0, 10)}.csv`;
       anchor.click();
       URL.revokeObjectURL(url);
-      setExportMsg(`已匯出 ${trips.length} 筆行程`);
+      setExportMsg(t("已匯出 {0} 筆行程", { 0: trips.length }));
     } catch (exportError) {
       console.error('Failed to export trips:', exportError);
-      setError(exportError.message || '匯出失敗，請稍後再試。');
+      setError(exportError.message || t("匯出失敗，請稍後再試。"));
     }
   };
 
@@ -137,7 +140,7 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
       const { unique, duplicates } = findDuplicateTrips(trips, baselineTrips);
       let count = 0;
       let coordinateCount = 0;
-      setProgress({ label: '匯入行程', current: 0, total: unique.length });
+      setProgress({ label: t("匯入行程"), current: 0, total: unique.length });
       for (let i = 0; i < unique.length; i++) {
         const trip = unique[i];
         const filled = fillAirportCoordinatesForTrip(trip);
@@ -149,17 +152,17 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
         )) coordinateCount++;
         await db.entities.Trip.create(filled);
         count++;
-        setProgress({ label: '匯入行程', current: i + 1, total: unique.length });
+        setProgress({ label: t("匯入行程"), current: i + 1, total: unique.length });
       }
-      setImportMsg(`成功匯入 ${count} 筆行程${coordinateCount ? `，已補上 ${coordinateCount} 筆航空座標` : ''}`);
+      setImportMsg(`成功匯入 ${count} 筆行程${coordinateCount ? t("，已補上 {0} 筆航空座標", { 0: coordinateCount }) : ''}`);
       if (duplicates.length > 0) {
         const examples = duplicates.slice(0, 3).map(trip => `${trip.date || ''} ${trip.service_name || ''}`.trim()).filter(Boolean).join('、');
-        setImportWarn(`已略過 ${duplicates.length} 筆重複行程${examples ? `：${examples}` : ''}`);
+        setImportWarn(t("已略過 {0} 筆重複行程{1}", { 0: duplicates.length, 1: examples ? `：${examples}` : '' }));
       }
       onImported();
     } catch (importError) {
       console.error('Failed to import trips:', importError);
-      setError(importError.message || '匯入失敗，請檢查檔案格式後再試。');
+      setError(importError.message || t("匯入失敗，請檢查檔案格式後再試。"));
     } finally {
       setImporting(false);
       setProgress(null);
@@ -169,29 +172,29 @@ export default function DataPortalModal({ existingTrips = [], onClose, onImporte
 
   return (
     <ResponsiveTaskSurface
-      title="CSV 資料"
-      description="匯出備份，或把其他裝置的行程加入目前帳戶。"
+      title={t("CSV 資料")}
+      description={t("匯出備份，或把其他裝置的行程加入目前帳戶。")}
       onClose={onClose}
       size="sm"
       busy={importing}
       bodyClassName="p-4 sm:p-5"
-      footer={<Button variant="outline" onClick={onClose} className="w-full">關閉</Button>}
+      footer={<Button variant="outline" onClick={onClose} className="w-full">{t("關閉")}</Button>}
     >
       <div className="space-y-4">
-        {error && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{error}</p>}
-        <FormSection title="匯出行程" description="下載所有未放入垃圾桶的行程，格式為 UTF-8 CSV。">
-          <Button onClick={handleExport} variant="outline" className="w-full"><Download aria-hidden="true" />下載 CSV</Button>
+        {error && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{t(error)}</p>}
+        <FormSection title={t("匯出行程")} description={t("下載所有未放入垃圾桶的行程，格式為 UTF-8 CSV。")}>
+          <Button onClick={handleExport} variant="outline" className="w-full"><Download aria-hidden="true" />{t("下載 CSV")}</Button>
           {exportMsg && <p role="status" className="mt-3 inline-flex items-center gap-1.5 text-[12px] text-app-success"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />{exportMsg}</p>}
         </FormSection>
 
-        <FormSection title="匯入行程" description="新增 CSV 內的資料；已存在的相同行程會自動略過。">
+        <FormSection title={t("匯入行程")} description={t("新增 CSV 內的資料；已存在的相同行程會自動略過。")}>
           <label className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-app-accent-fill px-4 text-[14px] font-semibold text-white shadow-sm hover:bg-app-accent-fill/90 aria-disabled:opacity-50">
             <input type="file" accept=".csv,text/csv" className="sr-only" onChange={handleImportFile} disabled={importing} />
-            <Upload className="h-4 w-4" aria-hidden="true" />{importing ? '匯入中…' : '選擇 CSV 檔案'}
+            <Upload className="h-4 w-4" aria-hidden="true" />{importing ? t("匯入中…") : t("選擇 CSV 檔案")}
           </label>
           {progress && (
             <div className="mt-3 space-y-2 rounded-xl bg-app-fg/[0.045] p-3" role="status">
-              <div className="flex items-center justify-between text-[12px] text-app-secondary"><span>{progress.label}</span><span className="tabular-nums">{progress.current}/{progress.total}</span></div>
+              <div className="flex items-center justify-between text-[12px] text-app-secondary"><span>{t(progress.label)}</span><span className="tabular-nums">{progress.current}/{progress.total}</span></div>
               <Progress value={progressValue} className="bg-app-fg/10 [&>div]:bg-app-accent" />
             </div>
           )}

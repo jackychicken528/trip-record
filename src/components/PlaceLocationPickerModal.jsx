@@ -1,4 +1,6 @@
 // @ts-nocheck -- This project does not provide compatible JS declarations for react-leaflet/Leaflet.
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { useEffect, useState } from 'react';
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
@@ -17,6 +19,7 @@ const LOCATION_ICON = L.divIcon({
 });
 
 function FocusLocation({ point, focusKey }) {
+  useLanguage();
   const map = useMap();
 
   useEffect(() => {
@@ -27,6 +30,7 @@ function FocusLocation({ point, focusKey }) {
 }
 
 function MapLocationClick({ onChange }) {
+  useLanguage();
   useMapEvents({
     click(event) {
       onChange([event.latlng.lat, event.latlng.lng]);
@@ -43,6 +47,7 @@ export default function PlaceLocationPickerModal({
   onClose,
   onUseLocation,
 }) {
+  useLanguage();
   const [query, setQuery] = useState(placeName);
   const [point, setPoint] = useState(() => normalizeLatLng(initialPoint));
   const [focusKey, setFocusKey] = useState(0);
@@ -50,7 +55,7 @@ export default function PlaceLocationPickerModal({
   const [selectedResultId, setSelectedResultId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const placeType = isAccommodation ? '住宿' : '景點';
+  const placeType = isAccommodation ? t('住宿') : t("景點");
 
   const updatePoint = nextPoint => {
     const normalized = normalizeLatLng(nextPoint);
@@ -61,7 +66,7 @@ export default function PlaceLocationPickerModal({
 
   const search = async () => {
     if (!query.trim()) {
-      setError(`請先輸入${placeType}名稱或地址。`);
+      setError(t("請先輸入{0}名稱或地址。", { 0: placeType }));
       return;
     }
     setLoading(true);
@@ -71,9 +76,9 @@ export default function PlaceLocationPickerModal({
     try {
       const nextResults = await searchOsmPlaces(query);
       setResults(nextResults);
-      if (nextResults.length === 0) setError('找不到地點，請嘗試加入城市、地區或完整地址。');
+      if (nextResults.length === 0) setError(t("找不到地點，請嘗試加入城市、地區或完整地址。"));
     } catch (searchError) {
-      setError(searchError.message || '地點搜尋失敗。');
+      setError(searchError.message || t("地點搜尋失敗。"));
     } finally {
       setLoading(false);
     }
@@ -87,7 +92,7 @@ export default function PlaceLocationPickerModal({
 
   const useLocation = () => {
     if (!point) {
-      setError('請先選擇搜尋結果或在地圖點選位置。');
+      setError(t("請先選擇搜尋結果或在地圖點選位置。"));
       return;
     }
     onUseLocation({ lat: point[0], lng: point[1] });
@@ -95,15 +100,15 @@ export default function PlaceLocationPickerModal({
 
   const footer = (
     <div className="grid grid-cols-2 gap-3">
-      <Button type="button" variant="outline" onClick={onClose}>取消</Button>
-      <Button type="button" onClick={useLocation} disabled={!point}>使用此位置</Button>
+      <Button type="button" variant="outline" onClick={onClose}>{t("取消")}</Button>
+      <Button type="button" onClick={useLocation} disabled={!point}>{t("使用此位置")}</Button>
     </div>
   );
 
   return (
     <ResponsiveTaskSurface
-      title={`搜尋${placeType}位置`}
-      description={`只更新經緯度，不會更改「${placeName || `${placeType}名稱`}」`}
+      title={t("搜尋{0}位置", { 0: placeType })}
+      description={`只更新經緯度，不會更改「${placeName || t("{0}名稱", { 0: placeType })}」`}
       onClose={onClose}
       size="lg"
       busy={loading}
@@ -113,14 +118,14 @@ export default function PlaceLocationPickerModal({
       <div className="grid gap-4 md:grid-cols-[300px_minmax(0,1fr)] md:items-stretch">
         <div className="space-y-3">
           <div className="flex gap-2">
-            <Input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); search(); } }} placeholder={`搜尋${placeType}名稱或地址`} autoFocus aria-label={`搜尋${placeType}名稱或地址`} />
-            <Button type="button" variant="outline" size="icon" onClick={search} disabled={loading} aria-label="搜尋位置" title="搜尋位置">
+            <Input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); search(); } }} placeholder={t("搜尋{0}名稱或地址", { 0: placeType })} autoFocus aria-label={t("搜尋{0}名稱或地址", { 0: placeType })} />
+            <Button type="button" variant="outline" size="icon" onClick={search} disabled={loading} aria-label={t("搜尋位置")} title={t("搜尋位置")}>
               {loading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
             </Button>
           </div>
 
           {results.length > 0 ? (
-            <div className="app-scrollbar max-h-56 overflow-y-auto rounded-2xl border border-app-separator/30 bg-app-surface md:max-h-[430px]" role="listbox" aria-label="OpenStreetMap 搜尋結果">
+            <div className="app-scrollbar max-h-56 overflow-y-auto rounded-2xl border border-app-separator/30 bg-app-surface md:max-h-[430px]" role="listbox" aria-label={t("OpenStreetMap 搜尋結果")}>
               {results.map(result => (
                 <button
                   key={result.id}
@@ -131,21 +136,21 @@ export default function PlaceLocationPickerModal({
                   className={`flex min-h-12 w-full items-start gap-2 border-b border-app-separator/25 px-3 py-2.5 text-left text-[13px] leading-relaxed last:border-b-0 ${selectedResultId === result.id ? 'bg-app-accent/12 text-app-fg' : 'text-app-secondary hover:bg-app-fg/[0.05] hover:text-app-fg'}`}
                 >
                   <MapPin className="mt-0.5 h-4 w-4 flex-none text-app-accent" aria-hidden="true" />
-                  <span>{result.label}</span>
+                  <span>{t(result.label)}</span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl bg-app-fg/[0.045] p-4 text-[12px] leading-relaxed text-app-secondary">搜尋後選取結果，或直接在地圖點選。標記可以拖曳微調。</div>
+            <div className="rounded-2xl bg-app-fg/[0.045] p-4 text-[12px] leading-relaxed text-app-secondary">{t("搜尋後選取結果，或直接在地圖點選。標記可以拖曳微調。")}</div>
           )}
 
           {point && (
             <dl className="grid grid-cols-2 gap-3 rounded-2xl bg-app-fg/[0.045] p-3">
-              <div><dt className="text-[12px] text-app-secondary">緯度</dt><dd className="mt-0.5 font-mono text-[13px] tabular-nums text-app-fg">{point[0].toFixed(6)}</dd></div>
-              <div><dt className="text-[12px] text-app-secondary">經度</dt><dd className="mt-0.5 font-mono text-[13px] tabular-nums text-app-fg">{point[1].toFixed(6)}</dd></div>
+              <div><dt className="text-[12px] text-app-secondary">{t("緯度")}</dt><dd className="mt-0.5 font-mono text-[13px] tabular-nums text-app-fg">{point[0].toFixed(6)}</dd></div>
+              <div><dt className="text-[12px] text-app-secondary">{t("經度")}</dt><dd className="mt-0.5 font-mono text-[13px] tabular-nums text-app-fg">{point[1].toFixed(6)}</dd></div>
             </dl>
           )}
-          {error && <p role="alert" className="rounded-xl border border-app-danger/20 bg-app-danger/10 px-3 py-2.5 text-[12px] leading-relaxed text-app-danger">{error}</p>}
+          {error && <p role="alert" className="rounded-xl border border-app-danger/20 bg-app-danger/10 px-3 py-2.5 text-[12px] leading-relaxed text-app-danger">{t(error)}</p>}
         </div>
 
         <div className="relative z-0 h-[360px] overflow-hidden rounded-2xl border border-app-separator/30 md:h-[520px]">

@@ -1,8 +1,8 @@
+import { t, categoryLabel, getLocale } from './i18n.js';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { formatDuration, formatFare, getCategoryColor, isSpecialCategory, isAccommodationCategory } from './tripHelpers.js';
 
-const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const PDF_MARGIN_MM = 8;
 const MIN_LANDSCAPE_WIDTH_MM = 297;
 const LANDSCAPE_HEIGHT_MM = 210;
@@ -32,18 +32,18 @@ function escapeHtml(value) {
 }
 
 function sanitizeFilename(value) {
-  const cleaned = String(value || '行程表')
+  const cleaned = String(value || t('行程表'))
     .replace(/[\\/:*?"<>|]+/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
-  return cleaned || '行程表';
+  return cleaned || t('行程表');
 }
 
 function getDayName(dateStr) {
   if (!dateStr) return '';
   const date = new Date(dateStr);
   if (Number.isNaN(date.getTime())) return '';
-  return DAY_NAMES[date.getDay()] || '';
+  return new Intl.DateTimeFormat(getLocale(), { weekday: 'short' }).format(date);
 }
 
 function sortGroupTrips(trips, settings) {
@@ -93,7 +93,7 @@ export function buildItineraryRowsForPdf(trips, settings) {
       key: trip.id || `trip-${rows.length}`,
       trip,
       cells: {
-        category: trip.category || '未分類',
+        category: categoryLabel(trip.category) || t('未分類'),
         categoryColor: getCategoryColor(trip, settings),
         serviceName: trip.service_name || '',
         departureStation: isSpecial ? '-' : (trip.departure_station || ''),
@@ -293,7 +293,7 @@ function createReportStyles() {
 }
 
 function createItineraryTable(rows) {
-  const thead = ITINERARY_HEADERS.map(header => `<th>${escapeHtml(header)}</th>`).join('');
+  const thead = ITINERARY_HEADERS.map(header => `<th>${escapeHtml(t(header))}</th>`).join('');
   const tbody = rows.map(createItineraryRowHtml).join('');
 
   return `
@@ -337,7 +337,7 @@ function createItineraryRowHtml(row) {
 
 function createTravellerList(travellers) {
   if (!travellers?.length) {
-    return '<div class="trip-pdf-empty">尚未新增旅客</div>';
+    return `<div class="trip-pdf-empty">${escapeHtml(t('尚未新增旅客'))}</div>`;
   }
 
   return `
@@ -345,12 +345,12 @@ function createTravellerList(travellers) {
       ${travellers.map((traveller) => `
         <article class="trip-pdf-traveller">
           <div class="trip-pdf-traveller-name">
-            ${escapeHtml(traveller.name || '未命名旅客')}
+            ${escapeHtml(traveller.name || t('未命名旅客'))}
             ${traveller.name_en ? `<span class="trip-pdf-traveller-en">${escapeHtml(traveller.name_en)}</span>` : ''}
           </div>
           <div class="trip-pdf-fields">
             ${TRAVELLER_FIELDS.map(([label, key]) => `
-              <div><span class="trip-pdf-field-label">${escapeHtml(label)}</span>${escapeHtml(traveller[key] || '-')}</div>
+              <div><span class="trip-pdf-field-label">${escapeHtml(t(label))}</span>${escapeHtml((key === 'gender' ? t(traveller[key]) : traveller[key]) || '-')}</div>
             `).join('')}
           </div>
         </article>
@@ -364,7 +364,7 @@ function createReportElement({ displayGroupName, groupTrips, travellers, setting
   const sortedTrips = sortGroupTrips(groupTrips);
   const startDate = sortedTrips[0]?.date || '';
   const endDate = sortedTrips[sortedTrips.length - 1]?.date || '';
-  const dateRange = startDate && endDate ? `${startDate} -> ${endDate}` : '未定日期';
+  const dateRange = startDate && endDate ? `${startDate} -> ${endDate}` : t('未定日期');
   const generatedDate = new Date().toISOString().slice(0, 10);
 
   const wrapper = document.createElement('div');
@@ -374,19 +374,19 @@ function createReportElement({ displayGroupName, groupTrips, travellers, setting
     <main class="trip-pdf-page">
       <section class="trip-pdf-titlebar">
         <div>
-          <div class="trip-pdf-title">${escapeHtml(displayGroupName || '未命名行程')}</div>
-          <div class="trip-pdf-meta">${escapeHtml(dateRange)} · ${sortedTrips.length} 個行程項目 · ${(travellers || []).length} 位旅客</div>
+          <div class="trip-pdf-title">${escapeHtml(displayGroupName || t('未命名行程'))}</div>
+          <div class="trip-pdf-meta">${escapeHtml(dateRange)} · ${escapeHtml(t('{0} 個行程項目 · {1} 位旅客', { 0: sortedTrips.length, 1: (travellers || []).length }))}</div>
         </div>
         <div class="trip-pdf-brand">
           <div>Trip Record</div>
-          <div>匯出日期 ${escapeHtml(generatedDate)}</div>
+          <div>${escapeHtml(t('匯出日期'))} ${escapeHtml(generatedDate)}</div>
         </div>
       </section>
       <section class="trip-pdf-content">
-        <h2 class="trip-pdf-section-title">完整行程</h2>
+        <h2 class="trip-pdf-section-title">${escapeHtml(t('完整行程'))}</h2>
         ${createItineraryTable(rows)}
         <section style="margin-top: 28px;">
-          <h2 class="trip-pdf-section-title">旅客名單</h2>
+          <h2 class="trip-pdf-section-title">${escapeHtml(t('旅客名單'))}</h2>
           ${createTravellerList(travellers)}
         </section>
       </section>
@@ -399,7 +399,7 @@ function createReportElement({ displayGroupName, groupTrips, travellers, setting
   document.body.appendChild(wrapper);
 
   const page = /** @type {HTMLElement | null} */ (wrapper.querySelector('.trip-pdf-page'));
-  if (!page) throw new Error('PDF 版面建立失敗');
+  if (!page) throw new Error(t('PDF 版面建立失敗'));
   page.style.width = `${Math.ceil(page.scrollWidth)}px`;
 
   return wrapper;
@@ -410,9 +410,9 @@ function createReportMetadata({ displayGroupName, groupTrips, travellers }) {
   const startDate = sortedTrips[0]?.date || '';
   const endDate = sortedTrips[sortedTrips.length - 1]?.date || '';
   return {
-    title: displayGroupName || '未命名行程',
+    title: displayGroupName || t('未命名行程'),
     generatedDate: new Date().toISOString().slice(0, 10),
-    dateRange: startDate && endDate ? `${startDate} -> ${endDate}` : '未定日期',
+    dateRange: startDate && endDate ? `${startDate} -> ${endDate}` : t('未定日期'),
     tripCount: sortedTrips.length,
     travellerCount: (travellers || []).length,
   };
@@ -423,11 +423,11 @@ function createTitlebarHtml(meta) {
     <section class="trip-pdf-titlebar">
       <div>
         <div class="trip-pdf-title">${escapeHtml(meta.title)}</div>
-        <div class="trip-pdf-meta">${escapeHtml(meta.dateRange)} · ${meta.tripCount} 個行程項目 · ${meta.travellerCount} 位旅客</div>
+        <div class="trip-pdf-meta">${escapeHtml(meta.dateRange)} · ${escapeHtml(t('{0} 個行程項目 · {1} 位旅客', { 0: meta.tripCount, 1: meta.travellerCount }))}</div>
       </div>
       <div class="trip-pdf-brand">
         <div>Trip Record</div>
-        <div>匯出日期 ${escapeHtml(meta.generatedDate)}</div>
+        <div>${escapeHtml(t('匯出日期'))} ${escapeHtml(meta.generatedDate)}</div>
       </div>
     </section>
   `;
@@ -459,9 +459,9 @@ function createPage(root, meta, pageWidthPx, pageHeightPx, { showTitlebar = fals
 }
 
 function createItinerarySection(content) {
-  const thead = ITINERARY_HEADERS.map(header => `<th>${escapeHtml(header)}</th>`).join('');
+  const thead = ITINERARY_HEADERS.map(header => `<th>${escapeHtml(t(header))}</th>`).join('');
   content.insertAdjacentHTML('beforeend', `
-    <h2 class="trip-pdf-section-title">完整行程</h2>
+    <h2 class="trip-pdf-section-title">${escapeHtml(t('完整行程'))}</h2>
     <table class="trip-pdf-table">
       <thead><tr>${thead}</tr></thead>
       <tbody></tbody>
@@ -512,12 +512,12 @@ function createTravellerCardHtml(traveller) {
   return `
     <article class="trip-pdf-traveller">
       <div class="trip-pdf-traveller-name">
-        ${escapeHtml(traveller.name || '未命名旅客')}
+        ${escapeHtml(traveller.name || t('未命名旅客'))}
         ${traveller.name_en ? `<span class="trip-pdf-traveller-en">${escapeHtml(traveller.name_en)}</span>` : ''}
       </div>
       <div class="trip-pdf-fields">
         ${TRAVELLER_FIELDS.map(([label, key]) => `
-          <div><span class="trip-pdf-field-label">${escapeHtml(label)}</span>${escapeHtml(traveller[key] || '-')}</div>
+          <div><span class="trip-pdf-field-label">${escapeHtml(t(label))}</span>${escapeHtml((key === 'gender' ? t(traveller[key]) : traveller[key]) || '-')}</div>
         `).join('')}
       </div>
     </article>
@@ -527,7 +527,7 @@ function createTravellerCardHtml(traveller) {
 function createTravellerSection(content) {
   content.insertAdjacentHTML('beforeend', `
     <section class="trip-pdf-traveller-section" style="margin-top: 28px;">
-      <h2 class="trip-pdf-section-title">旅客名單</h2>
+      <h2 class="trip-pdf-section-title">${escapeHtml(t('旅客名單'))}</h2>
       <div class="trip-pdf-travellers"></div>
     </section>
   `);
@@ -604,10 +604,10 @@ function createPaginatedReportElement({ displayGroupName, groupTrips, travellers
   }
 
   if (!travellers?.length) {
-    if (!appendHtmlAndCheck(current.page, travellerSection.grid, '<div class="trip-pdf-empty">尚未新增旅客</div>', pageHeightPx)) {
+    if (!appendHtmlAndCheck(current.page, travellerSection.grid, `<div class="trip-pdf-empty">${escapeHtml(t('尚未新增旅客'))}</div>`, pageHeightPx)) {
       travellerSection.section.remove();
       travellerSection = addTravellersOnNewPage();
-      travellerSection.grid.insertAdjacentHTML('beforeend', '<div class="trip-pdf-empty">尚未新增旅客</div>');
+      travellerSection.grid.insertAdjacentHTML('beforeend', `<div class="trip-pdf-empty">${escapeHtml(t('尚未新增旅客'))}</div>`);
     }
   } else {
     travellers.forEach((traveller) => {
@@ -643,7 +643,7 @@ export async function exportGroupedTripPdf({ displayGroupName, groupTrips, trave
   const measurePage = /** @type {HTMLElement | null} */ (measureRoot.querySelector('.trip-pdf-page'));
   if (!measurePage) {
     measureRoot.remove();
-    throw new Error('PDF 版面建立失敗');
+    throw new Error(t('PDF 版面建立失敗'));
   }
 
   try {
@@ -700,8 +700,8 @@ export async function exportGroupedTripPdf({ displayGroupName, groupTrips, trave
     }
 
     const sortedTrips = sortGroupTrips(groupTrips);
-    const startDate = sortedTrips[0]?.date || '未定日期';
-    doc.save(`${sanitizeFilename(`行程表-${displayGroupName || '未命名行程'}-${startDate}`)}.pdf`);
+    const startDate = sortedTrips[0]?.date || t('未定日期');
+    doc.save(`${sanitizeFilename(t('行程表-{0}-{1}', { 0: displayGroupName || t('未命名行程'), 1: startDate }))}.pdf`);
   } finally {
     measureRoot.remove();
     root?.remove();

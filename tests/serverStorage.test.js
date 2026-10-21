@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { tripRecordStoragePlugin } from '../server/tripRecordStoragePlugin.js';
@@ -32,10 +32,11 @@ async function startStorage(t, hook) {
   });
   assert.equal(registration.status, 201);
   const cookie = registration.headers.get('set-cookie').split(';')[0];
-  return async (resource, method = 'GET', data) => fetch(`${base}/${resource}`, {
+  const request = async (resource, method = 'GET', data) => fetch(`${base}/${resource}`, {
     method, headers: { 'Content-Type': 'application/json', Cookie: cookie },
     ...(data === undefined ? {} : { body: JSON.stringify(data) }),
   });
+  return Object.assign(request, { base, dataDir });
 }
 
 test('dev and preview storage preserve concurrent autosaves across trips and fields', async t => {
@@ -73,4 +74,31 @@ test('a failed mutation releases the storage queue for subsequent edits', async 
   const trip = await response.json();
   assert.equal((await request(`Trip/${trip.id}`, 'PATCH', { notes: 'Queue recovered' })).status, 200);
   assert.equal((await (await request(`Trip/${trip.id}`)).json()).notes, 'Queue recovered');
+});
+
+
+test('rail HTTP saves are atomic, persistent, idempotent and scoped to authenticated owners in dev and preview', async t => {
+  const { request: railRequest } = await import('../test-support/railFixtures.js');
+  for (const hook of ['configureServer', 'configurePreviewServer']) {
+    await t.test(hook, async t => {
+      const request = await startStorage(t, hook);
+      const input = railRequest();
+      const responses = await Promise.all([request('rail-journeys', 'POST', input), request('rail-journeys', 'POST', input)]);
+      responses.forEach(response => assert.equal(response.status, 200));
+      const results = await Promise.all(responses.map(response => response.json()));
+      assert.deepEqual(results[0], results[1]);
+      assert.equal((await (await request('Trip')).json()).length, 1);
+      const saved = JSON.parse(await readFile(path.join(request.dataDir, 'trip-record.json'), 'utf8'));
+      assert.equal(saved.RailJourney.length, 1); assert.equal(saved.RailSaveOperation.length, 1);
+      const invalid = railRequest(); delete invalid.payload.journey.legs[0].start.geocoordinates;
+      assert.equal((await request('rail-journeys', 'POST', invalid)).status, 400);
+      assert.equal((await (await request('Trip')).json()).length, 1);
+      const registration = await request('auth/register', 'POST', { email: 'other@example.test', password: 'test-password' });
+      const otherCookie = registration.headers.get('set-cookie').split(';')[0];
+      const cross = await fetch(`${request.base}/RailJourney/${results[0].journey.id}`, { headers: { Cookie: otherCookie } });
+      assert.equal(cross.status, 404);
+      const unauthenticated = await fetch(`${request.base}/rail-journeys`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+      assert.equal(unauthenticated.status, 401);
+    });
+  }
 });

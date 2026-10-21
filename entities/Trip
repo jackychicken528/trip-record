@@ -163,6 +163,18 @@
       "type": "string",
       "format": "date-time",
       "title": "\u79fb\u5165\u5783\u573e\u6876\u6642\u9593"
+    },
+    "rail_journey_id": {
+      "type": "string"
+    },
+    "rail_leg_key": {
+      "type": "string"
+    },
+    "departure_station_id": {
+      "type": "string"
+    },
+    "arrival_station_id": {
+      "type": "string"
     }
   },
   "required": [

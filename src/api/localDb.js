@@ -1,8 +1,12 @@
 import { filterActiveTrips } from '../lib/trashTrips';
+import { favoriteRouteKey } from '../lib/railMetadata.js';
+import { createDeviceCache } from '../lib/deviceCache.js';
+import { withReadTimeout } from '../lib/networkRead.js';
+import { t } from '../lib/i18n.js';
 
 const DB_NAME = 'trip-record-local';
-const DB_VERSION = 2;
-const STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription'];
+const DB_VERSION = 3;
+const STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription', 'RailFavoriteRoute', 'RailJourney'];
 const REMOTE_TABLE = import.meta.env.VITE_SUPABASE_TABLE || 'trip_record_records';
 const REMOTE_OWNER_ID = import.meta.env.VITE_SUPABASE_OWNER_ID || 'default';
 const REMOTE_FILE_BUCKET = import.meta.env.VITE_SUPABASE_FILE_BUCKET || '';
@@ -13,6 +17,12 @@ const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const shouldUseServerStorage = import.meta.env.VITE_DISABLE_SERVER_STORAGE !== 'true';
 const shouldMigrateIndexedDbToServer = import.meta.env.VITE_MIGRATE_INDEXEDDB_TO_SERVER === 'true';
 const REMOTE_PAGE_SIZE = 1000;
+const deviceCache = createDeviceCache(JSON.stringify(hasSupabaseConfig
+  ? ['supabase', SUPABASE_URL, REMOTE_TABLE, REMOTE_OWNER_ID]
+  : [shouldUseServerStorage ? 'server' : 'local', SERVER_API_URL]));
+let activeServerUser = null;
+let serverSessionVerified = false;
+let serverAuthRevision = 0;
 
 const localUser = {
   id: 'local-user',
@@ -34,7 +44,7 @@ function openDatabase() {
 
       request.onupgradeneeded = () => {
         const database = request.result;
-        STORE_NAMES.forEach((storeName) => {
+        [...STORE_NAMES, 'RailSaveOperation'].forEach((storeName) => {
           if (!database.objectStoreNames.contains(storeName)) {
             database.createObjectStore(storeName, { keyPath: 'id' });
           }
@@ -147,6 +157,7 @@ function makeLocalEntity(storeName) {
 }
 
 let serverMigrationPromise;
+let railBackend = null;
 
 function isMissingServer(error) {
   return error?.canFallbackToLocal === true;
@@ -156,12 +167,15 @@ async function withLocalFallback(operation, fallback) {
   try {
     return await operation();
   } catch (error) {
-    if (isMissingServer(error)) return fallback();
+    if (isMissingServer(error) && !activeServerUser) { railBackend = 'local'; return fallback(); }
     throw error;
   }
 }
 
 async function serverRequest(path, options = {}) {
+  if (activeServerUser && !serverSessionVerified && options.method && options.method !== 'GET' && !path.startsWith('/auth/')) {
+    throw new Error(t("正在驗證帳戶，暫時只能瀏覽已儲存的資料。"));
+  }
   let response;
   try {
     response = await fetch(`${SERVER_API_URL}${path}`, {
@@ -176,7 +190,6 @@ async function serverRequest(path, options = {}) {
     error.canFallbackToLocal = true;
     throw error;
   }
-
   const contentType = response.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');
 
@@ -248,6 +261,7 @@ function makeServerEntity(storeName) {
         async () => {
           await ensureLocalDataMigrated();
           const records = await serverRequest(storePath);
+          railBackend = 'server';
           return sortRecords(records, sortBy).slice(0, normalizeLimit(limit));
         },
         () => localEntity.list(sortBy, limit)
@@ -267,7 +281,9 @@ function makeServerEntity(storeName) {
       return withLocalFallback(
         async () => {
           await ensureLocalDataMigrated();
-          return serverRequest(`${storePath}/${encodeURIComponent(id)}`, { allowMissing: true });
+          const record = await serverRequest(`${storePath}/${encodeURIComponent(id)}`, { allowMissing: true });
+          railBackend = 'server';
+          return record;
         },
         () => localEntity.get(id)
       );
@@ -322,7 +338,7 @@ async function remoteRequest(path, options = {}) {
 
   if (!response.ok) {
     const message = await response.text();
-    throw new Error(`Remote database request failed (${response.status}): ${message}`);
+    throw Object.assign(new Error(`Remote database request failed (${response.status}): ${message}`), { status: response.status });
   }
 
   if (response.status === 204) return null;
@@ -349,13 +365,13 @@ function rowToRecord(row) {
   return row?.data;
 }
 
-async function fetchRemoteRecords(storeName) {
+async function fetchRemoteRecords(storeName, signal) {
   const records = [];
   let offset = 0;
 
   while (true) {
     const rows = await remoteRequest(
-      `${remoteQuery(storeName)}&select=data&limit=${REMOTE_PAGE_SIZE}&offset=${offset}`
+      `${remoteQuery(storeName)}&select=data&limit=${REMOTE_PAGE_SIZE}&offset=${offset}`, { signal }
     );
     const pageRecords = rows.map(rowToRecord).filter(Boolean);
     records.push(...pageRecords);
@@ -552,6 +568,13 @@ const makeEntity = hasSupabaseConfig
     ? makeServerEntity
     : makeLocalEntity;
 const entities = Object.fromEntries(STORE_NAMES.map((storeName) => [storeName, makeEntity(storeName)]));
+const createFavorite = entities.RailFavoriteRoute.create.bind(entities.RailFavoriteRoute);
+entities.RailFavoriteRoute.create = async data => {
+  const key = favoriteRouteKey(data);
+  const existing = (await entities.RailFavoriteRoute.list()).find(item => favoriteRouteKey(item) === key);
+  return existing || createFavorite(data);
+};
+
 
 async function fetchSupabasePublicShare(token) {
   const payload = await remoteRequest('/rest/v1/rpc/trip_record_public_share', {
@@ -657,7 +680,45 @@ const shares = {
 
 const db = {
   storageMode: hasSupabaseConfig ? 'supabase' : shouldUseServerStorage ? 'server' : 'local',
+  cache: deviceCache,
+  home: {
+    // Read the selected backend directly. A failed server read must not replace
+    // an account's cached trips with an unrelated local fallback database.
+    async listOwned() {
+      await ensureLocalDataMigrated();
+      const read = name => hasSupabaseConfig
+        ? withReadTimeout(signal => fetchRemoteRecords(name, signal))
+        : shouldUseServerStorage
+          ? withReadTimeout(signal => serverRequest(`/${name}`, { signal }))
+          : makeLocalEntity(name).list();
+      const [trips, settings] = await Promise.all([read('Trip'), read('TripSettings')]);
+      return { trips: sortRecords(trips, '-date'), settings: sortRecords(settings, '-created_date')[0] || null, syncedAt: Date.now() };
+    },
+    async listShares() {
+      if (!hasSupabaseConfig && !shouldUseServerStorage) {
+        return { payloads: await shares.listJoinedSharePayloads(), syncedAt: Date.now() };
+      }
+      const subscriptions = hasSupabaseConfig
+        ? await withReadTimeout(signal => fetchRemoteRecords('TripShareSubscription', signal))
+        : await withReadTimeout(signal => serverRequest('/TripShareSubscription', { signal }));
+      const payloads = await Promise.all(sortRecords(subscriptions, '-created_date').slice(0, 100).filter(item => item.enabled !== false).map(item => withReadTimeout(async signal => {
+        if (!hasSupabaseConfig) {
+          return normalizePublicSharePayload(await serverRequest(`/public-shares/${encodeURIComponent(item.token)}`, { signal, allowMissing: true }));
+        }
+        return normalizePublicSharePayload(await remoteRequest('/rest/v1/rpc/trip_record_public_share', {
+          method: 'POST', signal, body: JSON.stringify({ share_token: item.token }),
+        }));
+      })));
+      return { payloads: payloads.filter(Boolean), syncedAt: Date.now() };
+    },
+  },
   auth: {
+    useCachedSession(user) {
+      if (shouldUseServerStorage && !hasSupabaseConfig) {
+        activeServerUser = user;
+        serverSessionVerified = false;
+      }
+    },
     async isAuthenticated() {
       if (!shouldUseServerStorage || hasSupabaseConfig) return true;
       await serverRequest('/auth/me');
@@ -665,7 +726,13 @@ const db = {
     },
     async me() {
       if (shouldUseServerStorage && !hasSupabaseConfig) {
-        return serverRequest('/auth/me');
+        const revision = ++serverAuthRevision;
+        const user = await withReadTimeout(signal => serverRequest('/auth/me', { signal }));
+        if (revision === serverAuthRevision) {
+          activeServerUser = user;
+          serverSessionVerified = true;
+        }
+        return user;
       }
       return {
         ...localUser,
@@ -674,27 +741,39 @@ const db = {
       };
     },
     async login({ email, password }) {
+      serverAuthRevision += 1;
       if (shouldUseServerStorage && !hasSupabaseConfig) {
-        return serverRequest('/auth/login', {
+        const user = await serverRequest('/auth/login', {
           method: 'POST',
           body: JSON.stringify({ email, password }),
         });
+        activeServerUser = user;
+        serverSessionVerified = true;
+        return user;
       }
       return localUser;
     },
     async register({ email, password, full_name }) {
+      serverAuthRevision += 1;
       if (shouldUseServerStorage && !hasSupabaseConfig) {
-        return serverRequest('/auth/register', {
+        const user = await serverRequest('/auth/register', {
           method: 'POST',
           body: JSON.stringify({ email, password, full_name }),
         });
+        activeServerUser = user;
+        serverSessionVerified = true;
+        return user;
       }
       return localUser;
     },
     async logout() {
+      serverAuthRevision += 1;
       if (shouldUseServerStorage && !hasSupabaseConfig) {
         await serverRequest('/auth/logout', { method: 'POST' });
       }
+      activeServerUser = null;
+      serverSessionVerified = false;
+      await deviceCache.clear();
       return true;
     },
     redirectToLogin() {
@@ -703,6 +782,32 @@ const db = {
   },
   entities,
   shares,
+  railJourneys: {
+    async save(request) {
+      if (hasSupabaseConfig) {
+        const { prepareRailSave } = await import('../lib/railSave.js');
+        const names = ['Trip', 'TripSettings', 'RailJourney', 'RailSaveOperation'];
+        const values = await Promise.all(names.map(name => fetchRemoteRecords(name)));
+        const raw = Object.fromEntries(names.map((name, index) => [name, values[index]]));
+        const user = { id: REMOTE_OWNER_ID, email: localUser.email };
+        const normalized = Object.fromEntries(names.map(name => [name, raw[name].map(record => ({ ...record, user_id: user.id }))]));
+        const prepared = prepareRailSave(normalized, request, user);
+        if (prepared.replay) return prepared.result;
+        return remoteRequest('/rest/v1/rpc/trip_record_save_rail_journey', {
+          method: 'POST',
+          body: JSON.stringify({ record_table: REMOTE_TABLE, save_request: request,
+            prepared_changes: prepared.changes, save_result: prepared.result }),
+        });
+      }
+      if (!shouldUseServerStorage || railBackend === 'local') {
+        const { saveRailToIndexedDb } = await import('../lib/railIndexedDb.js');
+        return saveRailToIndexedDb(await openDatabase(), request, localUser);
+      }
+      // No fallback after issuing a mutation: retry the same operation ID if
+      // the response is lost. The server stores its receipt atomically.
+      return serverRequest('/rail-journeys', { method: 'POST', body: JSON.stringify(request) });
+    },
+  },
   notifications: {
     async config() {
       if (hasSupabaseConfig || !shouldUseServerStorage) return { supported: false };

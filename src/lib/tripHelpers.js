@@ -255,8 +255,11 @@ export function getTripTransportType(tripOrCategory, settings) {
   if (found) return found;
   const raw = rawTripCategory(tripOrCategory);
   const orphanId = `orphan-${slugPart(raw)}`;
+  const savedMain = typeof tripOrCategory === 'object'
+    ? getTransportTypes(settings).find(main => main.id === tripOrCategory?.main_category_id)
+    : null;
   return {
-    main: {
+    main: savedMain || {
       id: 'main-unclassified',
       name: '未分類',
       icon: 'circle',
@@ -265,10 +268,10 @@ export function getTripTransportType(tripOrCategory, settings) {
     },
     subtype: {
       id: orphanId,
-      main_id: 'main-unclassified',
+      main_id: savedMain?.id || 'main-unclassified',
       name: raw || '未分類',
       color: FALLBACK_CATEGORY_COLOR,
-      icon: 'circle',
+      icon: savedMain?.icon || 'circle',
       is_default: false,
     },
   };
@@ -300,12 +303,16 @@ export function getTransportFilterGroups(settings, trips = []) {
     if (!orphanSubtypes.has(subtype.id)) orphanSubtypes.set(subtype.id, { ...subtype, kind: 'sub', key: getTransportFilterKey('sub', subtype.id), main_id: main.id, main_name: main.name });
   });
   if (orphanSubtypes.size > 0) {
-    const main = byMainId.get('main-unclassified') || {
-      id: 'main-unclassified', name: '未分類', icon: 'circle', is_default: false,
-      kind: 'main', key: getTransportFilterKey('main', 'main-unclassified'), subtypes: [],
-    };
-    if (!byMainId.has(main.id)) groups.push(main);
-    main.subtypes.push(...orphanSubtypes.values());
+    orphanSubtypes.forEach(subtype => {
+      let main = byMainId.get(subtype.main_id);
+      if (!main) {
+        main = { id: 'main-unclassified', name: '未分類', icon: 'circle', is_default: false,
+          kind: 'main', key: getTransportFilterKey('main', 'main-unclassified'), subtypes: [] };
+        byMainId.set(main.id, main);
+        groups.push(main);
+      }
+      main.subtypes.push(subtype);
+    });
   }
   return groups;
 }
@@ -341,7 +348,7 @@ export function getCategoryColor(category, settings) {
 }
 
 export function getCategoryIcon(category, settings) {
-  return findSubtype(category, settings)?.main?.icon || 'circle';
+  return getTripTransportType(category, settings).main.icon;
 }
 
 export function isAccommodationCategory(tripOrCategory, settings) {

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const source = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8');
-function worker(overrides = {}) {
+function worker(overrides = {}, runtime = {}) {
   const events = {};
   const displayed = [];
   const opened = [];
@@ -15,7 +15,7 @@ function worker(overrides = {}) {
     clients: { matchAll: async () => [], openWindow: async url => opened.push(url) },
     ...overrides,
   };
-  vm.runInNewContext(source, { self, URL, caches: { match: async () => 'offline response' }, fetch: async () => { throw new Error('offline'); } });
+  vm.runInNewContext(source, { self, URL, setTimeout, clearTimeout, caches: { match: async () => 'offline response' }, fetch: async () => { throw new Error('offline'); }, ...runtime });
   return { events, displayed, opened };
 }
 
@@ -57,10 +57,29 @@ test('offline fallback handles navigation without intercepting private APIs or b
   const { events } = worker();
   for (const url of ['/api/trip-record/Trip', '/api/trip-record/files/u/booking.pdf']) {
     let intercepted = false;
-    events.fetch({ request: { method: 'GET', mode: 'cors', url: `https://trip.example${url}` }, respondWith: () => { intercepted = true; } });
+    events.fetch({ request: { method: 'GET', mode: 'navigate', url: `https://trip.example${url}` }, respondWith: () => { intercepted = true; } });
     assert.equal(intercepted, false);
   }
   let response;
-  events.fetch({ request: { method: 'GET', mode: 'navigate', url: 'https://trip.example/' }, respondWith: promise => { response = promise; } });
+  events.fetch({ request: { method: 'GET', mode: 'navigate', url: 'https://trip.example/' }, waitUntil() {}, respondWith: promise => { response = promise; } });
   assert.equal(await response, 'offline response');
+});
+
+test('offline navigation reuses the public app shell and assets are cached without private data', async () => {
+  const stored = new Map([['/', 'app shell']]);
+  const cache = {
+    match: async request => stored.get(typeof request === 'string' ? request : request.url),
+    put: async (request, response) => stored.set(typeof request === 'string' ? request : request.url, response),
+  };
+  const { events } = worker({}, { caches: { match: cache.match, open: async () => cache }, fetch: async request => {
+    if (request.url?.includes('/assets/')) return new Response('app code');
+    throw new Error('offline');
+  } });
+  let response;
+  events.fetch({ request: { method: 'GET', mode: 'navigate', url: 'https://trip.example/?trip=private-id' }, waitUntil() {}, respondWith: promise => { response = promise; } });
+  assert.equal(await response, 'app shell');
+  events.fetch({ request: { method: 'GET', mode: 'cors', url: 'https://trip.example/assets/home-hash.js' }, respondWith: promise => { response = promise; } });
+  assert.equal(await (await response).text(), 'app code');
+  assert.ok(stored.has('https://trip.example/assets/home-hash.js'));
+  assert.equal(stored.has('https://trip.example/?trip=private-id'), false);
 });

@@ -5,3 +5,7 @@ dist/
 .env.local
 .env.*.local
 .DS_Store
+
+# Browser smoke-test artifacts
+.cache/rail-playwright-results/
+playwright-report/

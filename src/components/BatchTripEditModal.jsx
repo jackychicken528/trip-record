@@ -1,3 +1,5 @@
+import { t, categoryLabel } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button as LegacyButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -83,6 +85,7 @@ function isFilled(value) {
 }
 
 export default function BatchTripEditModal({ trips, settings, onClose, onAutoSave, onRetrySave }) {
+  useLanguage();
   const transportTypes = getTransportTypes(settings);
   const subtypeOptions = transportTypes.flatMap(main => main.subtypes.map(subtype => ({ ...subtype, main_id: main.id })));
   const [form, setForm] = useState(INITIAL_FORM);
@@ -110,9 +113,9 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
     if (errors[key]) setErrors(prev => ({ ...prev, [key]: null }));
   };
 
-  const field = (label, key, type = 'text', placeholder = '留空不變') => (
+  const field = (label, key, type = 'text', placeholder = t("留空不變")) => (
     <div>
-      <Label className={labelCls}>{label}</Label>
+      <Label className={labelCls}>{t(label)}</Label>
       <Input
         type={type}
         value={form[key] ?? ''}
@@ -130,11 +133,11 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
 
   const countryField = (label, key) => (
     <div>
-      <Label className={labelCls}>{label}</Label>
+      <Label className={labelCls}>{t(label)}</Label>
       <Input
         value={form[key] ?? ''}
         onChange={e => set(key, e.target.value.toUpperCase().slice(0, 2))}
-        placeholder="留空不變"
+        placeholder={t("留空不變")}
         maxLength={2}
         className={errors[key] ? inputErrCls : inputCls}
       />
@@ -153,7 +156,7 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
     TIME_FIELDS.forEach(key => {
       if (!isFilled(form[key])) return;
       const value = normalizeTimeInput(form[key]);
-      if (!isValidTime(value)) nextErrors[key] = '請使用 24 小時格式 HH:MM（例如 09:30）';
+      if (!isValidTime(value)) nextErrors[key] = t("請使用 24 小時格式 HH:MM（例如 09:30）");
       else updates[key] = value;
     });
 
@@ -169,13 +172,13 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
     COUNTRY_FIELDS.forEach(key => {
       if (!isFilled(form[key])) return;
       const normalized = normalizeCountryCode(form[key]);
-      if (!normalized) nextErrors[key] = '請填入 2 字母國家代碼';
+      if (!normalized) nextErrors[key] = t("請填入 2 字母國家代碼");
       updates[key] = normalized;
     });
 
     if (isFilled(form.fare_currency)) {
       const normalized = normalizeCurrencyCode(form.fare_currency);
-      if (!normalized) nextErrors.fare_currency = '請填入 3 字母貨幣代碼';
+      if (!normalized) nextErrors.fare_currency = t("請填入 3 字母貨幣代碼");
       updates.fare_currency = normalized;
     }
 
@@ -190,7 +193,7 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
     NUMERIC_FIELDS.forEach(key => {
       if (!isFilled(form[key])) return;
       const value = parseFloat(form[key]);
-      if (!Number.isFinite(value)) nextErrors[key] = '請填入數字';
+      if (!Number.isFinite(value)) nextErrors[key] = t("請填入數字");
       else updates[key] = value;
     });
 
@@ -206,7 +209,7 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
     }).catch(error => {
       if (mountedRef.current && revision === saveRevisionRef.current) {
         setSaving(false);
-        setSaveError(error.message || '部分行程未能儲存，請重試。');
+        setSaveError(error.message || t("部分行程未能儲存，請重試。"));
       }
     });
   };
@@ -252,17 +255,17 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
   const footer = (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p role="status" className={`text-[12px] ${saveError || Object.keys(errors).length ? 'text-app-danger' : 'text-app-secondary'}`}>
-        {saveError ? '部分行程未能儲存' : saving ? '儲存中…' : Object.keys(errors).length ? '無效欄位尚未儲存，其餘修改已自動儲存' : '修改會即時套用至所有選取行程'}
+        {saveError ? t("部分行程未能儲存") : saving ? t("儲存中…") : Object.keys(errors).length ? t("無效欄位尚未儲存，其餘修改已自動儲存") : t("修改會即時套用至所有選取行程")}
       </p>
-      {saveError && <Button variant="outline" onClick={() => trackSave([...lastQueuedTripsRef.current.keys()].map(id => onRetrySave(id)))}>重試儲存</Button>}
-      <Button variant="outline" onClick={onClose}>完成</Button>
+      {saveError && <Button variant="outline" onClick={() => trackSave([...lastQueuedTripsRef.current.keys()].map(id => onRetrySave(id)))}>{t("重試儲存")}</Button>}
+      <Button variant="outline" onClick={onClose}>{t("完成")}</Button>
     </div>
   );
 
   return (
     <ResponsiveTaskSurface
-      title="批次編輯行程"
-      description={`即時儲存至 ${trips.length} 筆；留空欄位保持不變${selectedNames.length ? ` · ${selectedNames.join('、')}${trips.length > selectedNames.length ? '…' : ''}` : ''}`}
+      title={t("批次編輯行程")}
+      description={t("即時儲存至 {0} 筆；留空欄位保持不變{1}", { 0: trips.length, 1: selectedNames.length ? ` · ${selectedNames.join('、')}${trips.length > selectedNames.length ? '…' : ''}` : '' })}
       onClose={onClose}
       size="md"
       busy={saving}
@@ -274,103 +277,103 @@ export default function BatchTripEditModal({ trips, settings, onClose, onAutoSav
           {saveError && <p role="alert" className="rounded-xl bg-app-danger/10 px-3 py-2.5 text-[12px] text-app-danger">{saveError}</p>}
 
           <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
-            <h3 className="text-[15px] font-semibold text-app-fg">基本資料</h3>
-            {field('行程名稱', 'trip_name', 'text', '留空不變')}
+            <h3 className="text-[15px] font-semibold text-app-fg">{t("基本資料")}</h3>
+            {field(t("行程名稱"), 'trip_name', 'text', t("留空不變"))}
             <div className="grid gap-3 sm:grid-cols-2">
-              {field('日期', 'date', 'date')}
+              {field(t("日期"), 'date', 'date')}
               <div>
-                <Label className={labelCls}>類型</Label>
+                <Label className={labelCls}>{t("類型")}</Label>
                 <Select value={form.category} onValueChange={value => set('category', value)}>
                   <SelectTrigger className={inputCls + ' flex items-center'}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={UNCHANGED}>不變</SelectItem>
+                    <SelectItem value={UNCHANGED}>{t("不變")}</SelectItem>
                     {transportTypes.map(main => (
                       <SelectGroup key={main.id}>
-                        <SelectLabel className="text-app-secondary">{main.name}</SelectLabel>
-                        {main.subtypes.map(subtype => <SelectItem key={subtype.id} value={subtype.id}>{subtype.name}</SelectItem>)}
+                        <SelectLabel className="text-app-secondary">{categoryLabel(main)}</SelectLabel>
+                        {main.subtypes.map(subtype => <SelectItem key={subtype.id} value={subtype.id}>{categoryLabel(subtype)}</SelectItem>)}
                       </SelectGroup>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
-            {field('航空名/列車名/住宿或景點名稱', 'service_name')}
+            {field(t("航空名/列車名/住宿或景點名稱"), 'service_name')}
           </section>
 
           <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
-            <h3 className="text-[15px] font-semibold text-app-fg">站點與時間</h3>
+            <h3 className="text-[15px] font-semibold text-app-fg">{t("站點與時間")}</h3>
             <div className="grid gap-3 sm:grid-cols-2">
-              {field('出發站', 'departure_station')}
-              {field('到達站', 'arrival_station')}
+              {field(t("出發站"), 'departure_station')}
+              {field(t("到達站"), 'arrival_station')}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {countryField('出發國家', 'departure_country')}
-              {countryField('到達國家', 'arrival_country')}
+              {countryField(t("出發國家"), 'departure_country')}
+              {countryField(t("到達國家"), 'arrival_country')}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {field('出發時間', 'departure_time', 'text', 'HH:MM；留空不變')}
-              {field('出發時區', 'departure_tz_offset', 'number', '例如 8；留空不變')}
+              {field(t("出發時間"), 'departure_time', 'text', t("HH:MM；留空不變"))}
+              {field(t("出發時區"), 'departure_tz_offset', 'number', t("例如 8；留空不變"))}
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              {field('到達時間', 'arrival_time', 'text', 'HH:MM')}
-              {field('日偏移', 'arrival_day_offset', 'number', '例如 1')}
-              {field('到達時區', 'arrival_tz_offset', 'number', '例如 9')}
+              {field(t("到達時間"), 'arrival_time', 'text', 'HH:MM')}
+              {field(t("日偏移"), 'arrival_day_offset', 'number', t("例如 1"))}
+              {field(t("到達時區"), 'arrival_tz_offset', 'number', t("例如 9"))}
             </div>
           </section>
 
           <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
-            <h3 className="text-[15px] font-semibold text-app-fg">座位、費用與備註</h3>
+            <h3 className="text-[15px] font-semibold text-app-fg">{t("座位、費用與備註")}</h3>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {field('座席等級', 'seat_class')}
-              {field('車廂', 'car_number')}
-              {field('行', 'row_number')}
-              {field('席', 'seat_number')}
+              {field(t("座席等級"), 'seat_class')}
+              {field(t("車廂"), 'car_number')}
+              {field(t("行"), 'row_number')}
+              {field(t("席"), 'seat_number')}
             </div>
-            {field('經由線路', 'route')}
+            {field(t("經由線路"), 'route')}
             <div className="grid gap-3 sm:grid-cols-2">
-              {field('車型/機型', 'vehicle_model')}
-              {field('里程 (km)', 'distance_km', 'number')}
+              {field(t("車型/機型"), 'vehicle_model')}
+              {field(t("里程 (km)"), 'distance_km', 'number')}
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <Label className={labelCls}>貨幣</Label>
+                <Label className={labelCls}>{t("貨幣")}</Label>
                 <Input
                   value={form.fare_currency}
                   onChange={e => set('fare_currency', e.target.value.toUpperCase().slice(0, 3))}
-                  placeholder="HKD；留空不變"
+                  placeholder={t("HKD；留空不變")}
                   maxLength={3}
                   className={errors.fare_currency ? inputErrCls : inputCls}
                 />
                 {errors.fare_currency && <p className="mt-1 text-[12px] text-app-danger">{errors.fare_currency}</p>}
               </div>
               <div className="col-span-2">
-                {field('票價/費用', 'fare')}
+                {field(t("票價/費用"), 'fare')}
               </div>
             </div>
             <div>
-              <Label className={labelCls}>備注</Label>
+              <Label className={labelCls}>{t("備注")}</Label>
               <Textarea
                 value={form.notes}
                 onChange={e => set('notes', e.target.value)}
                 className={`${inputCls} min-h-[64px]`}
-                placeholder="留空不變；填寫後會覆蓋所有選取行程的備注"
+                placeholder={t("留空不變；填寫後會覆蓋所有選取行程的備注")}
               />
             </div>
           </section>
 
           <section className="space-y-3 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] p-4">
-            <h3 className="text-[15px] font-semibold text-app-fg">座標與附件網址</h3>
+            <h3 className="text-[15px] font-semibold text-app-fg">{t("座標與附件網址")}</h3>
             <div className="grid gap-3 sm:grid-cols-2">
-              {field('出發緯度', 'departure_lat', 'number')}
-              {field('出發經度', 'departure_lng', 'number')}
+              {field(t("出發緯度"), 'departure_lat', 'number')}
+              {field(t("出發經度"), 'departure_lng', 'number')}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {field('到達緯度', 'arrival_lat', 'number')}
-              {field('到達經度', 'arrival_lng', 'number')}
+              {field(t("到達緯度"), 'arrival_lat', 'number')}
+              {field(t("到達經度"), 'arrival_lng', 'number')}
             </div>
-            {field('訂位確認書 URL', 'booking_pdf_url')}
+            {field(t("訂位確認書 URL"), 'booking_pdf_url')}
             {field('KML/GeoJSON URL', 'kml_url')}
           </section>
 

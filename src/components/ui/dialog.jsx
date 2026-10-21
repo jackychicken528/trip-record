@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n.js';
 "use client"
 
 import * as React from "react"
@@ -40,7 +41,7 @@ const DialogContent = React.forwardRef(({ className, children, showClose = true,
         <DialogPrimitive.Close
           className="app-control absolute right-3 top-3 text-app-secondary disabled:pointer-events-none">
           <X className="h-4 w-4" aria-hidden="true" />
-          <span className="sr-only">關閉</span>
+          <span className="sr-only">{t("關閉")}</span>
         </DialogPrimitive.Close>
       )}
     </DialogPrimitive.Content>

@@ -1,0 +1,49 @@
+{
+  "name": "RailJourney",
+  "type": "object",
+  "properties": {
+    "journey": {
+      "type": "object"
+    },
+    "origin": {
+      "type": "object"
+    },
+    "destination": {
+      "type": "object"
+    },
+    "vias": {
+      "type": "array"
+    },
+    "searchDate": {
+      "type": "string"
+    },
+    "settings": {
+      "type": "object"
+    },
+    "entries": {
+      "type": "array"
+    },
+    "title": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "journey",
+    "entries"
+  ],
+  "rls": {
+    "create": true,
+    "read": {
+      "created_by": "{{user.email}}"
+    },
+    "update": {
+      "created_by": "{{user.email}}"
+    },
+    "delete": {
+      "created_by": "{{user.email}}"
+    }
+  }
+}

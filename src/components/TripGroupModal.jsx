@@ -1,3 +1,5 @@
+import { t, categoryLabel, getLocale } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import db from '@/api/localDb';
 import RailRealtimeInfo, { RailRealtimeEvent } from './RailRealtimeInfo';
 import { useEffect, useMemo, useState } from 'react';
@@ -56,10 +58,11 @@ function getDurationDays(startDate, endDate) {
 function formatDateHeading(value) {
   const date = new Date(`${value}T00:00:00`);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('zh-HK', { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
+  return new Intl.DateTimeFormat(getLocale(), { month: 'long', day: 'numeric', weekday: 'short' }).format(date);
 }
 
 function TravellerEditor({ idPrefix, value, onChange, onSave, onCancel, saving, saveLabel }) {
+  useLanguage();
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -67,20 +70,20 @@ function TravellerEditor({ idPrefix, value, onChange, onSave, onCancel, saving, 
           const id = `${idPrefix}-${field.key}`;
           return (
             <div key={field.key} className={field.wide ? 'sm:col-span-2' : undefined}>
-              <Label htmlFor={id}>{field.label}{field.required && <span className="ml-1 text-app-danger" aria-hidden="true">＊</span>}</Label>
+              <Label htmlFor={id}>{t(field.label)}{field.required && <span className="ml-1 text-app-danger" aria-hidden="true">＊</span>}</Label>
               {field.type === 'gender' ? (
                 <select id={id} value={value[field.key] || ''} onChange={event => onChange({ ...value, [field.key]: event.target.value })} className="mt-1.5 flex h-11 w-full rounded-xl border border-app-separator/45 bg-app-fg/[0.045] px-3 text-[15px] text-app-fg md:h-9 md:text-[14px]">
-                  <option value="">未設定</option><option value="男">男</option><option value="女">女</option><option value="其他">其他</option>
+                  <option value="">{t("未設定")}</option><option value="男">{t("男")}</option><option value="女">{t("女")}</option><option value="其他">{t("其他")}</option>
                 </select>
               ) : (
-                <Input id={id} className="mt-1.5" type={field.type || 'text'} value={value[field.key] || ''} onChange={event => onChange({ ...value, [field.key]: event.target.value })} placeholder={field.placeholder} required={field.required} />
+                <Input id={id} className="mt-1.5" type={field.type || 'text'} value={value[field.key] || ''} onChange={event => onChange({ ...value, [field.key]: event.target.value })} placeholder={t(field.placeholder)} required={field.required} />
               )}
             </div>
           );
         })}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Button type="button" variant="outline" onClick={onCancel}>取消</Button>
+        <Button type="button" variant="outline" onClick={onCancel}>{t("取消")}</Button>
         <Button type="button" onClick={onSave} disabled={saving || !value.name?.trim()}><Save aria-hidden="true" />{saveLabel}</Button>
       </div>
     </div>
@@ -88,16 +91,18 @@ function TravellerEditor({ idPrefix, value, onChange, onSave, onCancel, saving, 
 }
 
 function TripCategory({ trip, settings }) {
+  useLanguage();
   const color = getCategoryColor(trip, settings);
   const icon = getCategoryIcon(trip, settings);
   return (
     <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-app-secondary">
-      <CategoryIcon icon={icon} className="h-4 w-4" style={{ color }} aria-hidden="true" />{trip.category}
+      <CategoryIcon icon={icon} className="h-4 w-4" style={{ color }} aria-hidden="true" />{categoryLabel(trip.category)}
     </span>
   );
 }
 
 export default function TripGroupModal({ groupName, trips, settings, onClose }) {
+  useLanguage();
   const [tab, setTab] = useState('itinerary');
   const [group, setGroup] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -161,7 +166,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       setLuggage(savedGroup.luggage || []);
       setTodos(savedGroup.todos || []);
     }).catch(loadError => {
-      if (!cancelled) setError(loadError.message || '讀取行程資料失敗。');
+      if (!cancelled) setError(loadError.message || t("讀取行程資料失敗。"));
     });
     return () => { cancelled = true; };
   }, [groupName, isShared, sharedGroup]);
@@ -178,7 +183,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       setGroup(savedGroup);
     } catch (saveError) {
       console.error('Failed to save trip group:', saveError);
-      setError(saveError.message || '儲存行程分組失敗。');
+      setError(saveError.message || t("儲存行程分組失敗。"));
     } finally {
       setSaving(false);
     }
@@ -191,9 +196,9 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       const share = await db.shares.createOrReuseGroupShare(groupName);
       const url = new URL(`/join?token=${share.token}`, window.location.origin).toString();
       if (navigator.clipboard) await navigator.clipboard.writeText(url);
-      setShareMsg(navigator.clipboard ? '分享連結已複製' : url);
+      setShareMsg(navigator.clipboard ? t("分享連結已複製") : url);
     } catch (shareError) {
-      setShareMsg(shareError.message || '建立分享連結失敗');
+      setShareMsg(shareError.message || t("建立分享連結失敗"));
     } finally {
       setSharing(false);
     }
@@ -204,10 +209,10 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
     setExportMsg('');
     try {
       await exportGroupedTripPdf({ displayGroupName, groupTrips, travellers, settings });
-      setExportMsg('PDF 已開始下載');
+      setExportMsg(t("PDF 已開始下載"));
     } catch (pdfError) {
       console.error('Failed to export grouped trip PDF:', pdfError);
-      setExportMsg(pdfError.message || '匯出 PDF 失敗');
+      setExportMsg(pdfError.message || t("匯出 PDF 失敗"));
     } finally {
       setExportingPdf(false);
     }
@@ -274,31 +279,31 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
   return (
     <ResponsiveTaskSurface
       title={displayGroupName}
-      description={startDate ? `${startDate} → ${endDate} · ${totalDays} 天 · ${groupTrips.length} 個項目${isShared ? ' · 共享唯讀' : ''}` : '尚未加入行程項目'}
+      description={startDate ? `${startDate} → ${endDate} · ${totalDays} 天 · ${groupTrips.length} 個項目${isShared ? t(" · 共享唯讀") : ''}` : t("尚未加入行程項目")}
       onClose={onClose}
       size="wide"
       busy={saving || sharing || exportingPdf}
       bodyScrollable={false}
       bodyClassName="p-4 sm:p-5"
-      footer={<Button variant="outline" onClick={onClose} className="w-full">關閉</Button>}
+      footer={<Button variant="outline" onClick={onClose} className="w-full">{t("關閉")}</Button>}
     >
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
         <div className="flex flex-none flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={handleExportPdf} disabled={exportingPdf}><Download aria-hidden="true" />{exportingPdf ? '匯出中…' : '匯出 PDF'}</Button>
+          <Button type="button" variant="outline" onClick={handleExportPdf} disabled={exportingPdf}><Download aria-hidden="true" />{exportingPdf ? t("匯出中…") : t("匯出 PDF")}</Button>
           {isShared
-            ? <span className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-app-fg/[0.055] px-3 text-[13px] text-app-secondary"><Share2 className="h-4 w-4" aria-hidden="true" />共享行程</span>
-            : <Button type="button" variant="outline" onClick={handleShare} disabled={sharing}><Share2 aria-hidden="true" />{sharing ? '建立中…' : '複製分享連結'}</Button>}
+            ? <span className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-app-fg/[0.055] px-3 text-[13px] text-app-secondary"><Share2 className="h-4 w-4" aria-hidden="true" />{t("共享行程")}</span>
+            : <Button type="button" variant="outline" onClick={handleShare} disabled={sharing}><Share2 aria-hidden="true" />{sharing ? t("建立中…") : t("複製分享連結")}</Button>}
           {(shareMsg || exportMsg) && <p role="status" className="min-w-[180px] flex-1 text-[12px] text-app-secondary">{shareMsg || exportMsg}</p>}
         </div>
-        {error && <p role="alert" className="flex-none rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{error}</p>}
+        {error && <p role="alert" className="flex-none rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{t(error)}</p>}
 
         <div className="flex-none">
-          <SegmentedControl value={tab} onChange={setTab} options={TABS} label="行程分組內容" />
+          <SegmentedControl value={tab} onChange={setTab} options={TABS} label={t("行程分組內容")} />
         </div>
 
         {tab === 'itinerary' && (
-          <section role="tabpanel" aria-label="行程" className="min-h-0 min-w-0 flex-1">
-            {groupTrips.length === 0 ? <p className="py-12 text-center text-[14px] text-app-secondary">此分組尚無行程記錄</p> : (
+          <section role="tabpanel" aria-label={t("行程")} className="min-h-0 min-w-0 flex-1">
+            {groupTrips.length === 0 ? <p className="py-12 text-center text-[14px] text-app-secondary">{t("此分組尚無行程記錄")}</p> : (
               <>
                 <div className="app-scrollbar h-full space-y-4 overflow-y-auto overscroll-contain md:hidden">
                   {Object.entries(tripsByDate).map(([date, dateTrips]) => (
@@ -310,7 +315,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                           const hasLiveTimes = trip._railRealtime?.status === 'matched';
                           const title = special ? trip.service_name : `${trip.departure_station} → ${trip.arrival_station}`;
                           const timing = hasLiveTimes ? formatDuration(trip.duration_minutes)
-                            : [trip.departure_time, trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? ` +${trip.arrival_day_offset} 日` : ''}` : null, formatDuration(trip.duration_minutes)].filter(Boolean).join(' ');
+                            : [trip.departure_time, trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? t(" +{0} 日", { 0: trip.arrival_day_offset }) : ''}` : null, formatDuration(trip.duration_minutes)].filter(Boolean).join(' ');
                           return (
                             <article key={trip.id} className="p-4">
                               <div className="flex items-center gap-2"><TripCategory trip={trip} settings={settings} /><span className="ml-auto text-[12px] text-app-secondary">{formatFare(trip)}</span></div>
@@ -318,7 +323,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                               <p className="mt-1 text-[12px] leading-relaxed text-app-secondary">{[trip.service_name !== title ? trip.service_name : null, timing, trip.seat_class, trip.distance_km ? `${trip.distance_km} km` : null].filter(Boolean).join(' · ')}</p>
                               <RailRealtimeInfo info={trip._railRealtime} date={trip.date} departureTime={trip.departure_time} arrivalTime={trip.arrival_time} arrivalDayOffset={trip.arrival_day_offset} compact />
                               <div className="mt-2 flex items-center gap-3">
-                                {trip.booking_pdf_url && <button type="button" onClick={() => setPdfUrl(trip.booking_pdf_url)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10"><FileText className="h-4 w-4" aria-hidden="true" />確認書</button>}
+                                {trip.booking_pdf_url && <button type="button" onClick={() => setPdfUrl(trip.booking_pdf_url)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[12px] font-semibold text-app-accent hover:bg-app-accent/10"><FileText className="h-4 w-4" aria-hidden="true" />{t("確認書")}</button>}
                                 {trip.notes && <p className="min-w-0 flex-1 text-[12px] text-app-secondary">{trip.notes}</p>}
                               </div>
                             </article>
@@ -332,11 +337,11 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                 <div
                   className="app-scrollbar hidden h-full w-full max-w-full overflow-auto overscroll-contain rounded-2xl border border-app-separator/25 md:block"
                   tabIndex={0}
-                  aria-label="行程表格，可上下及左右捲動"
+                  aria-label={t("行程表格，可上下及左右捲動")}
                 >
                   <table className="w-full min-w-[1800px] border-collapse text-[12px]">
                     <thead className="sticky top-0 z-10 bg-app-elevated text-app-secondary shadow-[0_1px_0_rgb(var(--app-separator)/0.3)]">
-                      <tr>{['日期', '類型', '航班／班次', '起點', '出發', '終點', '到達', '時間', '路線', '座席／房型', '里程', '費用', '確認書', '備註'].map(label => <th key={label} className="whitespace-nowrap px-3 py-2.5 text-left font-semibold">{label}</th>)}</tr>
+                      <tr>{['日期', '類型', '航班／班次', '起點', '出發', '終點', '到達', '時間', '路線', '座席／房型', '里程', '費用', '確認書', '備註'].map(label => <th key={t(label)} className="whitespace-nowrap px-3 py-2.5 text-left font-semibold">{t(label)}</th>)}</tr>
                     </thead>
                     <tbody className="divide-y divide-app-separator/25">
                       {groupTrips.map(trip => {
@@ -352,7 +357,7 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                                 ? <RailRealtimeEvent event={trip._railRealtime.departure} activity="departure" date={trip.date} plannedTime={trip.departure_time} />
                                 : <span className="block whitespace-nowrap">{trip.departure_time || '—'}</span>}
                               {trip._railRealtime && trip._railRealtime.status !== 'matched' && <RailRealtimeInfo info={trip._railRealtime} date={trip.date} compact />}
-                              {trip._railRealtime?.stale && <span className="block text-app-danger">即時資料可能已過時</span>}
+                              {trip._railRealtime?.stale && <span className="block text-app-danger">{t("即時資料可能已過時")}</span>}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-app-fg">{special ? '—' : trip.arrival_station}</td>
                             <td className="px-3 py-3 tabular-nums text-app-secondary">
@@ -379,8 +384,8 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
         )}
 
         {tab === 'travellers' && (
-          <section role="tabpanel" aria-label="旅客" className="app-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
-            {travellers.length === 0 && !showAddTraveller && <p className="py-10 text-center text-[14px] text-app-secondary">尚未新增旅客</p>}
+          <section role="tabpanel" aria-label={t("旅客")} className="app-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+            {travellers.length === 0 && !showAddTraveller && <p className="py-10 text-center text-[14px] text-app-secondary">{t("尚未新增旅客")}</p>}
             {travellers.map((traveller, index) => {
               const expanded = expandedTraveller === index;
               return (
@@ -391,18 +396,18 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
                       <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold text-app-fg">{traveller.name}</span>{traveller.name_en && <span className="block truncate text-[12px] text-app-secondary">{traveller.name_en}</span>}</span>
                       <ChevronDown className={`h-4 w-4 flex-none text-app-tertiary transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
                     </button>
-                    {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeTraveller(index)} aria-label={`刪除旅客${traveller.name}`} title={`刪除旅客${traveller.name}`}><Trash2 aria-hidden="true" /></Button>}
+                    {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeTraveller(index)} aria-label={t("刪除旅客{0}", { 0: traveller.name })} title={t("刪除旅客{0}", { 0: traveller.name })}><Trash2 aria-hidden="true" /></Button>}
                   </div>
                   {expanded && (
                     <div className="border-t border-app-separator/25 p-4">
                       {editingTraveller === index ? (
-                        <TravellerEditor idPrefix={`edit-traveller-${index}`} value={editForm} onChange={setEditForm} onSave={() => updateTraveller(index)} onCancel={() => setEditingTraveller(null)} saving={saving} saveLabel="儲存旅客" />
+                        <TravellerEditor idPrefix={`edit-traveller-${index}`} value={editForm} onChange={setEditForm} onSave={() => updateTraveller(index)} onCancel={() => setEditingTraveller(null)} saving={saving} saveLabel={t("儲存旅客")} />
                       ) : (
                         <>
                           <dl className="grid gap-3 sm:grid-cols-3">
-                            {TRAVELLER_FIELDS.filter(field => field.key !== 'name').map(field => <div key={field.key} className={field.wide ? 'sm:col-span-3' : undefined}><dt className="text-[12px] text-app-secondary">{field.label}</dt><dd className="mt-0.5 break-words text-[13px] font-medium text-app-fg">{traveller[field.key] || '—'}</dd></div>)}
+                            {TRAVELLER_FIELDS.filter(field => field.key !== 'name').map(field => <div key={field.key} className={field.wide ? 'sm:col-span-3' : undefined}><dt className="text-[12px] text-app-secondary">{t(field.label)}</dt><dd className="mt-0.5 break-words text-[13px] font-medium text-app-fg">{(field.type === 'gender' ? t(traveller[field.key]) : traveller[field.key]) || '—'}</dd></div>)}
                           </dl>
-                          {!isShared && <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => { setEditingTraveller(index); setEditForm({ ...traveller }); }}><Edit2 aria-hidden="true" />編輯資料</Button>}
+                          {!isShared && <Button type="button" variant="outline" size="sm" className="mt-4" onClick={() => { setEditingTraveller(index); setEditForm({ ...traveller }); }}><Edit2 aria-hidden="true" />{t("編輯資料")}</Button>}
                         </>
                       )}
                     </div>
@@ -412,51 +417,51 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
             })}
             {!isShared && (showAddTraveller ? (
               <div className="rounded-2xl border border-app-separator/30 bg-app-fg/[0.025] p-4">
-                <h3 className="mb-4 text-[15px] font-semibold text-app-fg">新增旅客</h3>
-                <TravellerEditor idPrefix="new-traveller" value={newTraveller} onChange={setNewTraveller} onSave={addTraveller} onCancel={() => setShowAddTraveller(false)} saving={saving} saveLabel="新增旅客" />
+                <h3 className="mb-4 text-[15px] font-semibold text-app-fg">{t("新增旅客")}</h3>
+                <TravellerEditor idPrefix="new-traveller" value={newTraveller} onChange={setNewTraveller} onSave={addTraveller} onCancel={() => setShowAddTraveller(false)} saving={saving} saveLabel={t("新增旅客")} />
               </div>
-            ) : <Button type="button" variant="outline" onClick={() => setShowAddTraveller(true)} className="w-full border-dashed"><Plus aria-hidden="true" />新增旅客</Button>)}
+            ) : <Button type="button" variant="outline" onClick={() => setShowAddTraveller(true)} className="w-full border-dashed"><Plus aria-hidden="true" />{t("新增旅客")}</Button>)}
           </section>
         )}
 
         {tab === 'luggage' && (
-          <section role="tabpanel" aria-label="行李" className="app-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
-            {luggage.length === 0 && !showAddLuggage && <p className="py-10 text-center text-[14px] text-app-secondary">尚未新增行李物品</p>}
+          <section role="tabpanel" aria-label={t("行李")} className="app-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
+            {luggage.length === 0 && !showAddLuggage && <p className="py-10 text-center text-[14px] text-app-secondary">{t("尚未新增行李物品")}</p>}
             {luggage.map((item, index) => (
               <div key={`${item.item}-${index}`} className="flex min-h-14 items-center gap-2 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] px-3 py-2">
-                <button type="button" onClick={() => !isShared && toggleLuggage(index)} disabled={isShared} aria-pressed={item.packed} aria-label={item.packed ? `標示${item.item}為未收拾` : `標示${item.item}為已收拾`} className={`app-control flex-none ${item.packed ? 'bg-app-success text-white' : 'border border-app-separator/40 text-app-secondary'}`}>{item.packed && <Check className="h-4 w-4" aria-hidden="true" />}</button>
+                <button type="button" onClick={() => !isShared && toggleLuggage(index)} disabled={isShared} aria-pressed={item.packed} aria-label={item.packed ? t("標示{0}為未收拾", { 0: item.item }) : t("標示{0}為已收拾", { 0: item.item })} className={`app-control flex-none ${item.packed ? 'bg-app-success text-white' : 'border border-app-separator/40 text-app-secondary'}`}>{item.packed && <Check className="h-4 w-4" aria-hidden="true" />}</button>
                 <span className={`min-w-0 flex-1 text-[14px] ${item.packed ? 'text-app-secondary line-through' : 'text-app-fg'}`}>{item.item}</span>
                 {item.qty > 1 && <span className="rounded-lg bg-app-fg/[0.06] px-2 py-1 text-[12px] text-app-secondary">×{item.qty}</span>}
-                {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeLuggage(index)} aria-label={`刪除${item.item}`} title={`刪除${item.item}`}><Trash2 aria-hidden="true" /></Button>}
+                {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeLuggage(index)} aria-label={t("刪除{0}", { 0: item.item })} title={t("刪除{0}", { 0: item.item })}><Trash2 aria-hidden="true" /></Button>}
               </div>
             ))}
             {!isShared && (showAddLuggage ? (
               <div className="rounded-2xl border border-app-separator/30 p-4">
-                <h3 className="mb-3 text-[15px] font-semibold text-app-fg">新增物品</h3>
-                <div className="grid grid-cols-[minmax(0,1fr)_80px] gap-2"><Input value={newLuggage.item} onChange={event => setNewLuggage(previous => ({ ...previous, item: event.target.value }))} placeholder="物品名稱" aria-label="物品名稱" onKeyDown={event => event.key === 'Enter' && addLuggage()} /><Input type="number" min={1} value={newLuggage.qty} onChange={event => setNewLuggage(previous => ({ ...previous, qty: parseInt(event.target.value) || 1 }))} aria-label="數量" /></div>
-                <div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" onClick={() => setShowAddLuggage(false)}>取消</Button><Button onClick={addLuggage} disabled={saving || !newLuggage.item.trim()}><Plus aria-hidden="true" />新增</Button></div>
+                <h3 className="mb-3 text-[15px] font-semibold text-app-fg">{t("新增物品")}</h3>
+                <div className="grid grid-cols-[minmax(0,1fr)_80px] gap-2"><Input value={newLuggage.item} onChange={event => setNewLuggage(previous => ({ ...previous, item: event.target.value }))} placeholder={t("物品名稱")} aria-label={t("物品名稱")} onKeyDown={event => event.key === 'Enter' && addLuggage()} /><Input type="number" min={1} value={newLuggage.qty} onChange={event => setNewLuggage(previous => ({ ...previous, qty: parseInt(event.target.value) || 1 }))} aria-label={t("數量")} /></div>
+                <div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" onClick={() => setShowAddLuggage(false)}>{t("取消")}</Button><Button onClick={addLuggage} disabled={saving || !newLuggage.item.trim()}><Plus aria-hidden="true" />{t("新增")}</Button></div>
               </div>
-            ) : <Button type="button" variant="outline" onClick={() => setShowAddLuggage(true)} className="w-full border-dashed"><Plus aria-hidden="true" />新增物品</Button>)}
+            ) : <Button type="button" variant="outline" onClick={() => setShowAddLuggage(true)} className="w-full border-dashed"><Plus aria-hidden="true" />{t("新增物品")}</Button>)}
           </section>
         )}
 
         {tab === 'todos' && (
-          <section role="tabpanel" aria-label="待辦" className="app-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
-            {todos.length === 0 && !showAddTodo && <p className="py-10 text-center text-[14px] text-app-secondary">尚未新增待辦事項</p>}
+          <section role="tabpanel" aria-label={t("待辦")} className="app-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
+            {todos.length === 0 && !showAddTodo && <p className="py-10 text-center text-[14px] text-app-secondary">{t("尚未新增待辦事項")}</p>}
             {todos.map((item, index) => (
               <div key={`${item.task}-${index}`} className="flex min-h-14 items-center gap-2 rounded-2xl border border-app-separator/25 bg-app-fg/[0.025] px-3 py-2">
-                <button type="button" onClick={() => !isShared && toggleTodo(index)} disabled={isShared} aria-pressed={item.done} aria-label={item.done ? `標示${item.task}為未完成` : `完成${item.task}`} className={`app-control flex-none ${item.done ? 'bg-app-accent-fill text-white' : 'border border-app-separator/40 text-app-secondary'}`}>{item.done && <Check className="h-4 w-4" aria-hidden="true" />}</button>
+                <button type="button" onClick={() => !isShared && toggleTodo(index)} disabled={isShared} aria-pressed={item.done} aria-label={item.done ? t("標示{0}為未完成", { 0: item.task }) : t("完成{0}", { 0: item.task })} className={`app-control flex-none ${item.done ? 'bg-app-accent-fill text-white' : 'border border-app-separator/40 text-app-secondary'}`}>{item.done && <Check className="h-4 w-4" aria-hidden="true" />}</button>
                 <span className={`min-w-0 flex-1 text-[14px] ${item.done ? 'text-app-secondary line-through' : 'text-app-fg'}`}>{item.task}</span>
-                {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeTodo(index)} aria-label={`刪除${item.task}`} title={`刪除${item.task}`}><Trash2 aria-hidden="true" /></Button>}
+                {!isShared && <Button type="button" variant="ghost" size="icon" className="text-app-danger" onClick={() => removeTodo(index)} aria-label={t("刪除{0}", { 0: item.task })} title={t("刪除{0}", { 0: item.task })}><Trash2 aria-hidden="true" /></Button>}
               </div>
             ))}
             {!isShared && (showAddTodo ? (
               <div className="rounded-2xl border border-app-separator/30 p-4">
-                <h3 className="mb-3 text-[15px] font-semibold text-app-fg">新增待辦</h3>
-                <Input value={newTodo} onChange={event => setNewTodo(event.target.value)} placeholder="待辦事項" aria-label="待辦事項" onKeyDown={event => event.key === 'Enter' && addTodo()} />
-                <div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" onClick={() => setShowAddTodo(false)}>取消</Button><Button onClick={addTodo} disabled={saving || !newTodo.trim()}><Plus aria-hidden="true" />新增</Button></div>
+                <h3 className="mb-3 text-[15px] font-semibold text-app-fg">{t("新增待辦")}</h3>
+                <Input value={newTodo} onChange={event => setNewTodo(event.target.value)} placeholder={t("待辦事項")} aria-label={t("待辦事項")} onKeyDown={event => event.key === 'Enter' && addTodo()} />
+                <div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" onClick={() => setShowAddTodo(false)}>{t("取消")}</Button><Button onClick={addTodo} disabled={saving || !newTodo.trim()}><Plus aria-hidden="true" />{t("新增")}</Button></div>
               </div>
-            ) : <Button type="button" variant="outline" onClick={() => setShowAddTodo(true)} className="w-full border-dashed"><Plus aria-hidden="true" />新增待辦</Button>)}
+            ) : <Button type="button" variant="outline" onClick={() => setShowAddTodo(true)} className="w-full border-dashed"><Plus aria-hidden="true" />{t("新增待辦")}</Button>)}
           </section>
         )}
       </div>

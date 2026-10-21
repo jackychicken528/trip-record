@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fetchNativeTimetable, fetchJourneySet, nextJourneySearchBoundary, deduplicateIdenticalJourneys,
+  londonOptimizationForJourney, withConfiguredEurostarCheckIn, adjacentPublicTransport,
+  retimePublicTransportBlock, withEditedTrainTime, checkSeatAvailabilityForLeg } from '../src/lib/railPlanner/journey-planner.js';
+import { executeRailSearch, loadRailAlternatives, adjustRailTrain } from '../src/lib/railPlanner/workflow.js';
+import { A, B, C, DAY, train, journey, searchSnapshot, workflowContext } from '../test-support/railFixtures.js';
+
+function mockFetch(t, handler) {
+  const original = globalThis.fetch; const calls = [];
+  globalThis.fetch = async (url, options = {}) => { const parsed = new URL(url); calls.push({ url: parsed, options }); return Response.json(await handler(parsed, options)); };
+  t.after(() => { globalThis.fetch = original; }); return calls;
+}
+function query(extra = {}) { return { origin: A, destination: B, vias: [], timestamp: `${DAY}T09:00`, arrival: false, minChangeTime: 3, ...extra }; }
+
+test('native timetable contract keeps station-local timestamps and explicit currency, stops, changes and cancellation', async t => {
+  const result = journey(); const calls = mockFetch(t, () => [result]); const controller = new AbortController();
+  assert.equal((await fetchNativeTimetable(query({ maxChange: 0, tripsNumber: 5, signal: controller.signal })))[0].id, result.id);
+  const { url, options } = calls[0];
+  assert.equal(url.searchParams.get('timestamp'), `${DAY}T09:00:00.000Z`);
+  assert.equal(url.searchParams.get('maxChange'), '0'); assert.equal(url.searchParams.get('tripsNumber'), '5');
+  assert.equal(url.searchParams.get('currency'), 'EUR'); assert.equal(url.searchParams.get('includeStops'), 'true');
+  assert.equal(options.signal, controller.signal); assert.equal(url.searchParams.has('via'), false);
+});
+
+test('ordered via searches chain every seed with one-result followups and apply stopovers on every segment', async t => {
+  const calls = mockFetch(t, url => {
+    if (url.searchParams.get('origin') === A.id) return [journey([train(A, B)], 'seed1'), journey([train(A, B, '10:30', '11:30', 'seed2')], 'seed2')];
+    const ready = url.searchParams.get('timestamp');
+    return [journey([train(B, C, ready.slice(11,16), '13:00', `next-${ready}`)])];
+  });
+  const results = await fetchJourneySet(query({ destination: C, vias: [{ ...B, stopoverMinutes: 20 }], tripsNumber: 5 }));
+  assert.equal(results.length, 2); assert.equal(results[0].legs.filter(leg => leg.type === 'TRAIN_TRAVEL').length, 2);
+  assert.equal(calls[0].url.searchParams.get('tripsNumber'), '5');
+  assert.deepEqual(calls.slice(1).map(call => call.url.searchParams.get('tripsNumber')), ['1', '1']);
+  assert.deepEqual(calls.slice(1).map(call => call.url.searchParams.get('timestamp').slice(11,16)), ['11:23', '11:53']);
+});
+
+test('search workflow fills unique results, pagination steps outside immutable edges, and late cancelled responses stay hidden', async t => {
+  const options = Array.from({ length: 5 }, (_, index) => journey([train(A, B, `${10+index}:00`, `${11+index}:00`, `service${index}`)], `result${index}`));
+  const calls = mockFetch(t, () => options);
+  const { state, context } = workflowContext();
+  await executeRailSearch(searchSnapshot(), undefined, context);
+  assert.equal(state.Journeys.length, 5); assert.equal(state.Error, '');
+  assert.equal(calls[0].url.searchParams.get('tripsNumber'), '5');
+  assert.equal(nextJourneySearchBoundary(state.Journeys, false).slice(11,16), '14:01');
+  assert.equal(nextJourneySearchBoundary(state.Journeys, true).slice(11,16), '10:59');
+  assert.equal(deduplicateIdenticalJourneys([options[0], { ...options[0], id: 'opaque' }]).unique.length, 1);
+  let release;
+  globalThis.fetch = async () => { await new Promise(resolve => { release = resolve; }); return Response.json(options); };
+  const pending = executeRailSearch(searchSnapshot(), undefined, context);
+  context.abortRef.current.abort(); state.Journeys = ['newer results']; release(); await pending;
+  assert.deepEqual(state.Journeys, ['newer results']);
+});
+
+test('train picker requests five direct earlier and later alternatives with strict boundaries', async t => {
+  const current = journey([train(A, B, '12:00', '13:00', 'current')]);
+  const calls = mockFetch(t, url => {
+    const earlier = url.searchParams.get('arrival') === 'true';
+    return Array.from({ length: 5 }, (_, index) => {
+      const hour = earlier ? 6 + index : 13 + index;
+      return journey([train(A, B, `${String(hour).padStart(2,'0')}:00`, `${String(hour+1).padStart(2,'0')}:00`, `${earlier?'early':'late'}${index}`)]);
+    });
+  });
+  const { state, context } = workflowContext();
+  await loadRailAlternatives(current, 0, context);
+  assert.equal(state.TrainPicker.earlier.length, 5); assert.equal(state.TrainPicker.later.length, 5);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(call => call.url.searchParams.get('timestamp').slice(11,16)), ['12:59','12:01']);
+  assert.ok(calls.every(call => call.url.searchParams.get('maxChange') === '0' && call.url.searchParams.get('tripsNumber') === '5'));
+});
+
+test('earlier replacements rebuild the approach while later replacements rebuild the suffix without editing the original', async t => {
+  const original = journey([train(A, B, '10:00', '11:00', 'first'), train(B, C, '11:10', '12:10', 'second')]);
+  const before = structuredClone(original);
+  const calls = mockFetch(t, url => url.searchParams.get('arrival') === 'true'
+    ? [journey([train(A,B,'08:00','09:00','earlier-feeder')])]
+    : [journey([train(B,C,'14:00','15:00','later-connection')])]);
+  const { state, context } = workflowContext({ lastSearch: searchSnapshot({ destination: C }) });
+  assert.equal(await adjustRailTrain(original, 1, journey([train(B,C,'09:10','10:10','earlier')]), 'earlier', undefined, context), true);
+  assert.equal(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL')[0].id, 'earlier-feeder');
+  assert.equal(calls[0].url.searchParams.get('arrival'), 'true');
+  assert.equal(await adjustRailTrain(original, 0, journey([train(A,B,'12:00','13:00','later')]), 'later', undefined, context), true);
+  assert.equal(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL').at(-1).id, 'later-connection');
+  assert.deepEqual(original, before);
+});
+
+test('infeasible replacements and upstream failures retain the original journey', async t => {
+  mockFetch(t, () => []);
+  const original = journey([train(), train(B,C,'11:10','12:10','second')]);
+  const { state, context } = workflowContext({ lastSearch: searchSnapshot({ destination: C }) });
+  assert.equal(await adjustRailTrain(original, 0, journey([train(A,B,'12:00','13:00','later')]), 'later', undefined, context), false);
+  assert.equal(state.EditingJourney, original); assert.match(state.Error, /找不到可行/);
+});
+
+test('London hub selection, public transfer retiming and Eurostar check-in keep their source semantics', () => {
+  const pancras = { ...B, station: 'London St Pancras (United Kingdom)' };
+  const transfer = { ...train(A,pancras,'10:00','10:30','transfer'), type: 'PUBLIC_TRANSPORT' };
+  assert.equal(londonOptimizationForJourney(journey([transfer])).hub.id, '7005770');
+  const original = journey([train(), transfer, train(pancras,C,'11:30','14:00','eurostar')]);
+  original.legs[2].transport.operatorName = 'Eurostar';
+  const configured = withConfiguredEurostarCheckIn(original,60,true);
+  assert.equal(configured.legs.find(leg=>leg.type==='CHKI').start.dateTimeInISO.slice(11,16),'10:30');
+  assert.equal(adjacentPublicTransport(original,2,'before').legs[0].id,'transfer');
+  const retimed = retimePublicTransportBlock([transfer],`${DAY}T13:00:00Z`,'after');
+  assert.equal(retimed[0].start.dateTimeInISO.slice(11,16),'13:00');
+  assert.equal(retimed[0]._transferRetimed,true); assert.equal(transfer.start.dateTimeInISO.slice(11,16),'10:00');
+});
+
+test('manual time editing discards stale intermediate times and live offers; unavailable offers mean sold out', async t => {
+  const leg=train(); leg.stops={stops:[{station:'mid',arrTime:{hours:10,minutes:30}}]};
+  leg.reservationAvailability={status:'AVAILABLE',firstClass:true,secondClass:true};
+  const edited=withEditedTrainTime(leg,'arrival',`${DAY}T12:00:00Z`);
+  assert.equal(edited._manualTime.arrival,true); assert.equal(edited.reservationAvailability,undefined);
+  assert.equal(edited.stops?.stops?.[0]?.arrTime,undefined);
+  mockFetch(t,()=>({prices:[]}));
+  const checked=await checkSeatAvailabilityForLeg({...leg,bookingInformation:{transparency:{checkSeatAvailability:true}}});
+  assert.equal(checked.reservationAvailability.status,'SOLD_OUT');
+});
