@@ -14,11 +14,20 @@ The app no longer uses Base44 SDK calls. Data access goes through `src/api/local
 - `npm run build` — production build
 - `npm run lint` — ESLint (quiet); `npm run lint:fix` to auto-fix
 - `npm run typecheck` — TypeScript check via `jsconfig.json`
-- `npm run preview` — serve the built app with the storage plugin
-- `node --test` — run the Node test suite in `tests/` (there is currently no `npm test` script)
+- `npm run preview` — serve the built app with the storage plugin (`strictPort`: fails rather than switching ports if 4173 is busy)
+- `node --test` — run the Node test suite in `tests/` (there is currently no `npm test` script). One file: `node --test tests/routeBuilder.test.js`; by name: `node --test --test-name-pattern="via" tests/routeBuilder.test.js`
+- `npm run test:rail-ui` — run every Playwright spec in `e2e/` (rail, language, mobile layout, device cache) after `npm run build`. One spec: `npx playwright test e2e/language.spec.js`
 - `./host-website.sh` — build + preview on `0.0.0.0:4173` for LAN access (supports `PORT`/`HOST` env overrides)
+- `./host-https.sh` — build + serve on `127.0.0.1:4173` behind Tailscale Serve HTTPS; the service worker, iPhone Home Screen install, and Web Push need HTTPS
 
-This repo has `package-lock.json` and `node_modules` checked in. Do not run `npm install` unless dependencies are missing or `package.json` changed.
+`package-lock.json` is checked in; `node_modules/` is gitignored but installed locally. Do not run `npm install` unless dependencies are missing or `package.json` changed.
+
+The preview server does not reload `server/` code. Restart it after changing server code or server-side env (`RTT_REFRESH_TOKEN`, `WEB_PUSH_SUBJECT`, `TRIP_RECORD_ALLOWED_HOSTS`); rebuilding only refreshes browser assets. A `404 / Unknown store` from a new endpoint usually means a stale server.
+
+### Test Harness
+
+- `TRIP_RECORD_DATA_DIR` relocates `.server-data/`. Server tests (`tests/serverStorage.test.js`) set it to a temp dir before creating `tripRecordStoragePlugin()`, and Playwright's preview on port 4175 uses a temporary one with service workers blocked. Never point tests at the real `.server-data/`.
+- `test-support/loadLocalDb.js` runs the real `src/api/localDb.js` under Node by textually replacing `import.meta.env` and rewriting relative imports. Keep imports in `localDb.js` relative and single-quoted (`from '../lib/x.js'`), not `@/` aliases, or adapter tests break.
 
 ## Architecture
 
@@ -30,20 +39,24 @@ This repo has `package-lock.json` and `node_modules` checked in. Do not run `npm
 - **Built-in server** — default, unless `VITE_DISABLE_SERVER_STORAGE=true`
 - **IndexedDB** — fallback when server API is unreachable, or when `VITE_DISABLE_SERVER_STORAGE=true`
 
-All three modes expose the same shape: `db.auth`, `db.entities.{Trip,TripSettings,TripGroup,TripShare,TripShareSubscription}`, `db.shares`, and `db.integrations.Core.UploadFile`. Each entity has `.list(sortBy, limit)`, `.filter(criteria, sortBy, limit)`, `.get(id)`, `.create(data)`, `.update(id, data)`, `.delete(id)`.
+All three modes expose the same shape: `db.auth`, `db.entities.{Trip,TripSettings,TripGroup,TripShare,TripShareSubscription,RailFavoriteRoute,RailJourney}`, `db.shares`, `db.railJourneys.save()`, and `db.integrations.Core.UploadFile`. Each entity has `.list(sortBy, limit)`, `.filter(criteria, sortBy, limit)`, `.get(id)`, `.create(data)`, `.update(id, data)`, `.delete(id)`. `db` also exposes `storageMode` (`'supabase' | 'server' | 'local'`), `cache` (device cache), `home.listOwned()`/`home.listShares()`, `notifications.*`, and `railRealtime.lookup()`.
+
+`db.home.*` reads the selected backend directly with a 10-second timeout (`networkRead.js`). A failed server read must not fall back to the local IndexedDB database, because that would replace the account's cached snapshot with unrelated data.
 
 ### Built-in Server (Vite Plugin)
 
 `server/tripRecordStoragePlugin.js` is a Vite plugin that handles both dev and preview servers. It:
-- Stores all entity records in a single JSON file at `.server-data/trip-record.json`
+- Stores all entity records in a single JSON file at `.server-data/trip-record.json` (directory overridable with `TRIP_RECORD_DATA_DIR`), plus internal `User`, `Session`, and `RailSaveOperation` stores
 - Implements PBKDF2 password hashing with per-user salts
 - Manages HTTP-only `trip_record_session` cookies (30-day expiry)
 - Serves uploaded files by URL: `/api/trip-record/files/<user_id>/<stored-file-name>`
 - Exposes public share reads at `/api/trip-record/public-shares/<token>` with rewritten file URLs
-- Serializes writes through a promise queue to prevent corruption
+- Holds a mutation lock across the whole read–merge–write for POST/PATCH/DELETE on `auth`, `rail-journeys`, and entity stores, not only the file write, because trip editors autosave concurrently. New mutating routes belong inside that lock
 - Uses `parseFirstJsonObject` for crash recovery (salvages partial JSON if the file is truncated)
 
-Auth routes are `/api/trip-record/auth/{me,register,login,logout}`. Entity routes are `/api/trip-record/{storeName}[/{id}]` with standard REST verbs (GET list/item, POST, PATCH, DELETE). All entity operations filter by the session user's `user_id`.
+Auth routes are `/api/trip-record/auth/{me,register,login,logout}`. Entity routes are `/api/trip-record/{storeName}[/{id}]` with standard REST verbs (GET list/item, POST, PATCH, DELETE). All entity operations filter by the session user's `user_id`. Other routes: `rail-journeys` (journey saves), `notifications/{config,status,subscribe,unsubscribe,test}` (Web Push), `realtime/uk-rail` (RTT proxy), and `routing/rail/brouter` (rail routing relay).
+
+`vite.config.js` `server.fs.deny` blocks `.env*`, certificates, `.server-data/`, and `web-push*.json` from the dev server. Keep it when editing the config.
 
 ### Auth Flow
 
@@ -87,7 +100,7 @@ Seven public entity stores, with records containing `user_id` for server-mode mu
 ### Route Generator
 
 - `RouteBuilderModal.jsx`, opened from the KML/GeoJSON section of `TripForm.jsx`, builds **road**, **rail**, or **custom** routes. The form's existing manual KML/GeoJSON upload remains available.
-- Road routing defaults to the OSRM driving service at `router.project-osrm.org`; rail routing defaults to `brouter.de/brouter` with BRouter's `rail` profile. Override them with `VITE_ROAD_ROUTING_URL` and `VITE_RAIL_ROUTING_URL` in `.env.local` for approved/self-hosted deployments; rail overrides must support the BRouter API and `rail` profile.
+- Road routing defaults to the OSRM driving service at `router.project-osrm.org`; rail routing defaults to `brouter.de/brouter` with BRouter's `rail` profile, requested through the validated same-origin relay `/api/trip-record/routing/rail/brouter` with a direct BRouter fallback (`tests/railRoutingRelay.test.js`). Override them with `VITE_ROAD_ROUTING_URL` and `VITE_RAIL_ROUTING_URL` in `.env.local` for approved/self-hosted deployments; rail overrides must support the BRouter API and `rail` profile.
 - Place search uses Nominatim via `VITE_NOMINATIM_URL` and `searchOsmPlaces()` in `src/lib/routeBuilder.js`. Searches are explicit and throttled to at most one request per second for the default public service.
 - Road/rail endpoints can be set by search, numeric coordinates, or map click. After route generation, users can drag the start/end markers, drag existing via markers, or drag the route line to insert a via point; each change requests a new route. Custom mode records map clicks as a point-by-point line and supports undo/clear.
 - `src/lib/routeBuilder.js` owns service URL construction, route fetching, via-point ordering, Haversine distance calculation, and generated GeoJSON/file names. Keep its functions browser- and Node-test-compatible.
@@ -121,7 +134,7 @@ Timezone-aware: `calcDurationMinutes(depTime, depTzOffset, arrTime, arrDayOffset
 
 - `Dashboard.jsx` reads only active trips and delegates aggregation to `src/lib/dashboardStats.js`, time-metric configuration to `dashboardTimeMetrics.js`, and asynchronous currency conversion to `fareStats.js`.
 - The dashboard includes historical totals, monthly/yearly activity, cumulative distance, category and route rankings, flight-specific metrics, visited places/countries/continents, and a bundled GeoJSON country map rendered by `VisitedCountryMap.jsx`.
-- Dashboard aggregation is intentionally split into pure helpers under `src/lib` so it can be covered by `node --test` even though lint/typecheck do not include that directory.
+- Dashboard aggregation is intentionally split into pure helpers under `src/lib` so it can be covered by `node --test`; ESLint does not lint that directory.
 
 ### Data Syncing
 
@@ -129,10 +142,32 @@ Timezone-aware: `calcDurationMinutes(depTime, depTzOffset, arrTime, arrDayOffset
 
 Future/past list and map filtering uses the trip's arrival time, arrival day offset, and explicit arrival UTC offset (or browser-local time when the offset is absent). Records without a valid arrival time stay future until the arrival day's end. `Home.jsx` checks the clock every second and on focus/visibility changes, updating the shared list/map clock only when a trip changes sections.
 
+### Autosave
+
+Existing trips and batch edits save valid field changes immediately through `createTripAutoSaver` (`src/lib/tripAutoSave.js`: one writer per trip, later edits merged while a save is in flight). Invalid fields stay in the form with an error, and failed saves offer a retry. `UnsavedChangesContext.jsx` guards navigation. Only new trips use an explicit create action.
+
+### Offline Cache and Service Worker
+
+- `src/lib/deviceCache.js` stores the last successful Home trips, settings, and subscribed shared itineraries per account and backend in a separate `trip-record-device-cache` IndexedDB. It is shown while data refreshes and cleared on a rejected session, an account switch, or logout.
+- `public/sw.js`, registered by `src/lib/pwa.js` only in a secure context (HTTPS or localhost), caches the SPA shell, static assets, and `offline.html`. It must not cache API responses, booking PDFs, uploads, or map tiles. Offline edits are not queued.
+
+### Departure Notifications
+
+Web Push works only in built-in server mode (`server/webPush.js`; client calls through `db.notifications`). The server checks every 30 s. VAPID keys, subscriptions, and delivery history live in `.server-data/web-push*.json`. Reminders include only the owner's active transport trips, never trash, `住宿`/`觀光`, or shared trips. A trip's explicit departure UTC offset takes precedence; otherwise the device's IANA time zone captured when subscribing is used.
+
+### UK Rail Live Information (RTT)
+
+`server/ukRailRealtime.js` exchanges `RTT_REFRESH_TOKEN` for access tokens and keeps a shared timetable cache and rate limits in `.server-data/rtt-cache.json`. The polling schedule and matching live in `src/lib/ukRailRealtime.js` and `useUkRailRealtime.js`; `RailRealtimeInfo.jsx` renders it. `RTT_REFRESH_TOKEN` is server-only, so never give it a `VITE_` prefix. Live data is derived: never write it into trip records, shares, CSV, or PDF exports.
+
+### Code Shared with the Server
+
+`server/webPush.js` imports `src/lib/tripReminders.js`, and `server/ukRailRealtime.js` imports `src/lib/ukRailRealtime.js`. Keep these modules Node-compatible: relative imports only, with no DOM, `import.meta.env`, or `@/` alias.
+
 ## Routing
 
-React Router v6 routes defined in `src/App.jsx`:
+React Router v6 routes defined in `src/App.jsx`, all `lazy()`-loaded:
 - `/` → `Home`
+- `/rail` → `RailPlanner`
 - `/dashboard` → `Dashboard`
 - `/settings` → `Settings`
 - `/join` → `JoinTrip`
@@ -147,7 +182,9 @@ React Router v6 routes defined in `src/App.jsx`:
 
 ## Linting and Type Checking Scope
 
-`eslint.config.js` and `jsconfig.json` only cover `src/components/**`, `src/pages/**`, and `src/Layout.jsx`. `src/lib` (except the rail helpers in ESLint), `src/api`, and `src/components/ui` are excluded. Do not assume a clean lint/typecheck covers all runtime code.
+- ESLint covers `src/components/**` (except `ui/`), `src/pages/**`, `src/lib/rail*.js`, and `src/lib/railPlanner/**`.
+- `tsc` (`checkJs`) starts from `src/pages/*.jsx`. The `src/components/**/*.js` include matches nothing because components are `.jsx`. It follows imports, so most of `src/components`, `src/lib`, `src/api`, and the imported `src/components/ui` files are type-checked despite the `exclude` list.
+- Neither tool covers `server/`, `tests/`, `e2e/`, `test-support/`, or `public/sw.js`. Do not assume a clean lint/typecheck covers all runtime code.
 
 ## Change Checklists
 
@@ -203,4 +240,6 @@ The preview step is mandatory for app changes. If a command cannot be run, expla
 - `RailJourney` stores the full timetable snapshot and links to normal `Trip` train entries. Walks/check-in stay in the snapshot. `railMetadata.js` holds lightweight identity helpers; `railJourney.js` converts fields and resolves station-local UTC offsets through coordinate timezone lookup and `Intl`. Do not parse Eurail's trailing `Z` as an actual UTC offset.
 - `db.railJourneys.save(...)` is the only multi-record journey-save boundary: shared preparation in `railSave.js`, an IndexedDB transaction in `railIndexedDb.js`, the server mutation queue, or the Supabase RPC from `supabase/migrations/20261020_rail_journeys.sql`. Include expected record versions and an idempotency operation ID. Internal `RailSaveOperation` receipts are committed with the snapshot and trains; never fall back to another backend after an uncertain save.
 - Superseded trains are soft-deleted; unchanged trains retain identity/annotations. Replacement trains receive fresh booking/seat/route-file fields. Copy/export omits planner linkage. Check snapshot membership and schedule fingerprints before rebuilding; manually changed/missing/trashed members require explicit standalone station resolution. Shared trains remain read-only.
-- Verification includes Node engine/conversion/storage tests, embedded PostgreSQL RPC/RLS tests, and `npm run test:rail-ui` after building. Browser tests use isolated temporary storage on port 4175 and mocked timetable responses. `npm run preview` remains mandatory for app changes.
+- Verification includes Node engine/conversion/storage tests, embedded PostgreSQL RPC/RLS tests, and `npm run test:rail-ui` after building (it runs all `e2e/` specs, not only rail). Browser tests use isolated temporary storage on port 4175 and mocked timetable responses. `npm run preview` remains mandatory for app changes.
+
+`CLAUDE.md.bak` is an outdated June snapshot of agent guidance; use this file instead.
