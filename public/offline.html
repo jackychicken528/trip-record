@@ -9,5 +9,18 @@
       :root{color-scheme:dark light;font-family:system-ui,sans-serif}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#111;color:#f5f5f7}main{max-width:340px;padding:32px}img{border-radius:20px}h1{font-size:24px}p{line-height:1.7;color:#b9b9be}button{font:inherit;border:0;border-radius:12px;background:#0a6fd3;color:#fff;padding:14px 24px;cursor:pointer}
     </style>
   </head>
-  <body><main><img src="/icons/icon-192.png" width="72" height="72" alt=""><h1>暫時無法連線</h1><p>請確認網絡與 Tailscale 已連線，並確認行程伺服器正在運作。連線恢復後即可繼續查看行程。</p><button onclick="location.reload()">重新連線</button></main></body>
+  <body><main><img src="/icons/icon-192.png" width="72" height="72" alt=""><h1 id="offline-heading">暫時無法連線</h1><p id="offline-description">請確認網絡與 Tailscale 已連線，並確認行程伺服器正在運作。連線恢復後即可繼續查看行程。</p><button id="offline-retry" onclick="location.reload()">重新連線</button></main><script>
+      (() => {
+        let language;
+        try { language = localStorage.getItem('trip-record-language'); } catch { return; }
+        const copy = {
+          en: ['Offline · Trip Record', 'Unable to connect', 'Check your network and Tailscale connection, and make sure the trip server is running. Your trips will be available when the connection returns.', 'Reconnect'],
+          ja: ['オフライン · Trip Record', '接続できません', 'ネットワークとTailscaleの接続、および旅程サーバーの稼働を確認してください。接続が回復すると旅程を表示できます。', '再接続'],
+        }[language];
+        if (!copy) return;
+        document.documentElement.lang = language;
+        document.title = copy[0];
+        ['offline-heading', 'offline-description', 'offline-retry'].forEach((id, index) => { document.getElementById(id).textContent = copy[index + 1]; });
+      })();
+    </script></body>
 </html>

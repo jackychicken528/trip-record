@@ -19,6 +19,13 @@ test('mobile panel exposes collapsed, half, and full heights', () => {
   assert.deepEqual(heights, { hidden: 64, half: 407, full: 770 });
 });
 
+test('mobile panel uses the measured safe content height, including short viewports', () => {
+  // 932px screen minus 59px status bar and a 62px tab bar with 34px bottom inset.
+  assert.deepEqual(getMobilePanelHeights(777), { hidden: 64, half: 404, full: 765 });
+  assert.deepEqual(getMobilePanelHeights(250), { hidden: 64, half: 130, full: 238 });
+  assert.deepEqual(getMobilePanelHeights(0), { hidden: 0, half: 0, full: 0 });
+});
+
 test('mobile panel snaps by position and honours a decisive drag velocity', () => {
   assert.equal(resolveMobilePanelSnap({ height: 70, viewportHeight: 844, tabBarHeight: 62 }), 'hidden');
   assert.equal(resolveMobilePanelSnap({ height: 420, viewportHeight: 844, tabBarHeight: 62 }), 'half');

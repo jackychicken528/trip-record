@@ -7,6 +7,7 @@ import {
   getTransportTypes,
   getCategoryIcon,
   getCategoryColor,
+  getTripTransportType,
   isTripVisibleByTransportFilters,
 } from '../src/lib/tripHelpers.js';
 import { getTransportIcon } from '../src/lib/transportIcons.js';
@@ -18,6 +19,19 @@ test('default transport types expose main groups and coloured subtypes', () => {
   assert.deepEqual(highSpeed.subtypes.map(subtype => subtype.name), ['高速鐵路', '新幹線', 'KTX', '臥鋪高鐵']);
   assert.equal(highSpeed.color, undefined);
   assert.ok(highSpeed.subtypes.every(subtype => subtype.color));
+});
+
+test('result train types keep their rail icon and filters when no configured subtype matches', () => {
+  const trip = { category: 'Intercity', main_category_id: 'main-rail' };
+  const type = getTripTransportType(trip);
+  assert.equal(type.subtype.name, 'Intercity');
+  assert.equal(type.main.id, 'main-rail');
+  assert.equal(getCategoryIcon(trip), 'train');
+  const groups = getTransportFilterGroups(undefined, [trip, { category: 'Unknown' }]);
+  const rail = groups.find(main => main.id === 'main-rail');
+  assert.ok(rail.subtypes.some(subtype => subtype.name === 'Intercity'));
+  assert.equal(isTripVisibleByTransportFilters(trip, new Set([rail.key])), false);
+  assert.ok(groups.find(main => main.id === 'main-unclassified').subtypes.some(subtype => subtype.name === 'Unknown'));
 });
 
 test('legacy flat settings migrate custom categories into the other main group', () => {

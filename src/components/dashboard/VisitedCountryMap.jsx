@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { useEffect, useMemo } from 'react';
 import { GeoJSON, MapContainer, useMap } from 'react-leaflet';
 import countries from '../../assets/ne_110m_admin_0_countries.json';
@@ -25,6 +27,7 @@ function getCountryCode(feature) {
 }
 
 function FitWorld() {
+  useLanguage();
   const map = useMap();
   useEffect(() => {
     const fit = () => {
@@ -40,6 +43,7 @@ function FitWorld() {
 }
 
 export default function VisitedCountryMap({ visitedCountries = new Set(), countryRankings = [], className = '', passport = false }) {
+  const { language } = useLanguage();
   const visitedSet = useMemo(() => new Set([...visitedCountries].map(code => String(code).toUpperCase())), [visitedCountries]);
   const rankingMap = useMemo(() => {
     const map = new Map();
@@ -60,12 +64,12 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
     const ranking = rankingMap.get(code);
     const label = formatCountryLabel(code, feature?.properties?.NAME_ZHT);
     const content = document.createElement('span');
-    content.textContent = ranking ? `${label} · ${ranking.trips} 筆行程，${ranking.endpointCount} 次出發或到達` : label;
+    content.textContent = ranking ? t("{0} · {1} 筆行程，{2} 次出發或到達", { 0: label, 1: ranking.trips, 2: ranking.endpointCount }) : label;
     layer.bindTooltip(content, { sticky: true });
   };
 
   return (
-    <div className={`h-72 overflow-hidden rounded-2xl border border-app-separator/25 bg-app-fg/[0.035] md:h-80 ${className}`} role="region" aria-label={`到訪國家地圖，共 ${visitedSet.size} 個國家或地區`}>
+    <div className={`h-72 overflow-hidden rounded-2xl border border-app-separator/25 bg-app-fg/[0.035] md:h-80 ${className}`} role="region" aria-label={t("到訪國家地圖，共 {0} 個國家或地區", { 0: visitedSet.size })}>
       <MapContainer
         center={[22, 20]}
         zoom={1.45}
@@ -82,7 +86,7 @@ export default function VisitedCountryMap({ visitedCountries = new Set(), countr
         fadeAnimation={false}
       >
         {passport && <FitWorld />}
-        <GeoJSON key={[...visitedSet].sort().join('-')} data={countries} style={styleFeature} onEachFeature={onEachFeature} />
+        <GeoJSON key={`${language}-${[...visitedSet].sort().join('-')}`} data={countries} style={styleFeature} onEachFeature={onEachFeature} />
       </MapContainer>
     </div>
   );

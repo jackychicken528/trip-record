@@ -100,9 +100,10 @@ delivered through the browser vendor's push service over the internet.
 
 Notifications currently require built-in server storage and its authenticated
 accounts. Supabase and browser-only IndexedDB retain Home Screen support but
-show notifications as unavailable. The service worker only caches a static
-connection-help page and an icon; it does not cache private trips, booking
-documents, or API responses, and it does not provide offline trip editing.
+show notifications as unavailable. The service worker caches the public app
+shell, downloaded app assets, and a connection-help page. It does not cache
+booking documents or API responses. A separate account cache supports offline
+trip browsing; offline editing is not queued.
 
 ## Data Storage
 
@@ -158,7 +159,13 @@ Public timetable cache and rolling API usage are shared across browsers/users an
 
 Polling excludes journeys beyond the arrival grace period, including previously unchecked historical records, so old trips do not consume the allowance needed for current services. Restart the running Vite preview server after changing server code or RTT credentials: rebuilding the browser assets alone leaves the old API running. An RTT request returning `404 / Unknown store` means that preview server has not loaded the RTT endpoint; the UI asks for a server restart in this case.
 
-IndexedDB is now only a fallback when the server API is unavailable, or when `VITE_DISABLE_SERVER_STORAGE=true`.
+The editable IndexedDB backend is a fallback when the server API is unavailable, or when `VITE_DISABLE_SERVER_STORAGE=true`.
+
+A separate `trip-record-device-cache` IndexedDB database stores the last successful home-page trips, settings, and subscribed shared itineraries per account and backend. Repeat visits show this snapshot while the session and data are refreshed. A warning with the last sync time stays visible until owned and shared data have both refreshed, and returns on connection errors, offline status, or a sync older than 30 seconds. Cached identity enables browsing only until the server verifies the session; a rejected session, account switch, or successful logout clears the old cache. Reads time out after 10 seconds. Shared itineraries and duration backfills do not block the owned trip list, and failed server reads never substitute the editable local database for an account snapshot.
+
+On HTTPS or localhost, the service worker also caches the public SPA shell and downloaded static app assets for repeat offline visits. It does not cache API responses, booking PDFs, uploaded route files, or map tiles. Offline editing is not queued. Device storage being disabled or full does not prevent normal online use.
+
+The blue **Add trip** button opens **Manual entry**, **Import from text**, and **Import from train search**. CSV tools, bulk selection, and the trash remain in the More menu.
 
 Use the CSV export/import dialog to move existing browser-local data into the server-backed app if you created records before server storage was enabled. Alternatively, set `VITE_MIGRATE_INDEXEDDB_TO_SERVER=true` temporarily to copy old IndexedDB records into the server store; keep it unset or false for a blank test environment.
 
@@ -185,3 +192,33 @@ The app avoids AI and hosted Base44 services. These features are implemented wit
 - Public `/join?token=...` links create synced, read-only subscriptions to a grouped itinerary.
 
 Share tokens are bearer secrets: anyone with the token can read the shared grouped itinerary. IndexedDB-only sharing works only in the same browser profile; cross-user syncing needs the built-in server API on a reachable host or Supabase with `supabase/schema.sql` applied.
+
+## Integrated Eurail planner
+
+Open **列車搜尋** (`/rail`) from the navigation or the trip-list menu. The planner uses Trip Record's existing login and storage; the separate `eurail-planner` application and its account/library data are not changed or imported.
+
+- Select API station results, a station-local date/time, and depart-after or arrive-by mode. Ordered vias, stopovers/fixed departure times, maximum changes, London terminal routing, close-station walks, Eurostar check-in, reservation guidance, on-demand seat checks, and optional request debugging are available under route settings.
+- Save origin/via/destination paths as **常用路線**. Clicking a favourite fills the form, preserves its date/time and search settings, and resets via stopovers to zero. It does not start a search.
+- **加入行程** previews the complete journey, lets you choose an existing/new trip group, and saves one ordinary trip entry per train. Transfers and check-in remain in a private linked journey snapshot. Maps use existing endpoint-coordinate rendering unless a route file is supplied separately.
+- From an owned train's details, **較早／較晚列車** shows up to five direct services in each direction. Selecting one rebuilds affected connections; **套用變更** previews and saves the revision. Unchanged entries retain their notes, seats and documents. Superseded entries go to trash; replacements do not inherit bookings, seats or route files for a different service.
+- Manual/imported trains first require station resolution and valid dates/times. They are adjusted independently. A linked snapshot whose members were edited or removed also falls back to this explicit standalone workflow. Shared trips stay read-only.
+- Timetable timestamps retain station-local wall-clock semantics, including the API's `Z` suffix. Station coordinates and IANA/`Intl` rules resolve UTC offsets; missing or ambiguous offsets must be confirmed in the preview. Fare conversion follows the existing Eurail JSON import policy: required first-class reservation price when known, zero for non-required reservations, otherwise blank.
+
+The browser directly reads `https://api.timetable.eurail.com/v2/locations`, `/timetable`, and the user-triggered `/reservations/seat-availability` endpoint. No new API key or server-side timetable proxy is required. Searches need network access; stored trips and favourites remain available through the selected storage backend.
+
+Storage adds `RailFavoriteRoute` and `RailJourney`; optional `Trip` fields `rail_journey_id`, `rail_leg_key`, `departure_station_id`, and `arrival_station_id` maintain linkage. Copying a trip and CSV/text export omit these private fields. IndexedDB automatically upgrades from version 2 to 3. Built-in server saves use `POST /api/trip-record/rail-journeys`; the client calls `db.railJourneys.save(...)` in every storage mode. Snapshot/trip writes and internal `RailSaveOperation` retry receipts commit together. Concurrent changes require reloading the preview; a lost save response can be retried with the same operation ID without switching backends.
+
+**Supabase deployments:** apply [`supabase/migrations/20261020_rail_journeys.sql`](supabase/migrations/20261020_rail_journeys.sql) after `supabase/schema.sql` before using journey saves. Its `SECURITY INVOKER` RPC preserves the existing owner-header RLS and supports `VITE_SUPABASE_TABLE`. The generic table already supports the new entity stores; no existing records are rewritten.
+
+Rail regression checks are included in `node --test`, including the actual SQL migration against embedded PostgreSQL. After `npm run build`, run `npm run test:rail-ui` for desktop/mobile browser smoke tests (install Chromium once with `npx playwright install chromium`; Linux also needs the usual Playwright browser runtime libraries). Browser tests start an isolated preview on port 4175 with temporary storage and mock Eurail responses; they do not use your saved trips.
+
+### Website languages
+
+Choose 繁體中文, English, or 日本語 on the sign-in screen or under Settings → Language.
+Changes apply immediately and persist in this browser. Settings also saves the language
+with account preferences, so a new browser can load the saved preference. An explicit
+choice on the current browser takes precedence over the account default.
+Trip content and category identifiers remain unchanged; built-in category display names,
+dates, country names, dialogs, rail search, dashboard, and itinerary PDF labels follow the
+selected language. Add new UI messages to `src/lib/locales/messages.js`, render them with
+`t()` from `src/lib/i18n.js`, and subscribe React components using `useLanguage()`.

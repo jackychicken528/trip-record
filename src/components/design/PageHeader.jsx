@@ -1,11 +1,14 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function PageHeader({ title, subtitle, backTo = null, action = null }) {
+  useLanguage();
   return (
     <header className="mb-6 flex min-h-11 items-center gap-3">
       {backTo && (
-        <Link to={backTo} className="app-control -ml-2" aria-label="返回行程">
+        <Link to={backTo} className="app-control -ml-2" aria-label={t("返回行程")}>
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </Link>
       )}

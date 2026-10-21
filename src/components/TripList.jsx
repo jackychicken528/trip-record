@@ -1,3 +1,6 @@
+import { t, getLocale } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
+import { useNavigate } from 'react-router-dom';
 import db from '@/api/localDb';
 import { memo, useMemo, useState } from 'react';
 import {
@@ -10,6 +13,7 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
+  TrainFront,
 } from 'lucide-react';
 import TripCard from './TripCard';
 import TripListFilter from './TripListFilter';
@@ -70,7 +74,7 @@ function buildTimelineRows(trips) {
 function formatDateHeading(value) {
   const date = new Date(`${value}T00:00:00`);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('zh-HK', {
+  return new Intl.DateTimeFormat(getLocale(), {
     month: 'long',
     day: 'numeric',
     weekday: 'short',
@@ -97,8 +101,13 @@ function TripList({
   onOpenDataPortal,
   focusedTripId = null,
   syncError = '',
+  dataStale = false,
+  lastSyncedAt = null,
+  readOnly = false,
   onRetry,
 }) {
+  const { language } = useLanguage();
+  const navigate = useNavigate();
   const [activeMainTab, setActiveMainTab] = useState('trips');
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState(new Set());
@@ -107,7 +116,8 @@ function TripList({
   const [showBatchEdit, setShowBatchEdit] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const transportTypes = useMemo(() => getTransportFilterGroups(settings, trips), [settings, trips]);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const transportTypes = useMemo(() => getTransportFilterGroups(settings, trips), [settings, trips, language]);
 
   const applyFilters = list => list.filter(trip => isTripVisibleByListFilters(trip, filters, settings));
 
@@ -123,14 +133,14 @@ function TripList({
       futureTrips: applyFilters(allFuture).sort((a, b) => sortByDateAndTime(a, b, true)),
       pastTrips: applyFilters(allPast).sort((a, b) => sortByDateAndTime(a, b, false)),
     };
-  }, [filters, now, settings, trips]);
+  }, [filters, now, settings, trips, language]);
   const displayTrips = showFuture ? futureTrips : pastTrips;
-  const timelineRows = useMemo(() => buildTimelineRows(displayTrips), [displayTrips]);
+  const timelineRows = useMemo(() => buildTimelineRows(displayTrips), [displayTrips, language]);
   const selectableDisplayTrips = displayTrips.filter(trip => !trip._shared);
   const selectedTrips = useMemo(() => Array.from(selected)
     .map(id => trips.find(trip => trip.id === id))
-    .filter(trip => trip && !trip._shared), [selected, trips]);
-  const hasActiveCategoryFilters = useMemo(() => trips.some(trip => !isTripVisibleByTransportFilters(trip, filters.hiddenCategories, settings)), [filters.hiddenCategories, settings, trips]);
+    .filter(trip => trip && !trip._shared), [selected, trips, language]);
+  const hasActiveCategoryFilters = useMemo(() => trips.some(trip => !isTripVisibleByTransportFilters(trip, filters.hiddenCategories, settings)), [filters.hiddenCategories, settings, trips, language]);
   const hasActiveFilters = Boolean(hasActiveCategoryFilters || filters.dateFrom || filters.dateTo);
 
   const toggleSelect = id => {
@@ -174,16 +184,16 @@ function TripList({
       <header className={`${showFilter ? 'app-scrollbar min-h-0 shrink overflow-y-auto overscroll-contain' : 'flex-shrink-0'} border-b border-app-separator/30 px-4 pb-4 pt-3 md:pt-4`}>
         <div className="mb-4 flex min-h-11 items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="truncate text-[24px] font-bold tracking-[-0.025em] text-app-fg">我的行程</h1>
-            <p className="text-[13px] text-app-secondary">{trips.length} 個行程項目</p>
+            <h1 className="truncate text-[24px] font-bold tracking-[-0.025em] text-app-fg">{t("我的行程")}</h1>
+            <p className="text-[13px] text-app-secondary">{trips.length} {t("個行程項目")}</p>
           </div>
 
           {selectMode ? (
-            <button type="button" onClick={cancelSelectMode} className="app-control px-3 text-sm font-semibold text-app-accent">完成</button>
+            <button type="button" onClick={cancelSelectMode} className="app-control px-3 text-sm font-semibold text-app-accent">{t("完成")}</button>
           ) : (
             <div className="flex items-center gap-1">
               <IconButton
-                label="篩選行程"
+                label={t("篩選行程")}
                 active={showFilter || hasActiveFilters}
                 onClick={() => setShowFilter(open => !open)}
               >
@@ -191,31 +201,43 @@ function TripList({
               </IconButton>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <IconButton label="更多行程操作">
+                  <IconButton label={t("更多行程操作")}>
                     <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
                   </IconButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-52 border-app-separator/40 bg-app-elevated p-1.5 text-app-fg">
-                  <DropdownMenuItem onSelect={() => setSelectMode(true)} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
-                    <CheckSquare />批量選取
+                  <DropdownMenuItem disabled={readOnly} onSelect={() => setSelectMode(true)} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
+                    <CheckSquare />{t("批量選取")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={onOpenTextImport} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
-                    <FileInput />文字匯入
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={onOpenDataPortal} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
-                    <Database />CSV 匯出／匯入
+                  <DropdownMenuItem disabled={readOnly} onSelect={onOpenDataPortal} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
+                    <Database />{t("CSV 匯出／匯入")}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator className="bg-app-separator/30" />
-                  <DropdownMenuItem onSelect={onOpenTrash} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
+                  <DropdownMenuItem disabled={readOnly} onSelect={onOpenTrash} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
                     <Trash2 />
-                    <span className="flex-1">垃圾桶</span>
+                    <span className="flex-1">{t("垃圾桶")}</span>
                     {trashedCount > 0 && <span className="rounded-full bg-app-danger/12 px-2 py-0.5 text-xs font-semibold text-app-danger">{trashedCount > 99 ? '99+' : trashedCount}</span>}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <IconButton label="新增行程" variant="primary" onClick={onAddTrip}>
-                <Plus className="h-5 w-5" aria-hidden="true" />
-              </IconButton>
+              <DropdownMenu open={addMenuOpen} onOpenChange={setAddMenuOpen}>
+                <DropdownMenuTrigger asChild>
+                  <IconButton label={t("新增行程")} variant="primary" disabled={readOnly}>
+                    <Plus className="h-5 w-5" aria-hidden="true" />
+                  </IconButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-52 border-app-separator/40 bg-app-elevated p-1.5 text-app-fg">
+                  <DropdownMenuItem disabled={readOnly} onSelect={onAddTrip} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
+                    <Pencil />{t("手動輸入")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={readOnly} onSelect={onOpenTextImport} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
+                    <FileInput />{t("從文字匯入")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={readOnly} onSelect={() => navigate('/rail')} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
+                    <TrainFront />{t("從列車搜尋匯入")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )}
         </div>
@@ -224,33 +246,37 @@ function TripList({
           <div className="mb-3 rounded-2xl border border-app-accent/20 bg-app-accent/10 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={toggleSelectAll} className="min-h-11 rounded-lg px-2 text-sm font-medium text-app-accent md:min-h-10">
-                {selectableDisplayTrips.length > 0 && selected.size === selectableDisplayTrips.length ? '取消全選' : '全選'}
+                {selectableDisplayTrips.length > 0 && selected.size === selectableDisplayTrips.length ? t("取消全選") : t("全選")}
               </button>
-              <span className="flex-1 text-[13px] text-app-secondary">已選 {selectedTrips.length} 筆</span>
+              <span className="flex-1 text-[13px] text-app-secondary">{t("已選")} {selectedTrips.length} {t("筆")}</span>
               <button
                 type="button"
                 onClick={() => setShowBatchEdit(true)}
-                disabled={deleting || selectedTrips.length === 0}
+                disabled={readOnly || deleting || selectedTrips.length === 0}
                 className="app-control min-w-0 gap-1.5 px-3 text-[13px] font-semibold text-app-accent disabled:opacity-40"
               >
-                <Pencil className="h-4 w-4" aria-hidden="true" />編輯
+                <Pencil className="h-4 w-4" aria-hidden="true" />{t("編輯")}
               </button>
               <button
                 type="button"
                 onClick={() => setShowDeleteConfirm(true)}
-                disabled={deleting || selectedTrips.length === 0}
+                disabled={readOnly || deleting || selectedTrips.length === 0}
                 className="app-control min-w-0 gap-1.5 px-3 text-[13px] font-semibold text-app-danger disabled:opacity-40"
               >
-                <Trash2 className="h-4 w-4" aria-hidden="true" />{deleting ? '移動中…' : '移到垃圾桶'}
+                <Trash2 className="h-4 w-4" aria-hidden="true" />{deleting ? t("移動中…") : t("移到垃圾桶")}
               </button>
             </div>
           </div>
         )}
 
-        {syncError && (
-          <div role="alert" className="mb-3 flex items-center gap-3 rounded-xl border border-app-danger/20 bg-app-danger/10 px-3 py-2.5 text-[12px] text-app-danger">
-            <span className="min-w-0 flex-1">{syncError}</span>
-            <button type="button" onClick={onRetry} className="min-h-11 flex-none rounded-lg px-2 font-semibold hover:bg-app-danger/10 md:min-h-9">重試</button>
+        {(dataStale || syncError) && (
+          <div role={syncError ? 'alert' : 'status'} data-testid="trip-sync-status" className="mb-3 flex items-center gap-2 rounded-xl border border-app-warning/30 bg-app-warning/10 px-3 py-2.5 text-[12px] text-app-fg">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{t("資料可能不是最新。")}</p>
+              <p className="mt-1 text-app-secondary">{syncError || (readOnly ? t("正在驗證帳戶，暫時只能瀏覽已儲存的資料。") : t("正在檢查更新。"))}</p>
+              {lastSyncedAt && <p className="mt-1 text-app-secondary">{t("上次同步：{0}", { 0: new Date(lastSyncedAt).toLocaleString(getLocale()) })}</p>}
+            </div>
+            <button type="button" onClick={onRetry} className="min-h-11 flex-none rounded-lg px-2 font-semibold text-app-accent hover:bg-app-accent/10 md:min-h-9">{t("重試")}</button>
           </div>
         )}
 
@@ -261,7 +287,7 @@ function TripList({
         {deleteProgress && (
           <div className="mb-3 space-y-2 rounded-xl border border-app-separator/30 bg-app-fg/[0.04] px-3 py-2.5" role="status">
             <div className="flex items-center justify-between text-[13px] text-app-secondary">
-              <span>移到垃圾桶</span>
+              <span>{t("移到垃圾桶")}</span>
               <span>{deleteProgress.current}/{deleteProgress.total}</span>
             </div>
             <Progress value={deleteProgress.total ? Math.round((deleteProgress.current / deleteProgress.total) * 100) : 0} className="bg-app-fg/10 [&>div]:bg-app-danger" />
@@ -269,24 +295,24 @@ function TripList({
         )}
 
         <SegmentedControl
-          label="行程檢視方式"
+          label={t("行程檢視方式")}
           value={activeMainTab}
           onChange={setActiveMainTab}
           options={[
-            { value: 'trips', label: '行程列表' },
-            { value: 'groups', label: '行程分組' },
+            { value: 'trips', label: t("行程列表") },
+            { value: 'groups', label: t("行程分組") },
           ]}
           className="mb-3"
         />
 
         {activeMainTab === 'trips' && (
           <SegmentedControl
-            label="行程時間"
+            label={t("行程時間")}
             value={showFuture ? 'future' : 'past'}
             onChange={value => onToggle(value === 'future')}
             options={[
-              { value: 'future', label: `未來 ${futureTrips.length}${futureTrips.length !== allFuture.length ? `/${allFuture.length}` : ''}` },
-              { value: 'past', label: `過去 ${pastTrips.length}${pastTrips.length !== allPast.length ? `/${allPast.length}` : ''}` },
+              { value: 'future', label: t("未來 {0}{1}", { 0: futureTrips.length, 1: futureTrips.length !== allFuture.length ? `/${allFuture.length}` : '' }) },
+              { value: 'past', label: t("過去 {0}{1}", { 0: pastTrips.length, 1: pastTrips.length !== allPast.length ? `/${allPast.length}` : '' }) },
             ]}
           />
         )}
@@ -305,14 +331,15 @@ function TripList({
               <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-fg/[0.06] text-app-tertiary">
                 <Plus className="h-5 w-5" aria-hidden="true" />
               </div>
-              <p className="text-[15px] font-semibold text-app-fg">{showFuture ? '沒有未來行程' : '沒有過去行程'}</p>
-              <p className="mt-1 max-w-60 text-[13px] text-app-secondary">{hasActiveFilters ? '目前的篩選條件沒有符合項目。' : '新增一段旅程後，它會顯示在這裡。'}</p>
+              <p className="text-[15px] font-semibold text-app-fg">{showFuture ? t("沒有未來行程") : t("沒有過去行程")}</p>
+              <p className="mt-1 max-w-60 text-[13px] text-app-secondary">{hasActiveFilters ? t("目前的篩選條件沒有符合項目。") : t("新增一段旅程後，它會顯示在這裡。")}</p>
               <button
                 type="button"
-                onClick={hasActiveFilters ? () => onFiltersChange(createEmptyFilters()) : onAddTrip}
+                onClick={hasActiveFilters ? () => onFiltersChange(createEmptyFilters()) : () => setAddMenuOpen(true)}
+                disabled={!hasActiveFilters && readOnly}
                 className="mt-3 min-h-11 rounded-xl px-4 text-sm font-semibold text-app-accent hover:bg-app-accent/10"
               >
-                {hasActiveFilters ? '清除篩選' : '新增行程'}
+                {hasActiveFilters ? t("清除篩選") : t("新增行程")}
               </button>
             </div>
           ) : (
@@ -334,7 +361,7 @@ function TripList({
                       type="button"
                       onClick={() => toggleSelect(trip.id)}
                       className="flex min-w-11 items-center justify-center text-app-tertiary hover:text-app-fg"
-                      aria-label={selected.has(trip.id) ? '取消選取行程' : '選取行程'}
+                      aria-label={selected.has(trip.id) ? t("取消選取行程") : t("選取行程")}
                     >
                       {selected.has(trip.id) ? <CheckSquare className="h-5 w-5 text-app-accent" /> : <Square className="h-5 w-5" />}
                     </button>
@@ -367,12 +394,12 @@ function TripList({
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>將 {selectedTrips.length} 筆行程移到垃圾桶？</AlertDialogTitle>
-            <AlertDialogDescription>這些行程會從列表、地圖與統計隱藏，之後仍可在垃圾桶還原。</AlertDialogDescription>
+            <AlertDialogTitle>{t("將")} {selectedTrips.length} {t("筆行程移到垃圾桶？")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("這些行程會從列表、地圖與統計隱藏，之後仍可在垃圾桶還原。")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteSelected} className="bg-app-danger text-white hover:bg-app-danger/90">移到垃圾桶</AlertDialogAction>
+            <AlertDialogCancel>{t("取消")}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteSelected} className="bg-app-danger text-white hover:bg-app-danger/90">{t("移到垃圾桶")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

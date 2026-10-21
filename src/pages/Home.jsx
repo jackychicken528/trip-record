@@ -1,5 +1,7 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import db from '@/api/localDb';
-import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { GripHorizontal, Maximize2 } from 'lucide-react';
@@ -12,6 +14,7 @@ import { filterActiveTrips, filterTrashedTrips, isTripTrashed } from '../lib/tra
 import TripDetail from '../components/TripDetail';
 import { getMapStyleForTheme, setTheme } from '../lib/theme';
 import { useTheme } from '../lib/ThemeContext';
+import { useAuth } from '../lib/AuthContext';
 import {
   clampPanelWidth,
   getMapViewportInsets,
@@ -59,7 +62,7 @@ function sharedPayloadVersion(payloads = []) {
 
 function makeSharedTrips(payloads) {
   return payloads.flatMap((payload) => {
-    const groupLabel = payload.share?.group_name || '共享行程';
+    const groupLabel = payload.share?.group_name || t("共享行程");
     const virtualGroupName = `shared:${payload.token}:${groupLabel}`;
     return filterActiveTrips(payload.trips || []).map((trip) => ({
       ...trip,
@@ -87,8 +90,19 @@ function decorateTripTransportIds(trip, settings) {
 }
 
 export default function Home() {
+  useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const { resolvedTheme } = useTheme();
+  const { user, isSessionVerified, checkUserAuth } = useAuth();
+  const [cacheReady, setCacheReady] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [syncClock, setSyncClock] = useState(Date.now);
+  const [syncState, setSyncState] = useState({ owned: false, shares: false, lastSyncedAt: null });
+  const snapshotRef = useRef({ owned: null, shares: null });
+  const syncErrors = useRef({ owned: '', shares: '' });
+  const mounted = useRef(true);
+  const updatingDurations = useRef(false);
+  const authRetryAt = useRef(Date.now());
   const { trackPendingSave } = useUnsavedChanges();
   const [trips, setTrips] = useState([]);
   const [trashedTrips, setTrashedTrips] = useState([]);
@@ -107,6 +121,13 @@ export default function Home() {
   const autoSaverRef = useRef(null);
   const applySavedTrip = useCallback(savedTrip => {
     dataRevisionRef.current += 1;
+    const owned = snapshotRef.current.owned;
+    if (owned) {
+      const exists = owned.trips.some(trip => trip.id === savedTrip.id);
+      const updated = { ...owned, trips: exists ? owned.trips.map(trip => trip.id === savedTrip.id ? { ...trip, ...savedTrip } : trip) : [...owned.trips, savedTrip] };
+      snapshotRef.current = { ...snapshotRef.current, owned: updated };
+      void db.cache.writeOwned(user.id, updated);
+    }
     if (isTripTrashed(savedTrip)) {
       setTrips(previous => previous.filter(trip => trip.id !== savedTrip.id));
       setTrashedTrips(previous => [...previous.filter(trip => trip.id !== savedTrip.id), savedTrip]);
@@ -118,16 +139,16 @@ export default function Home() {
       : [...previous, savedTrip]);
     setDetailTrip(previous => previous?.id === savedTrip.id ? { ...previous, ...savedTrip } : previous);
     setEditTrip(previous => previous?.id === savedTrip.id ? { ...previous, ...savedTrip } : previous);
-  }, []);
+  }, [user.id]);
   if (!autoSaverRef.current) {
     autoSaverRef.current = createTripAutoSaver((id, updates) => db.entities.Trip.update(id, updates), {
       onSaved: applySavedTrip,
       onError: (error, id) => {
-        toast.error(error.message || '行程修改未能儲存，請重試。', {
+        toast.error(error.message || t("行程修改未能儲存，請重試。"), {
           id: `trip-save-${id}`,
           duration: Infinity,
           action: {
-            label: '重試儲存',
+            label: t("重試儲存"),
             onClick: () => { trackPendingSave(autoSaverRef.current.retry(id)).then(() => toast.dismiss(`trip-save-${id}`)).catch(() => {}); },
           },
         });
@@ -153,6 +174,7 @@ export default function Home() {
   const startX = useRef(0);
   const startW = useRef(0);
   const panelRef = useRef(null);
+  const contentRef = useRef(null);
   const panelWidthRef = useRef(panelWidth);
   const settingsApplied = useRef(false);
   const loadingData = useRef(false);
@@ -170,7 +192,7 @@ export default function Home() {
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [mobilePanelMode, setMobilePanelMode] = useState('half');
-  const [viewportHeight, setViewportHeight] = useState(window.innerHeight);
+  const [contentHeight, setContentHeight] = useState(0);
   const [mobilePanelDragHeight, setMobilePanelDragHeight] = useState(null);
   const [mapResetSignal, setMapResetSignal] = useState(0);
   const mobilePanelDrag = useRef({ active: false, startY: 0, startHeight: 0, lastY: 0, lastTime: 0, velocity: 0, moved: false });
@@ -198,11 +220,22 @@ export default function Home() {
     const handler = () => {
       setIsMobile(window.innerWidth < 768);
       setViewportWidth(window.innerWidth);
-      setViewportHeight(window.innerHeight);
     };
     window.addEventListener('resize', handler);
     return () => window.removeEventListener('resize', handler);
   }, []);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    // The shell already excludes iOS safe areas and navigation. Observe it so
+    // inset changes also resize the panel without needing a window resize.
+    const updateHeight = () => setContentHeight(content.clientHeight);
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [loading]);
 
   useEffect(() => {
     panelWidthRef.current = panelWidth;
@@ -213,110 +246,166 @@ export default function Home() {
     setMapStyle(getMapStyleForTheme(resolvedTheme));
   }, [resolvedTheme]);
 
-  const loadData = useCallback(async () => {
-    if (loadingData.current || autoSaverRef.current.isPending()) return;
-    loadingData.current = true;
-    const revision = dataRevisionRef.current;
-    try {
-      setLoadError('');
-      const [tripsData, settingsData] = await Promise.all([
-        db.entities.Trip.list('-date'),
-        db.entities.TripSettings.list('-created_date', 1),
-      ]);
-      const sharePayloads = await db.shares.listJoinedSharePayloads();
-      const activeSettings = settingsData[0] || null;
-      let ownedTrips = filterActiveTrips(tripsData);
-      // Auto-calculate missing durations (sequential, max 10 per load to avoid rate limits)
-      const toUpdate = ownedTrips.filter(t =>
-        !t.duration_minutes && t.departure_time && t.arrival_time
-      ).slice(0, 10);
-      if (toUpdate.length > 0) {
-        for (const t of toUpdate) {
-          if (revision !== dataRevisionRef.current || autoSaverRef.current.isPending()) return;
-          const mins = calcDurationMinutes(
-            t.departure_time, t.departure_tz_offset,
-            t.arrival_time, t.arrival_day_offset, t.arrival_tz_offset
-        );
-          if (mins) await db.entities.Trip.update(t.id, { duration_minutes: mins });
+  const applySnapshot = useCallback((owned, shared, part = 'all') => {
+    if (!owned) return;
+    const activeSettings = owned.settings;
+    const ownedTrips = filterActiveTrips(owned.trips);
+    const sharePayloads = shared?.payloads || [];
+    const sharedTrips = makeSharedTrips(sharePayloads);
+    const nextTrips = [
+      ...ownedTrips.map(trip => decorateTripTransportIds(trip, activeSettings)),
+      ...sharedTrips.map(trip => decorateTripTransportIds(trip, activeSettings)),
+    ];
+    const nextTrashedTrips = filterTrashedTrips(owned.trips)
+      .map(trip => decorateTripTransportIds(trip, activeSettings));
+    const nextSettingsVersion = recordVersion(activeSettings);
+    const nextTripsVersion = `${recordsVersion(ownedTrips)}::${recordsVersion(sharedTrips)}::${sharedPayloadVersion(sharePayloads)}::${nextSettingsVersion}`;
+    const nextTrashedVersion = recordsVersion(nextTrashedTrips);
+
+    // Polling still detects edits made in another tab, but unchanged records
+    // keep their existing references so Leaflet and the list do not redraw.
+    if (nextTripsVersion !== tripVersionRef.current) {
+      tripVersionRef.current = nextTripsVersion;
+      setTrips(previous => part === 'shares'
+        ? [...previous.filter(trip => !trip._shared), ...nextTrips.filter(trip => trip._shared)]
+        : nextTrips);
+      setDetailTrip(prev => {
+        if (!prev) return prev;
+        if (part === 'shares' && !prev._shared) return prev;
+        return nextTrips.find(t => t.id === prev.id) || null;
+      });
+      setEditTrip(prev => {
+        if (!prev) return prev;
+        if (part === 'shares') return prev;
+        const synced = nextTrips.find(t => t.id === prev.id);
+        if (!synced) {
+          setShowForm(false);
+          return null;
         }
-        const refreshedTrips = await db.entities.Trip.list('-date');
-        ownedTrips = filterActiveTrips(refreshedTrips);
-      }
-      const sharedTrips = makeSharedTrips(sharePayloads);
-      const nextTrips = [
-        ...ownedTrips.map(trip => decorateTripTransportIds(trip, activeSettings)),
-        ...sharedTrips.map(trip => decorateTripTransportIds(trip, activeSettings)),
-      ];
-      const nextTrashedTrips = filterTrashedTrips(tripsData)
-        .map(trip => decorateTripTransportIds(trip, activeSettings));
-      const nextSettingsVersion = recordVersion(activeSettings);
-      const nextTripsVersion = `${recordsVersion(ownedTrips)}::${recordsVersion(sharedTrips)}::${sharedPayloadVersion(sharePayloads)}::${nextSettingsVersion}`;
-      const nextTrashedVersion = recordsVersion(nextTrashedTrips);
-
-      // A poll started before an edit must not replace a newer saved value.
-      if (revision !== dataRevisionRef.current) return;
-
-      // Polling still detects edits made in another tab, but unchanged records
-      // keep their existing references so Leaflet and the list do not redraw.
-      if (nextTripsVersion !== tripVersionRef.current) {
-        tripVersionRef.current = nextTripsVersion;
-        setTrips(nextTrips);
-        setDetailTrip(prev => {
-          if (!prev) return prev;
-          return nextTrips.find(t => t.id === prev.id) || null;
-        });
-        setEditTrip(prev => {
-          if (!prev) return prev;
-          const synced = nextTrips.find(t => t.id === prev.id);
-          if (!synced) {
-            setShowForm(false);
-            return null;
-          }
-          return synced;
-        });
-      }
-      if (nextTrashedVersion !== trashedVersionRef.current) {
-        trashedVersionRef.current = nextTrashedVersion;
-        setTrashedTrips(nextTrashedTrips);
-      }
-
-      if (nextSettingsVersion !== settingsVersionRef.current) {
-        settingsVersionRef.current = nextSettingsVersion;
-        setSettings(activeSettings);
-        const s = activeSettings;
-        // Apply saved theme once; repeated server syncs should not reset a user's temporary map picker choice.
-        if (s && !settingsApplied.current) {
-          settingsApplied.current = true;
-          if (s.theme) {
-            setTheme(s.theme);
-          }
-        }
-      }
-    } catch (error) {
-      console.error('Failed to sync trip data:', error);
-      setLoadError(error.message || '暫時無法同步行程資料。');
-    } finally {
-      loadingData.current = false;
-      setLoading(false);
+        return synced;
+      });
     }
+    if (part !== 'shares' && nextTrashedVersion !== trashedVersionRef.current) {
+      trashedVersionRef.current = nextTrashedVersion;
+      setTrashedTrips(nextTrashedTrips);
+    }
+
+    if (part !== 'shares' && nextSettingsVersion !== settingsVersionRef.current) {
+      settingsVersionRef.current = nextSettingsVersion;
+      setSettings(activeSettings);
+      const s = activeSettings;
+      // Apply saved theme once; repeated server syncs should not reset a user's temporary map picker choice.
+      if (s && !settingsApplied.current) {
+        settingsApplied.current = true;
+        if (s.theme) {
+          setTheme(s.theme);
+        }
+      }
+    }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
-    loadData();
+    mounted.current = true;
+    let cancelled = false;
+    const revision = dataRevisionRef.current;
+    db.cache.readHome(user.id).then(snapshot => {
+      if (cancelled || revision !== dataRevisionRef.current) return;
+      snapshotRef.current = snapshot;
+      applySnapshot(snapshot.owned, snapshot.shares);
+      setSyncState({ owned: false, shares: false, lastSyncedAt: snapshot.owned?.syncedAt || null });
+    }).finally(() => { if (!cancelled) setCacheReady(true); });
+    return () => { cancelled = true; mounted.current = false; };
+  }, [user.id, applySnapshot]);
 
+  const loadData = useCallback(async () => {
+    if (!cacheReady || !isSessionVerified || !navigator.onLine || loadingData.current || autoSaverRef.current.isPending()) return;
+    loadingData.current = true;
+    const revision = dataRevisionRef.current;
+    const loadPart = async (part, request) => {
+      try {
+        const data = await request();
+        if (!mounted.current || revision !== dataRevisionRef.current) return;
+        snapshotRef.current = { ...snapshotRef.current, [part]: data };
+        syncErrors.current[part] = '';
+        setLoadError(Object.values(syncErrors.current).filter(Boolean).join(' '));
+        applySnapshot(snapshotRef.current.owned, snapshotRef.current.shares, part);
+        const times = [snapshotRef.current.owned?.syncedAt, snapshotRef.current.shares?.syncedAt].filter(Boolean);
+        setSyncState(previous => ({ ...previous, [part]: true, lastSyncedAt: Math.min(...times) }));
+        setSyncClock(Date.now());
+        if (part === 'owned') void db.cache.writeOwned(user.id, data);
+        else void db.cache.writeShares(user.id, data);
+
+        // Maintenance must not hold up the first render. Let the next poll
+        // collect these updates, preserving the existing edit revision guard.
+        if (part === 'owned' && !updatingDurations.current) {
+          const missing = filterActiveTrips(data.trips).filter(trip => !trip.duration_minutes && trip.departure_time && trip.arrival_time).slice(0, 10);
+          updatingDurations.current = true;
+          void (async () => {
+            try {
+              for (const trip of missing) {
+                if (!mounted.current || revision !== dataRevisionRef.current || autoSaverRef.current.isPending()) break;
+                const minutes = calcDurationMinutes(trip.departure_time, trip.departure_tz_offset, trip.arrival_time, trip.arrival_day_offset, trip.arrival_tz_offset);
+                if (minutes) await db.entities.Trip.update(trip.id, { duration_minutes: minutes });
+              }
+            } catch (error) { console.warn('Could not update trip durations:', error); }
+            finally { updatingDurations.current = false; }
+          })();
+        }
+      } catch (error) {
+        if (!mounted.current || revision !== dataRevisionRef.current) return;
+        syncErrors.current[part] = part === 'shares' ? t("無法更新共享行程。") : t("暫時無法同步行程資料。");
+        setLoadError(Object.values(syncErrors.current).filter(Boolean).join(' '));
+        setSyncState(previous => ({ ...previous, [part]: false }));
+        if (error.status === 401 || error.status === 403) void checkUserAuth();
+      }
+    };
+    try {
+      await Promise.all([loadPart('owned', () => db.home.listOwned()), loadPart('shares', () => db.home.listShares())]);
+    } finally {
+      loadingData.current = false;
+      if (mounted.current) setLoading(false);
+    }
+  }, [applySnapshot, cacheReady, checkUserAuth, isSessionVerified, user.id]);
+
+  useEffect(() => {
+    if (cacheReady && !isSessionVerified) setLoading(false);
+    loadData();
     const syncVisibleData = () => {
-      if (!document.hidden) loadData();
+      if (document.hidden) return;
+      setSyncClock(Date.now());
+      if (!isSessionVerified && navigator.onLine && Date.now() - authRetryAt.current > 15000) {
+        authRetryAt.current = Date.now();
+        void checkUserAuth();
+      } else loadData();
+    };
+    const updateConnection = () => {
+      setOnline(navigator.onLine);
+      setSyncClock(Date.now());
+      if (navigator.onLine && !isSessionVerified) void checkUserAuth();
+      else syncVisibleData();
     };
     const interval = window.setInterval(syncVisibleData, 3000);
     window.addEventListener('focus', syncVisibleData);
+    window.addEventListener('online', updateConnection);
+    window.addEventListener('offline', updateConnection);
     document.addEventListener('visibilitychange', syncVisibleData);
-
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('focus', syncVisibleData);
+      window.removeEventListener('online', updateConnection);
+      window.removeEventListener('offline', updateConnection);
       document.removeEventListener('visibilitychange', syncVisibleData);
     };
-  }, [loadData]);
+  }, [cacheReady, checkUserAuth, isSessionVerified, loadData]);
+
+  const retrySync = useCallback(() => {
+    if (!isSessionVerified) void checkUserAuth();
+    else void loadData();
+  }, [checkUserAuth, isSessionVerified, loadData]);
+  const readOnly = !isSessionVerified || !online;
+  const dataStale = !online || !isSessionVerified || !syncState.owned || !syncState.shares
+    || !syncState.lastSyncedAt || syncClock - syncState.lastSyncedAt > 30000;
 
   const handleMouseDown = useCallback((e) => {
     dragging.current = true;
@@ -341,21 +430,21 @@ export default function Home() {
     window.addEventListener('mouseup', onUp);
   }, [panelWidth]);
 
-  const mobilePanelHeights = getMobilePanelHeights(viewportHeight, 62);
+  const mobilePanelHeights = getMobilePanelHeights(contentHeight);
   const mobilePanelHeight = mobilePanelDragHeight ?? mobilePanelHeights[mobilePanelMode];
 
   const handleMobilePanelPointerDown = useCallback((e) => {
     if (!isMobile) return;
+    const startHeight = getMobilePanelHeights(contentRef.current.clientHeight)[mobilePanelMode];
     mobilePanelDrag.current = {
       active: true,
       startY: e.clientY,
-      startHeight: getMobilePanelHeights(window.innerHeight, 62)[mobilePanelMode],
+      startHeight,
       lastY: e.clientY,
       lastTime: performance.now(),
       velocity: 0,
       moved: false,
     };
-    const startHeight = getMobilePanelHeights(window.innerHeight, 62)[mobilePanelMode];
     setMobilePanelDragHeight(startHeight);
     panelRef.current?.style.setProperty('height', `${startHeight}px`);
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -364,7 +453,7 @@ export default function Home() {
   const handleMobilePanelPointerMove = useCallback((e) => {
     if (!mobilePanelDrag.current.active) return;
     const dragState = mobilePanelDrag.current;
-    const heights = getMobilePanelHeights(window.innerHeight, 62);
+    const heights = getMobilePanelHeights(contentRef.current.clientHeight);
     const nextHeight = Math.min(heights.full, Math.max(heights.hidden, dragState.startHeight + (dragState.startY - e.clientY)));
     const now = performance.now();
     const elapsed = Math.max(1, now - dragState.lastTime);
@@ -379,7 +468,7 @@ export default function Home() {
     if (!mobilePanelDrag.current.active) return;
     const dragState = mobilePanelDrag.current;
     dragState.active = false;
-    const heights = getMobilePanelHeights(window.innerHeight, 62);
+    const heights = getMobilePanelHeights(contentRef.current.clientHeight);
     if (!dragState.moved) {
       setMobilePanelMode(current => current === 'hidden' ? 'half' : current === 'half' ? 'full' : 'half');
       setMobilePanelDragHeight(null);
@@ -389,8 +478,7 @@ export default function Home() {
     setMobilePanelMode(resolveMobilePanelSnap({
       height: nextHeight,
       velocity: dragState.velocity,
-      viewportHeight: window.innerHeight,
-      tabBarHeight: 62,
+      viewportHeight: contentRef.current.clientHeight,
     }));
     setMobilePanelDragHeight(null);
   }, []);
@@ -418,7 +506,7 @@ export default function Home() {
       handleTripClick(trip);
       setShowFuture(isFutureTrip(trip));
       if (isMobile) setMobilePanelMode('half');
-    } else toast.error('此行程不存在或已移至垃圾桶。');
+    } else toast.error(t("此行程不存在或已移至垃圾桶。"));
     const next = new URLSearchParams(searchParams);
     next.delete('trip');
     setSearchParams(next, { replace: true });
@@ -461,7 +549,7 @@ export default function Home() {
   }, []);
   const copiedDetailTrip = useCallback((copiedTrip, sourceId) => {
     applySavedTrip(copiedTrip);
-    toast.success('已複製行程，可直接修改副本。');
+    toast.success(t("已複製行程，可直接修改副本。"));
     const selection = inspectorSelectionRef.current;
     if (selection.showForm || selection.detailTrip?.id !== sourceId) return;
     setShowFuture(isFutureTrip(copiedTrip));
@@ -473,6 +561,23 @@ export default function Home() {
     setDetailTrip(null);
     loadData();
   }, [loadData]);
+  const savedRailTrips = useCallback((result, sourceId) => {
+    dataRevisionRef.current += 1;
+    const removed = new Set(result.trashedTripIds);
+    const saved = new Set(result.trips.map(trip => trip.id));
+    setTrips(previous => [...previous.filter(trip => !removed.has(trip.id) && !saved.has(trip.id)), ...result.trips]);
+    setTrashedTrips(previous => [...previous, ...trips.filter(trip => removed.has(trip.id))
+      .map(trip => ({ ...trip, trashed_at: result.journey.updated_date, updated_date: result.journey.updated_date }))]);
+    const source = trips.find(trip => trip.id === sourceId);
+    const selected = result.trips.find(trip => trip.id === sourceId)
+      || result.trips.find(trip => source?.departure_station_id && source?.arrival_station_id
+        ? trip.departure_station_id === source.departure_station_id && trip.arrival_station_id === source.arrival_station_id
+        : trip.departure_station === source?.departure_station && trip.arrival_station === source?.arrival_station)
+      || result.trips[0];
+    setShowFuture(isFutureTrip(selected));
+    setDetailTrip(selected);
+    toast.success(t("已更新列車行程。"));
+  }, [trips]);
   const importedText = useCallback(() => {
     setShowTextImport(false);
     loadData();
@@ -496,7 +601,7 @@ export default function Home() {
   }), [inspectorAdjacent, inspectorWidth, isMobile, mobilePanelHeight, panelWidth]);
 
   if (loading) {
-    return <LoadingState label="正在整理你的行程…" />;
+    return <LoadingState label={t("正在整理你的行程…")} />;
   }
 
   const shellStyle = /** @type {import('react').CSSProperties} */ ({
@@ -504,7 +609,7 @@ export default function Home() {
   });
   const panelStyle = /** @type {import('react').CSSProperties} */ ({
     ...(isMobile
-      ? { height: `${mobilePanelHeight}px` }
+      ? { height: `${mobilePanelHeight}px`, maxHeight: 'calc(100% - 12px)' }
       : { width: `${panelWidth}px`, height: '100%' }),
     transition: dragging.current || mobilePanelDragHeight !== null
       ? 'none'
@@ -512,7 +617,7 @@ export default function Home() {
   });
 
   return (
-    <div className="absolute inset-0 overflow-hidden bg-app-bg" style={shellStyle}>
+    <div ref={contentRef} className="absolute inset-0 overflow-hidden bg-app-bg" style={shellStyle}>
       {/* Map — always rendered so Leaflet can initialize correctly; panel covers it on mobile */}
       <div className="absolute inset-0 z-0">
         <TripMap
@@ -529,10 +634,10 @@ export default function Home() {
       {/* Map controls top-right */}
       <div
         className="app-glass absolute right-3 top-3 z-30 flex gap-0.5 rounded-2xl p-1 shadow-lg sm:right-4 sm:top-4"
-        aria-label="地圖控制"
+        aria-label={t("地圖控制")}
       >
         <MapStylePicker value={mapStyle} onChange={setMapStyle} />
-        <IconButton label="縮放至全部行程" onClick={handleFitAllTrips}>
+        <IconButton label={t("縮放至全部行程")} onClick={handleFitAllTrips}>
           <Maximize2 className="h-[18px] w-[18px]" aria-hidden="true" />
         </IconButton>
       </div>
@@ -540,7 +645,7 @@ export default function Home() {
       {/* Trip list panel */}
       <section
         ref={panelRef}
-        aria-label="行程列表"
+        aria-label={t("行程列表")}
         className="app-glass absolute bottom-0 left-0 right-0 z-20 flex flex-col overflow-visible rounded-t-[22px] border-x-0 border-b-0 md:inset-y-0 md:right-auto md:rounded-none md:border-y-0 md:border-l-0 md:bg-app-panel"
         style={panelStyle}
       >
@@ -551,7 +656,7 @@ export default function Home() {
           onPointerUp={handleMobilePanelPointerUp}
           onPointerCancel={handleMobilePanelPointerUp}
           className="flex h-11 flex-shrink-0 touch-none items-center justify-center text-app-tertiary md:hidden"
-          aria-label="拖曳或點按調整行程列表高度"
+          aria-label={t("拖曳或點按調整行程列表高度")}
           aria-expanded={mobilePanelMode === 'full'}
         >
           <GripHorizontal className="h-5 w-8" aria-hidden="true" />
@@ -566,14 +671,14 @@ export default function Home() {
             }
           }}
           role="separator"
-          aria-label="調整行程列表寬度"
+          aria-label={t("調整行程列表寬度")}
           aria-orientation="vertical"
           aria-valuemin={340}
           aria-valuemax={520}
           aria-valuenow={Math.round(panelWidth)}
           tabIndex={0}
           className="group absolute bottom-0 left-full top-0 z-30 hidden w-3 cursor-col-resize items-center justify-center md:flex"
-          title="拖曳調整列表寬度"
+          title={t("拖曳調整列表寬度")}
         >
           <div className="h-14 w-1 rounded-full bg-app-separator/50 transition-colors group-hover:bg-app-accent/80 group-focus:bg-app-accent/80" />
         </div>
@@ -597,8 +702,11 @@ export default function Home() {
             onOpenTextImport={openTextImport}
             onOpenDataPortal={openDataPortal}
             focusedTripId={detailTrip?.id || editTrip?.id || null}
-            syncError={loadError}
-            onRetry={loadData}
+            syncError={loadError || (!online ? t("目前離線，顯示裝置儲存的資料。") : '')}
+            dataStale={dataStale}
+            lastSyncedAt={syncState.lastSyncedAt}
+            readOnly={readOnly}
+            onRetry={retrySync}
           />
         </div>
       </section>
@@ -607,7 +715,7 @@ export default function Home() {
           <aside
             key={showForm ? `form-${editTrip?.id || 'new'}` : `detail-${detailTrip?.id}`}
             className="absolute inset-0 z-40 overflow-hidden bg-app-panel shadow-2xl md:bottom-0 md:left-[var(--trip-panel-width)] md:right-0 md:top-0 xl:bottom-3 xl:left-[calc(var(--trip-panel-width)+12px)] xl:right-auto xl:top-3 xl:w-[520px] xl:rounded-2xl xl:border xl:border-app-separator/35"
-            aria-label={showForm ? (editTrip ? '編輯行程' : '新增行程') : '行程詳情'}
+            aria-label={showForm ? (editTrip ? t("編輯行程") : t("新增行程")) : t("行程詳情")}
           >
             {detailTrip && !showForm && (
               <TripDetail
@@ -617,11 +725,13 @@ export default function Home() {
                 onEdit={editDetailTrip}
                 onDelete={deleteDetailTrip}
                 onCopied={copiedDetailTrip}
+                onRailSaved={savedRailTrips}
+                readOnly={readOnly}
                 inline
               />
             )}
             {showForm && (
-              <Suspense fallback={<LoadingState label="正在載入表單…" />}>
+              <Suspense fallback={<LoadingState label={t("正在載入表單…")} />}>
                 <TripForm
                   trip={editTrip}
                   settings={settings}

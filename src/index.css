@@ -215,6 +215,10 @@
     background: rgb(var(--app-bg));
   }
 
+  :root:lang(ja) {
+    --font-system: ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif;
+  }
+
   .app-page {
     position: absolute;
     inset: 0;

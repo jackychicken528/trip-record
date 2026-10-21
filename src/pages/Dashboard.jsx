@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { t, categoryLabel, getLocale } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import db from '@/api/localDb';
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
@@ -70,13 +72,13 @@ const TYPE_COLORS = [
   '#a89778',
   '#899bca',
 ];
-const number = (value) => Math.round(value || 0).toLocaleString('zh-Hant');
+const number = (value) => Math.round(value || 0).toLocaleString(getLocale());
 const km = (value) => `${number(value)} km`;
 const money = (value, currency) =>
-  `${currency} ${Number(value || 0).toLocaleString('zh-Hant', { maximumFractionDigits: 2 })}`;
+  `${currency} ${Number(value || 0).toLocaleString(getLocale(), { maximumFractionDigits: 2 })}`;
 const duration = (value) => {
   const minutes = Math.round(value || 0);
-  return `${Math.floor(minutes / 60).toLocaleString('zh-Hant')} 小時 ${minutes % 60} 分`;
+  return t("{0} 小時 {1} 分", { 0: Math.floor(minutes / 60).toLocaleString(getLocale()), 1: minutes % 60 });
 };
 const dateLabel = (value) => {
   const date = new Date(value);
@@ -105,6 +107,7 @@ function Section({
   className = '',
   action,
 }) {
+  useLanguage();
   return (
     <section className={`passport-section ${className}`}>
       <header className="passport-section-heading">
@@ -125,8 +128,9 @@ function Section({
 }
 
 function Segments({ label, value, onChange, options }) {
+  useLanguage();
   return (
-    <div className="passport-segments" role="group" aria-label={label}>
+    <div className="passport-segments" role="group" aria-label={t(label)}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -134,21 +138,23 @@ function Segments({ label, value, onChange, options }) {
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
         >
-          {option.label}
+          {t(option.label)}
         </button>
       ))}
     </div>
   );
 }
 
-function Empty({ children = '此期間尚無資料' }) {
+function Empty({ children = t("此期間尚無資料") }) {
+  useLanguage();
   return <p className="passport-empty">{children}</p>;
 }
 
 function Metric({ label, value, detail }) {
+  useLanguage();
   return (
     <div className="passport-metric">
-      <dt>{label}</dt>
+      <dt>{t(label)}</dt>
       <dd>{value}</dd>
       {detail && <p>{detail}</p>}
     </div>
@@ -164,12 +170,13 @@ function Ranking({
   renderMeta,
   initialLimit = 5,
 }) {
+  useLanguage();
   const [expanded, setExpanded] = useState(false);
   const max = Math.max(...rows.map((row) => row[valueKey]), 1);
   if (!rows.length) return <Empty />;
   return (
     <div className="passport-ranking">
-      <ol aria-label={label}>
+      <ol aria-label={t(label)}>
         {(expanded ? rows : rows.slice(0, initialLimit)).map((row, index) => (
           <li
             key={`${row.country || row.mainCategoryId || row.route || row.name}-${index}`}
@@ -179,7 +186,7 @@ function Ranking({
             )}
             <div className="passport-ranking-body">
               <div className="passport-ranking-line">
-                <span>{row.label || row.name || row.route}</span>
+                <span>{row.label || (row.mainCategoryId ? categoryLabel(row.name) : row.name) || row.route}</span>
                 <strong>{formatValue(row[valueKey])}</strong>
               </div>
               {renderMeta && (
@@ -204,7 +211,7 @@ function Ranking({
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? '收起' : `查看全部 ${rows.length} 項`}
+          {expanded ? t("收起") : t("查看全部 {0} 項", { 0: rows.length })}
           <ChevronDown
             size={15}
             className={expanded ? 'rotate-180' : ''}
@@ -217,21 +224,22 @@ function Ranking({
 }
 
 function TransportTypeSelect({ label, value, onChange, types }) {
+  useLanguage();
   return (
     <div className="passport-type-filter">
-      <span>統計類型</span>
+      <span>{t("統計類型")}</span>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger
-          aria-label={label}
+          aria-label={t(label)}
           className="passport-type-select h-11 md:h-11 text-[13px] md:text-[13px]"
         >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">全部交通類型</SelectItem>
+          <SelectItem value="all">{t("全部交通類型")}</SelectItem>
           {types.map((type) => (
             <SelectItem key={type.id} value={type.id}>
-              {type.name}
+              {categoryLabel(type)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -241,9 +249,10 @@ function TransportTypeSelect({ label, value, onChange, types }) {
 }
 
 function TripRecord({ label, trip, time = false }) {
+  useLanguage();
   return (
     <div className="passport-flight-record">
-      <p className="passport-note">{label}</p>
+      <p className="passport-note">{t(label)}</p>
       {trip ? (
         <div className="flex items-center gap-3">
           <span className="passport-record-icon">
@@ -263,13 +272,14 @@ function TripRecord({ label, trip, time = false }) {
           </strong>
         </div>
       ) : (
-        <p className="passport-note mt-2">尚無紀錄</p>
+        <p className="passport-note mt-2">{t("尚無紀錄")}</p>
       )}
     </div>
   );
 }
 
 export default function Dashboard() {
+  const { language } = useLanguage();
   const [trips, setTrips] = useState([]);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -291,9 +301,9 @@ export default function Dashboard() {
   const today = format(new Date(), 'yyyy-MM-dd');
   const periodError =
     dateFrom > today || dateTo > today
-      ? '請選擇今天或以前的日期。'
+      ? t("請選擇今天或以前的日期。")
       : dateFrom && dateTo && dateFrom > dateTo
-        ? '結束日期不能早於開始日期。'
+        ? t("結束日期不能早於開始日期。")
         : '';
 
   useEffect(() => {
@@ -311,7 +321,7 @@ export default function Dashboard() {
           setSettings(preferences[0] || null);
         }
       } catch (error) {
-        if (!cancelled) setLoadError(error.message || '資料載入失敗');
+        if (!cancelled) setLoadError(error.message || t("資料載入失敗"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -330,7 +340,7 @@ export default function Dashboard() {
         dateTo,
         settings,
       }),
-    [trips, today, dateFrom, dateTo, periodError, settings],
+    [trips, today, dateFrom, dateTo, periodError, settings, language],
   );
   const baseCurrency = settings?.base_currency || 'JPY';
   const timeHighlights = useMemo(
@@ -339,7 +349,7 @@ export default function Dashboard() {
         mainCategoryId: timeType,
         settings,
       }),
-    [stats.trips, timeType, settings],
+    [stats.trips, timeType, settings, language],
   );
   const distanceHighlights = useMemo(
     () =>
@@ -347,7 +357,7 @@ export default function Dashboard() {
         mainCategoryId: distanceType,
         settings,
       }),
-    [stats.trips, distanceType, settings],
+    [stats.trips, distanceType, settings, language],
   );
   const transportTypes = useMemo(() => {
     const types = getTransportTypes(settings).filter(
@@ -362,7 +372,7 @@ export default function Dashboard() {
       }
     }
     return types;
-  }, [settings, stats.categoryData]);
+  }, [settings, stats.categoryData, language]);
   const years = useMemo(
     () =>
       [
@@ -375,7 +385,7 @@ export default function Dashboard() {
       ]
         .sort()
         .reverse(),
-    [trips, today],
+    [trips, today, language],
   );
 
   useEffect(() => {
@@ -393,7 +403,7 @@ export default function Dashboard() {
         if (!cancelled) setFareStats(result);
       })
       .catch(() => {
-        if (!cancelled) setFareError('暫時無法換算花費，請稍後再試。');
+        if (!cancelled) setFareError(t("暫時無法換算花費，請稍後再試。"));
       })
       .finally(() => {
         if (!cancelled) setFareLoading(false);
@@ -403,15 +413,15 @@ export default function Dashboard() {
     };
   }, [stats.trips, baseCurrency, loading, fareRetry, settings]);
 
-  if (loading) return <LoadingState label="正在整理你的旅行護照…" />;
+  if (loading) return <LoadingState label={t("正在整理你的旅行護照…")} />;
   if (loadError)
     return (
       <div className="app-page p-6">
         <div className="app-surface mx-auto max-w-xl p-8 text-center">
-          <h1 className="text-2xl font-bold">無法載入統計資料</h1>
-          <p className="my-4 text-app-secondary">{loadError}</p>
+          <h1 className="text-2xl font-bold">{t("無法載入統計資料")}</h1>
+          <p className="my-4 text-app-secondary">{t(loadError)}</p>
           <Button onClick={() => setRetrySignal((value) => value + 1)}>
-            重新載入
+            {t("重新載入")}
           </Button>
         </div>
       </div>
@@ -421,8 +431,8 @@ export default function Dashboard() {
     !customPeriod && dateFrom && dateTo ? dateFrom.slice(0, 4) : '';
   const periodLabel =
     dateFrom || dateTo
-      ? `${dateFrom || '最早紀錄'} — ${dateTo || today}`
-      : '全部旅程';
+      ? `${dateFrom || t("最早紀錄")} — ${dateTo || today}`
+      : t("全部旅程");
   const categories = stats.categoryData.map((row, index) => ({
     ...row,
     color: TYPE_COLORS[index % TYPE_COLORS.length],
@@ -440,8 +450,8 @@ export default function Dashboard() {
     timeMetric === 'km'
       ? km(value)
       : timeMetric === 'hours'
-        ? `${Number(Number(value).toFixed(1)).toLocaleString()} 小時`
-        : `${number(value)} 筆`;
+        ? t("{0} 小時", { 0: Number(Number(value).toFixed(1)).toLocaleString(getLocale()) })
+        : t("{0} 筆", { 0: number(value) });
   const hasFareTotal =
     fareStats &&
     (fareStats.includedCount > 0 || !fareStats.conversionFailedCount);
@@ -468,27 +478,27 @@ export default function Dashboard() {
       <div className="passport-container">
         <header className="passport-header">
           <div>
-            <p className="passport-eyebrow">TRIP RECORD · 你的旅行足跡</p>
+            <p className="passport-eyebrow">{t("TRIP RECORD · 你的旅行足跡")}</p>
             <h1>
-              旅行護照
+              {t("旅行護照")}
               <span className="passport-title-dot" />
             </h1>
-            <p className="passport-note">每一段旅程，都值得被記住。</p>
+            <p className="passport-note">{t("每一段旅程，都值得被記住。")}</p>
           </div>
           <div className="passport-header-badge">
             <Compass size={17} aria-hidden="true" />
-            <span>探索世界的每一步</span>
+            <span>{t("探索世界的每一步")}</span>
           </div>
         </header>
 
-        <nav className="passport-periods" aria-label="統計期間">
+        <nav className="passport-periods" aria-label={t("統計期間")}>
           <div className="passport-year-tabs">
             <button
               type="button"
               aria-pressed={!dateFrom && !dateTo && !customPeriod}
               onClick={() => chooseYear('')}
             >
-              全部期間
+              {t("全部期間")}
             </button>
             {years.map((year) => (
               <button
@@ -509,13 +519,13 @@ export default function Dashboard() {
             onClick={() => setCustomPeriod((value) => !value)}
           >
             <CalendarDays size={16} aria-hidden="true" />
-            自訂期間
+            {t("自訂期間")}
           </button>
         </nav>
         {customPeriod && (
           <div id="passport-custom-dates" className="passport-date-fields">
             <label>
-              開始日期
+              {t("開始日期")}
               <Input
                 type="date"
                 value={dateFrom}
@@ -529,7 +539,7 @@ export default function Dashboard() {
               —
             </span>
             <label>
-              結束日期
+              {t("結束日期")}
               <Input
                 type="date"
                 value={dateTo}
@@ -541,7 +551,7 @@ export default function Dashboard() {
               />
             </label>
             <Button variant="ghost" onClick={() => chooseYear('')}>
-              重設期間
+              {t("重設期間")}
             </Button>
           </div>
         )}
@@ -551,17 +561,17 @@ export default function Dashboard() {
           role="status"
         >
           {periodError ||
-            `${periodLabel} · ${number(stats.totalTrips)} 筆行程 · 統計至 ${today}`}
+            t("{0} · {1} 筆行程 · 統計至 {2}", { 0: periodLabel, 1: number(stats.totalTrips), 2: today })}
         </p>
 
-        <section className="passport-cover" aria-label="旅行護照摘要">
+        <section className="passport-cover" aria-label={t("旅行護照摘要")}>
           <div className="passport-map-panel">
             <div className="passport-map-heading">
               <span>
                 <Globe2 size={15} aria-hidden="true" />
-                世界足跡
+                {t("世界足跡")}
               </span>
-              <span>{stats.visitedCountries.size} 個國家與地區</span>
+              <span>{stats.visitedCountries.size} {t("個國家與地區")}</span>
             </div>
             <VisitedCountryMap
               visitedCountries={stats.visitedCountries}
@@ -569,7 +579,7 @@ export default function Dashboard() {
               passport
               className="passport-world-map"
             />
-            <div className="passport-flag-strip" aria-label="到訪國家與地區">
+            <div className="passport-flag-strip" aria-label={t("到訪國家與地區")}>
               {countries.slice(0, 14).map((row) => (
                 <CountryFlag key={row.country} country={row.country} />
               ))}
@@ -578,31 +588,31 @@ export default function Dashboard() {
                   +{countries.length - 14}
                 </span>
               )}
-              {!countries.length && <p>下一個目的地，從這裡開始。</p>}
+              {!countries.length && <p>{t("下一個目的地，從這裡開始。")}</p>}
             </div>
             <p className="passport-map-attribution">
-              地圖資料 © Natural Earth
+              {t("地圖資料 © Natural Earth")}
             </p>
           </div>
           <div className="passport-cover-summary">
             <div className="passport-cover-label">
-              <span>我的旅行護照</span>
+              <span>{t("我的旅行護照")}</span>
               <Compass size={23} aria-hidden="true" />
             </div>
             <p className="passport-cover-distance">
               {number(stats.totalKm)}
               <span>km</span>
             </p>
-            <p className="passport-cover-caption">累積旅行距離</p>
+            <p className="passport-cover-caption">{t("累積旅行距離")}</p>
             <dl className="passport-cover-metrics">
-              <Metric label="行程紀錄" value={number(stats.totalTrips)} />
+              <Metric label={t("行程紀錄")} value={number(stats.totalTrips)} />
               <Metric
-                label="旅行時間"
-                value={`${Number((stats.transportMinutes / 60).toFixed(1)).toLocaleString()} 小時`}
+                label={t("旅行時間")}
+                value={t("{0} 小時", { 0: Number((stats.transportMinutes / 60).toFixed(1)).toLocaleString(getLocale()) })}
               />
-              <Metric label="到訪地點" value={number(stats.topPlaces.length)} />
+              <Metric label={t("到訪地點")} value={number(stats.topPlaces.length)} />
               <Metric
-                label="探索洲別"
+                label={t("探索洲別")}
                 value={number(stats.continentStats.length)}
               />
             </dl>
@@ -611,7 +621,7 @@ export default function Dashboard() {
                 {dateFrom || 'ALL TIME'} / {dateTo || today}
               </span>
               <span>
-                繼續探索 <ArrowUpRight size={13} aria-hidden="true" />
+                {t("繼續探索")} <ArrowUpRight size={13} aria-hidden="true" />
               </span>
             </div>
           </div>
@@ -621,16 +631,16 @@ export default function Dashboard() {
           <div className="passport-no-trips">
             <Compass size={24} aria-hidden="true" />
             <div>
-              <strong>這一頁，等你寫下新的足跡</strong>
-              <p>此期間沒有行程。試試其他年份，或回到行程頁新增紀錄。</p>
+              <strong>{t("這一頁，等你寫下新的足跡")}</strong>
+              <p>{t("此期間沒有行程。試試其他年份，或回到行程頁新增紀錄。")}</p>
             </div>
           </div>
         )}
 
         <div className="passport-grid">
           <Section
-            title="累積旅行距離"
-            eyebrow="走過的每一公里"
+            title={t("累積旅行距離")}
+            eyebrow={t("走過的每一公里")}
             icon={Route}
             className="passport-wide"
           >
@@ -639,13 +649,13 @@ export default function Dashboard() {
               <span>km</span>
             </div>
             <p className="passport-note">
-              平均每程 {km(stats.averageKmPerTrip)} ·{' '}
-              {number(stats.totalKm * 0.621371)} 英里
+              {t("平均每程")} {km(stats.averageKmPerTrip)} ·{' '}
+              {number(stats.totalKm * 0.621371)} {t("英里")}
             </p>
             <div
               className="passport-chart passport-distance-chart"
               role="img"
-              aria-label={`依日期累積旅行距離，總計 ${km(stats.totalKm)}`}
+              aria-label={t("依日期累積旅行距離，總計 {0}", { 0: km(stats.totalKm) })}
             >
               {cumulativeData.length ? (
                 <ResponsiveContainer width="100%" height="100%">
@@ -701,7 +711,7 @@ export default function Dashboard() {
                       labelFormatter={(value) =>
                         new Date(value).toISOString().slice(0, 10)
                       }
-                      formatter={(value) => [km(value), '累積距離']}
+                      formatter={(value) => [km(value), t('累積距離')]}
                     />
                     <Area
                       type="stepAfter"
@@ -715,15 +725,15 @@ export default function Dashboard() {
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
-                <Empty>填入行程距離後，就能看見累積的足跡。</Empty>
+                <Empty>{t("填入行程距離後，就能看見累積的足跡。")}</Empty>
               )}
             </div>
             <div className="passport-distance-milestones">
               {[
-                { icon: '🌏', label: '環繞地球', value: stats.totalKm / 40075 },
+                { icon: '🌏', label: t("環繞地球"), value: stats.totalKm / 40075 },
                 {
                   icon: '🌙',
-                  label: '前往月球',
+                  label: t("前往月球"),
                   value: stats.totalKm / 384400,
                 },
               ].map((item) => (
@@ -733,10 +743,10 @@ export default function Dashboard() {
                   </span>
                   <span>
                     <strong>
-                      {Number(item.value.toFixed(2)).toLocaleString()}
-                      <small> 次</small>
+                      {Number(item.value.toFixed(2)).toLocaleString(getLocale())}
+                      <small> {t("次")}</small>
                     </strong>
-                    <span>{item.label}</span>
+                    <span>{t(item.label)}</span>
                   </span>
                   <div className="passport-milestone-track" aria-hidden="true">
                     <span
@@ -748,48 +758,48 @@ export default function Dashboard() {
             </div>
           </Section>
 
-          <Section title="旅行總花費" eyebrow="每一段旅程的投入" icon={Wallet}>
-            <p className="passport-currency-label">基準貨幣 · {baseCurrency}</p>
+          <Section title={t("旅行總花費")} eyebrow={t("每一段旅程的投入")} icon={Wallet}>
+            <p className="passport-currency-label">{t("基準貨幣 ·")} {baseCurrency}</p>
             <p className="passport-money" aria-live="polite">
               {fareLoading
-                ? '換算中…'
+                ? t("換算中…")
                 : hasFareTotal
-                  ? Number(fareStats.total).toLocaleString('zh-Hant', {
+                  ? Number(fareStats.total).toLocaleString(getLocale(), {
                       maximumFractionDigits: 2,
                     })
-                  : '暫時無法換算'}
+                  : t("暫時無法換算")}
               {hasFareTotal && !fareLoading && <span>{baseCurrency}</span>}
             </p>
             <p className="passport-note">
               {fareLoading
-                ? '正在依行程日期換算匯率'
+                ? t("正在依行程日期換算匯率")
                 : fareStats
-                  ? `已納入 ${fareStats.includedCount} 筆費用紀錄`
+                  ? t("已納入 {0} 筆費用紀錄", { 0: fareStats.includedCount })
                   : fareError}
             </p>
             {(fareError || fareStats?.conversionFailedCount > 0) && (
               <p className="passport-fare-warning" role="status">
                 {fareStats?.conversionFailedCount
-                  ? `${fareStats.conversionFailedCount} 筆匯率暫時無法取得，未計入總額。`
+                  ? t("{0} 筆匯率暫時無法取得，未計入總額。", { 0: fareStats.conversionFailedCount })
                   : fareError}
                 <button
                   onClick={() => setFareRetry((value) => value + 1)}
                   type="button"
                   disabled={fareLoading}
                 >
-                  重新換算
+                  {t("重新換算")}
                 </button>
               </p>
             )}
             <dl className="passport-small-metrics">
               <Metric
-                label="平均每筆花費"
+                label={t("平均每筆花費")}
                 value={
                   hasFareTotal ? money(fareStats.average, baseCurrency) : '—'
                 }
               />
               <Metric
-                label="花費最多的主類別"
+                label={t("花費最多的主類別")}
                 value={fareStats?.byCategory[0]?.category || '—'}
                 detail={
                   fareStats?.byCategory[0]
@@ -801,7 +811,7 @@ export default function Dashboard() {
             <div
               className="passport-chart passport-spending-chart"
               role="img"
-              aria-label={`每月花費，以 ${baseCurrency} 顯示`}
+              aria-label={t("每月花費，以 {0} 顯示", { 0: baseCurrency })}
             >
               {fareStats?.byMonth.length ? (
                 <ResponsiveContainer width="100%" height="100%">
@@ -834,7 +844,7 @@ export default function Dashboard() {
                       cursor={{ fill: 'rgb(var(--app-fg) / .04)' }}
                       formatter={(value) => [
                         money(value, baseCurrency),
-                        '花費',
+                        t('花費'),
                       ]}
                     />
                     <Bar
@@ -848,50 +858,50 @@ export default function Dashboard() {
                 </ResponsiveContainer>
               ) : (
                 <Empty>
-                  {fareLoading ? '正在整理花費…' : '此期間沒有可換算的費用紀錄'}
+                  {fareLoading ? t("正在整理花費…") : t("此期間沒有可換算的費用紀錄")}
                 </Empty>
               )}
             </div>
             <p className="passport-footnote">
-              依行程日期的歷史匯率換算。
+              {t("依行程日期的歷史匯率換算。")}
               {fareStats?.excludedCount > 0
-                ? `${fareStats.excludedCount} 筆缺少金額、幣別或匯率，未計入。`
-                : '匯率來源：Frankfurter。'}
+                ? t("{0} 筆缺少金額、幣別或匯率，未計入。", { 0: fareStats.excludedCount })
+                : t("匯率來源：Frankfurter。")}
             </p>
           </Section>
 
           <Section
-            title="旅行頻率"
-            eyebrow="你的旅行節奏"
+            title={t("旅行頻率")}
+            eyebrow={t("你的旅行節奏")}
             icon={CalendarDays}
             className="passport-wide"
           >
             <div className="passport-stat-line">
               <div className="passport-big-number">
                 {number(stats.totalTrips)}
-                <span>筆行程</span>
+                <span>{t("筆行程")}</span>
               </div>
               <p className="passport-note">
-                每個有行程的月份
+                {t("每個有行程的月份")}
                 <br />
                 <strong className="text-app-fg">
-                  平均 {stats.tripsPerActiveMonth} 筆
+                  {t("平均")} {stats.tripsPerActiveMonth} {t("筆")}
                 </strong>
               </p>
             </div>
             <div className="passport-chart-controls">
               <Segments
-                label="統計時間分組"
+                label={t("統計時間分組")}
                 value={timeScale}
                 onChange={setTimeScale}
                 options={[
-                  { value: 'year', label: '每年' },
-                  { value: 'month', label: '每月' },
-                  { value: 'weekday', label: '星期' },
+                  { value: 'year', label: t("每年") },
+                  { value: 'month', label: t("每月") },
+                  { value: 'weekday', label: t("星期") },
                 ]}
               />
               <Segments
-                label="統計指標"
+                label={t("統計指標")}
                 value={timeMetric}
                 onChange={setTimeMetric}
                 options={DASHBOARD_TIME_METRICS.map((row) => ({
@@ -903,7 +913,7 @@ export default function Dashboard() {
             <div
               className="passport-chart passport-activity-chart"
               role="img"
-              aria-label={`${timeScale === 'year' ? '每年' : timeScale === 'month' ? '每月' : '每星期'}${metric.label}`}
+              aria-label={`${timeScale === 'year' ? t("每年") : timeScale === 'month' ? t("每月") : t("每星期")}${t(metric.label)}`}
             >
               {stats.totalTrips ? (
                 <ResponsiveContainer width="100%" height="100%">
@@ -939,7 +949,7 @@ export default function Dashboard() {
                     <Tooltip
                       contentStyle={tooltipStyle}
                       cursor={{ fill: 'rgb(var(--app-fg) / .04)' }}
-                      formatter={(value) => [formatMetric(value), metric.label]}
+                      formatter={(value) => [formatMetric(value), t(metric.label)]}
                     />
                     <Bar
                       dataKey={metric.dataKey}
@@ -966,12 +976,12 @@ export default function Dashboard() {
             </div>
           </Section>
 
-          <Section title="行程類型" eyebrow="你喜歡怎樣出發" icon={Compass}>
+          <Section title={t("行程類型")} eyebrow={t("你喜歡怎樣出發")} icon={Compass}>
             <div className="passport-big-number">
               {categories.length}
-              <span>個主類別</span>
+              <span>{t("個主類別")}</span>
             </div>
-            <p className="passport-note mb-5">按主類別合併計算旗下所有子類別</p>
+            <p className="passport-note mb-5">{t("按主類別合併計算旗下所有子類別")}</p>
             <div className="passport-category-strip" aria-hidden="true">
               {categories.map((row) => (
                 <span
@@ -982,9 +992,9 @@ export default function Dashboard() {
             </div>
             <Ranking
               rows={categories}
-              label="行程主類別排行"
+              label={t("行程主類別排行")}
               initialLimit={6}
-              formatValue={(value) => `${number(value)} 筆`}
+              formatValue={(value) => t("{0} 筆", { 0: number(value) })}
               renderIcon={(row) => (
                 <span
                   className="passport-category-icon"
@@ -1002,71 +1012,70 @@ export default function Dashboard() {
             />
           </Section>
 
-          <Section title="旅行時間" eyebrow="把時間留給旅途" icon={Clock3}>
+          <Section title={t("旅行時間")} eyebrow={t("把時間留給旅途")} icon={Clock3}>
             <TransportTypeSelect
-              label="時間統計主類別"
+              label={t("時間統計主類別")}
               value={timeType}
               onChange={setTimeType}
               types={transportTypes}
             />
             <div className="passport-big-number">
               {number(Math.floor(Math.round(timeHighlights.minutes) / 60))}
-              <span>小時</span>
+              <span>{t("小時")}</span>
               <span className="passport-time-minutes">
                 {Math.round(timeHighlights.minutes) % 60}
-                <small> 分</small>
+                <small> {t("分")}</small>
               </span>
             </div>
             <p className="passport-note">
               {timeType === 'all'
-                ? '全部交通類型'
-                : transportTypes.find((type) => type.id === timeType)
-                    ?.name}{' '}
-              · 納入 {timeHighlights.timedCount} 筆有時間的紀錄
+                ? t("全部交通類型")
+                : categoryLabel(transportTypes.find((type) => type.id === timeType))}{' '}
+              {t("· 納入")} {timeHighlights.timedCount} {t("筆有時間的紀錄")}
             </p>
             <dl className="passport-small-metrics">
               <Metric
-                label="相當於天數"
-                value={`${Number((timeHighlights.minutes / 1440).toFixed(1))} 天`}
+                label={t("相當於天數")}
+                value={t("{0} 天", { 0: Number((timeHighlights.minutes / 1440).toFixed(1)) })}
               />
               <Metric
-                label="相當於週數"
-                value={`${Number((timeHighlights.minutes / 10080).toFixed(1))} 週`}
+                label={t("相當於週數")}
+                value={t("{0} 週", { 0: Number((timeHighlights.minutes / 10080).toFixed(1)) })}
               />
               <Metric
-                label="交通行程"
-                value={`${number(timeHighlights.count)} 筆`}
+                label={t("交通行程")}
+                value={t("{0} 筆", { 0: number(timeHighlights.count) })}
               />
               <Metric
-                label="平均行程時間"
+                label={t("平均行程時間")}
                 value={
                   timeHighlights.timedCount
                     ? duration(timeHighlights.averageMinutes)
                     : '—'
                 }
-                detail="依有時間的紀錄計算"
+                detail={t("依有時間的紀錄計算")}
               />
             </dl>
             <TripRecord
-              label="最短行程時間"
+              label={t("最短行程時間")}
               trip={timeHighlights.shortestTime}
               time
             />
             <TripRecord
-              label="最長行程時間"
+              label={t("最長行程時間")}
               trip={timeHighlights.longestTime}
               time
             />
           </Section>
 
           <Section
-            title="旅行距離"
-            eyebrow="每一段旅程的遠近"
+            title={t("旅行距離")}
+            eyebrow={t("每一段旅程的遠近")}
             icon={Route}
             className="passport-wide"
           >
             <TransportTypeSelect
-              label="距離統計主類別"
+              label={t("距離統計主類別")}
               value={distanceType}
               onChange={setDistanceType}
               types={transportTypes}
@@ -1074,92 +1083,89 @@ export default function Dashboard() {
             <div className="passport-stat-line">
               <div className="passport-big-number">
                 {number(distanceHighlights.count)}
-                <span>段行程</span>
+                <span>{t("段行程")}</span>
               </div>
               <div className="passport-flight-breakdown">
                 <span>
-                  <strong>{distanceHighlights.domestic}</strong> 境內
+                  <strong>{distanceHighlights.domestic}</strong> {t("境內")}
                 </span>
                 <span>
-                  <strong>{distanceHighlights.international}</strong> 跨境
+                  <strong>{distanceHighlights.international}</strong> {t("跨境")}
                 </span>
                 <span>
-                  <strong>{distanceHighlights.sixHoursOrMore}</strong> 6
-                  小時以上
+                  <strong>{distanceHighlights.sixHoursOrMore}</strong> {t("6 小時以上")}
                 </span>
               </div>
             </div>
             <p className="passport-note">
               {distanceType === 'all'
-                ? '全部交通類型'
-                : transportTypes.find((type) => type.id === distanceType)
-                    ?.name}{' '}
-              · 納入 {distanceHighlights.distanceCount} 筆有距離的紀錄
+                ? t("全部交通類型")
+                : categoryLabel(transportTypes.find((type) => type.id === distanceType))}{' '}
+              {t("· 納入")} {distanceHighlights.distanceCount} {t("筆有距離的紀錄")}
             </p>
             {distanceHighlights.unknownCountry > 0 && (
               <p className="passport-footnote">
                 {distanceHighlights.unknownCountry}{' '}
-                段未填完整國家代碼，未分類為境內或跨境。
+                {t("段未填完整國家代碼，未分類為境內或跨境。")}
               </p>
             )}
             <dl className="passport-small-metrics">
               <Metric
-                label="累積行程距離"
+                label={t("累積行程距離")}
                 value={km(distanceHighlights.km)}
-                detail={`佔全部距離 ${stats.totalKm ? Math.round((distanceHighlights.km / stats.totalKm) * 100) : 0}%`}
+                detail={t("佔全部距離 {0}%", { 0: stats.totalKm ? Math.round((distanceHighlights.km / stats.totalKm) * 100) : 0 })}
               />
               <Metric
-                label="平均行程距離"
+                label={t("平均行程距離")}
                 value={
                   distanceHighlights.distanceCount
                     ? km(distanceHighlights.averageKm)
                     : '—'
                 }
-                detail="依有距離的紀錄計算"
+                detail={t("依有距離的紀錄計算")}
               />
               <Metric
-                label={distanceType === 'main-air' ? '到訪機場' : '到訪地點'}
-                value={`${distanceHighlights.placeCount} 個`}
+                label={distanceType === 'main-air' ? t("到訪機場") : t("到訪地點")}
+                value={t("{0} 個", { 0: distanceHighlights.placeCount })}
               />
               <Metric
-                label="交通路線"
-                value={`${distanceHighlights.routeCount} 條`}
+                label={t("交通路線")}
+                value={t("{0} 條", { 0: distanceHighlights.routeCount })}
               />
             </dl>
             <TripRecord
-              label="最短行程距離"
+              label={t("最短行程距離")}
               trip={distanceHighlights.shortestDistance}
             />
             <TripRecord
-              label="最長行程距離"
+              label={t("最長行程距離")}
               trip={distanceHighlights.longestDistance}
             />
           </Section>
 
           <Section
-            title="常用路線"
-            eyebrow="有些旅程，值得一再出發"
+            title={t("常用路線")}
+            eyebrow={t("有些旅程，值得一再出發")}
             icon={Route}
             className="passport-wide"
             action={
               <Segments
-                label="路線排行指標"
+                label={t("路線排行指標")}
                 value={routeMetric}
                 onChange={setRouteMetric}
                 options={[
-                  { value: 'count', label: '次數' },
-                  { value: 'km', label: '距離' },
+                  { value: 'count', label: t("次數") },
+                  { value: 'km', label: t("距離") },
                 ]}
               />
             }
           >
             <div className="passport-big-number">
               {stats.topRoutes.length}
-              <span>條路線</span>
+              <span>{t("條路線")}</span>
             </div>
             <p className="passport-note mb-5">
-              {stats.topRoutes.filter((row) => row.count > 1).length} 條曾再訪 ·
-              依出發與抵達方向分別統計
+              {stats.topRoutes.filter((row) => row.count > 1).length} {t("條曾再訪 · 依出發與抵達方向分別統計")}
             </p>
             <Ranking
               key={routeMetric}
@@ -1168,30 +1174,30 @@ export default function Dashboard() {
                   ? stats.topRoutes
                   : stats.topRouteDistances
               }
-              label="常用路線排行"
+              label={t("常用路線排行")}
               valueKey={routeMetric}
               formatValue={(value) =>
-                routeMetric === 'count' ? `${number(value)} 次` : km(value)
+                routeMetric === 'count' ? t("{0} 次", { 0: number(value) }) : km(value)
               }
               initialLimit={7}
             />
           </Section>
 
           <Section
-            title="到訪國家與地區"
-            eyebrow="世界，慢慢收集"
+            title={t("到訪國家與地區")}
+            eyebrow={t("世界，慢慢收集")}
             icon={Globe2}
           >
             <div className="passport-big-number">
               {stats.visitedCountries.size}
-              <span>個國家與地區</span>
+              <span>{t("個國家與地區")}</span>
             </div>
-            <p className="passport-note mb-4">每筆行程在同一國家只計算一次</p>
+            <p className="passport-note mb-4">{t("每筆行程在同一國家只計算一次")}</p>
             <Ranking
               rows={countries}
-              label="到訪國家與地區排行"
+              label={t("到訪國家與地區排行")}
               valueKey="trips"
-              formatValue={(value) => `${number(value)} 筆`}
+              formatValue={(value) => t("{0} 筆", { 0: number(value) })}
               renderIcon={(row) => (
                 <CountryFlag country={row.country} decorative />
               )}
@@ -1200,7 +1206,7 @@ export default function Dashboard() {
             <div className="passport-continents">
               {stats.continentStats.map((row) => (
                 <div key={row.continent}>
-                  <p>{CONTINENT_LABELS[row.continent]}</p>
+                  <p>{t(CONTINENT_LABELS[row.continent])}</p>
                   <strong>
                     {row.visited}
                     <span> / {row.total}</span>
@@ -1215,41 +1221,41 @@ export default function Dashboard() {
             </div>
             {stats.tripsWithoutCountry > 0 && (
               <p className="passport-footnote mt-4">
-                {stats.tripsWithoutCountry} 筆行程未填國家代碼，未納入國家統計。
+                {stats.tripsWithoutCountry} {t("筆行程未填國家代碼，未納入國家統計。")}
               </p>
             )}
           </Section>
 
           <Section
-            title="常到地點"
-            eyebrow="你與世界的交會點"
+            title={t("常到地點")}
+            eyebrow={t("你與世界的交會點")}
             icon={MapPin}
             className="passport-full"
           >
             <div className="passport-place-heading">
               <div className="passport-big-number">
                 {stats.topPlaces.length}
-                <span>個地點</span>
+                <span>{t("個地點")}</span>
               </div>
               <Segments
-                label="地點類型"
+                label={t("地點類型")}
                 value={placeType}
                 onChange={setPlaceType}
                 options={[
-                  { value: 'all', label: '全部' },
-                  { value: 'airport', label: '機場' },
-                  { value: 'station', label: '車站' },
-                  { value: 'hotel', label: '住宿' },
-                  { value: 'attraction', label: '景點' },
+                  { value: 'all', label: t("全部") },
+                  { value: 'airport', label: t("機場") },
+                  { value: 'station', label: t("車站") },
+                  { value: 'hotel', label: t("住宿") },
+                  { value: 'attraction', label: t("景點") },
                 ]}
               />
             </div>
             <Ranking
               key={placeType}
               rows={places}
-              label="常到地點排行"
+              label={t("常到地點排行")}
               initialLimit={6}
-              formatValue={(value) => `${number(value)} 次`}
+              formatValue={(value) => t("{0} 次", { 0: number(value) })}
               renderIcon={(row) => (
                 <CountryFlag country={row.country} decorative />
               )}
@@ -1258,14 +1264,14 @@ export default function Dashboard() {
               }
             />
             <p className="passport-footnote mt-4">
-              機場與車站按出發或抵達次數統計；住宿與景點每筆行程計算一次。
+              {t("機場與車站按出發或抵達次數統計；住宿與景點每筆行程計算一次。")}
             </p>
           </Section>
         </div>
         <footer className="passport-page-footer">
           <Compass size={18} aria-hidden="true" />
-          <p>把足跡留在地圖上，把回憶帶在身邊。</p>
-          <span>只納入今天或以前、且未放入垃圾桶的行程。</span>
+          <p>{t("把足跡留在地圖上，把回憶帶在身邊。")}</p>
+          <span>{t("只納入今天或以前、且未放入垃圾桶的行程。")}</span>
         </footer>
       </div>
     </div>

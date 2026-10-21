@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import db from '@/api/localDb';
 import { useEffect, useState } from 'react';
 import {
@@ -32,15 +34,17 @@ import { DEFAULT_TRANSPORT_TYPES, MAP_STYLE_LABELS, flattenTransportTypes, getTr
 import { DEFAULT_STATION_CLUSTER_DISTANCE_METERS } from '../lib/stationClustering';
 import { CATEGORY_ICON_OPTIONS } from '../lib/transportIcons';
 import AppNotifications from '../components/AppNotifications';
+import LanguageSelect from '../components/LanguageSelect';
 
 const CURRENCIES = ['JPY', 'TWD', 'HKD', 'USD', 'EUR', 'GBP', 'CNY', 'KRW', 'SGD', 'AUD', 'CAD', 'THB'];
 
 function RangeSetting({ id, label, description = '', value, unit, min, max, step, onChange }) {
+  useLanguage();
   return (
     <div className="space-y-2.5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <Label htmlFor={id} className="text-[14px] text-app-fg">{label}</Label>
+          <Label htmlFor={id} className="text-[14px] text-app-fg">{t(label)}</Label>
           {description && <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">{description}</p>}
         </div>
         <output htmlFor={id} className="flex-none rounded-lg bg-app-fg/[0.06] px-2 py-1 text-[12px] font-semibold tabular-nums text-app-secondary">
@@ -54,7 +58,7 @@ function RangeSetting({ id, label, description = '', value, unit, min, max, step
         step={step}
         value={[value]}
         onValueChange={values => onChange(values[0])}
-        aria-label={label}
+        aria-label={t(label)}
         className="min-h-11"
       />
     </div>
@@ -62,21 +66,23 @@ function RangeSetting({ id, label, description = '', value, unit, min, max, step
 }
 
 function SaveStatus({ status }) {
+  useLanguage();
   if (status === 'saving' || status === 'pending') {
     return (
       <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-secondary" role="status">
         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-app-separator border-t-app-accent" aria-hidden="true" />
-        {status === 'pending' ? '等待儲存' : '儲存中'}
+        {status === 'pending' ? t("等待儲存") : t("儲存中")}
       </span>
     );
   }
   if (status === 'error') {
-    return <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-danger" role="status"><AlertCircle className="h-4 w-4" />儲存失敗</span>;
+    return <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-danger" role="status"><AlertCircle className="h-4 w-4" />{t("儲存失敗")}</span>;
   }
-  return <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-secondary" role="status"><CheckCircle2 className="h-4 w-4 text-app-success" />已儲存</span>;
+  return <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-app-secondary" role="status"><CheckCircle2 className="h-4 w-4 text-app-success" />{t("已儲存")}</span>;
 }
 
 export default function Settings() {
+  const { language } = useLanguage();
   const { user, logout } = useAuth();
   const { preference, resolvedTheme, setPreference } = useTheme();
   const [settings, setSettings] = useState(null);
@@ -151,6 +157,7 @@ export default function Settings() {
       try {
         const data = {
           theme,
+          language,
           map_style: mapStyle,
           line_width: lineWidth,
           line_edge_width: lineEdgeWidth,
@@ -176,7 +183,7 @@ export default function Settings() {
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [hydrated, theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, transportTypes, baseCurrency, advanceMode, settings?.id]);
+  }, [hydrated, language, theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, transportTypes, baseCurrency, advanceMode, settings?.id]);
 
   const updateMain = (mainId, updates) => {
     setTransportTypes(previous => previous.map(main => main.id === mainId ? { ...main, ...updates } : main));
@@ -207,7 +214,7 @@ export default function Settings() {
     const name = newMainName.trim();
     if (!name) return;
     if (transportTypes.some(main => main.name === name)) {
-      toast.error('此主類型已存在');
+      toast.error(t("此主類型已存在"));
       return;
     }
     const id = `main-custom-${Date.now()}`;
@@ -221,7 +228,7 @@ export default function Settings() {
     if (!name) return;
     const allNames = transportTypes.flatMap(main => main.subtypes.map(subtype => subtype.name));
     if (allNames.includes(name)) {
-      toast.error('此子類型已存在');
+      toast.error(t("此子類型已存在"));
       return;
     }
     const id = `sub-custom-${Date.now()}`;
@@ -242,7 +249,7 @@ export default function Settings() {
 
   const removeMain = mainId => {
     if (transportTypes.length <= 1) {
-      toast.error('至少保留一個主類型');
+      toast.error(t("至少保留一個主類型"));
       return;
     }
     setTransportTypes(previous => previous.filter(main => main.id !== mainId));
@@ -251,7 +258,7 @@ export default function Settings() {
   const removeSubtype = (mainId, subtypeId) => {
     const subtypeCount = transportTypes.reduce((total, main) => total + main.subtypes.length, 0);
     if (subtypeCount <= 1) {
-      toast.error('至少保留一個子類型');
+      toast.error(t("至少保留一個子類型"));
       return;
     }
     setTransportTypes(previous => previous.map(main => main.id !== mainId ? main : {
@@ -331,51 +338,55 @@ export default function Settings() {
 
   const endDrag = () => setDraggedType(null);
 
-  if (!hydrated) return <LoadingState label="正在載入設定…" />;
+  if (!hydrated) return <LoadingState label={t("正在載入設定…")} />;
 
   return (
     <main className="app-page app-scrollbar">
       <div className="mx-auto w-full max-w-[1720px] px-4 py-6 pb-12 sm:px-6 md:py-8 lg:px-8 2xl:px-10">
         <PageHeader
-          title="設定"
-          subtitle="偏好會在變更後自動儲存。"
+          title={t("設定")}
+          subtitle={t("偏好會在變更後自動儲存。")}
           action={<SaveStatus status={saveStatus} />}
         />
 
-        <div className="grid gap-4 lg:grid-cols-1 lg:items-start xl:grid-cols-[minmax(420px,0.78fr)_minmax(0,1.22fr)]">
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 lg:items-start xl:grid-cols-[minmax(420px,0.78fr)_minmax(0,1.22fr)]">
+          <div className="min-w-0 space-y-4">
+            <FormSection title={t('語言')} description={t('選擇介面語言，變更會立即套用並自動儲存。')}>
+              <Label htmlFor="settings-language" className="mb-2 block">{t('網站語言')}</Label>
+              <LanguageSelect id="settings-language" />
+            </FormSection>
             <AppNotifications />
-            <FormSection title="外觀" description="跟隨系統會隨裝置的淺色或深色外觀自動切換。">
+            <FormSection title={t("外觀")} description={t("跟隨系統會隨裝置的淺色或深色外觀自動切換。")}>
               <SegmentedControl
-                label="介面主題"
+                label={t("介面主題")}
                 value={theme}
                 onChange={setThemeState}
                 options={[
-                  { value: 'system', label: '跟隨系統', icon: <Monitor className="h-4 w-4" aria-hidden="true" /> },
-                  { value: 'light', label: '淺色', icon: <Sun className="h-4 w-4" aria-hidden="true" /> },
-                  { value: 'dark', label: '深色', icon: <Moon className="h-4 w-4" aria-hidden="true" /> },
+                  { value: 'system', label: t("跟隨系統"), icon: <Monitor className="h-4 w-4" aria-hidden="true" /> },
+                  { value: 'light', label: t("淺色"), icon: <Sun className="h-4 w-4" aria-hidden="true" /> },
+                  { value: 'dark', label: t("深色"), icon: <Moon className="h-4 w-4" aria-hidden="true" /> },
                 ]}
               />
             </FormSection>
 
-            <FormSection title="地圖" description="調整底圖與路線的顯示密度；數值可使用鍵盤方向鍵微調。">
+            <FormSection title={t("地圖")} description={t("調整底圖與路線的顯示密度；數值可使用鍵盤方向鍵微調。")}>
               <div className="space-y-5">
                 <div className="space-y-2">
-                  <Label htmlFor="map-style">地圖風格</Label>
+                  <Label htmlFor="map-style">{t("地圖風格")}</Label>
                   <Select value={mapStyle} onValueChange={setMapStyle}>
                     <SelectTrigger id="map-style"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {Object.entries(MAP_STYLE_LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
+                      {Object.entries(MAP_STYLE_LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{t(label)}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
-                <RangeSetting id="line-width" label="路線寬度" value={lineWidth} unit="px" min={1} max={10} step={0.5} onChange={setLineWidth} />
-                <RangeSetting id="line-edge-width" label="路線外框" description="為路線加上中性外框，提升衛星底圖上的辨識度。" value={lineEdgeWidth} unit="px" min={0} max={5} step={0.5} onChange={setLineEdgeWidth} />
-                <RangeSetting id="point-size" label="站點大小" value={pointSize} unit="px" min={2} max={15} step={0.5} onChange={setPointSize} />
-                <RangeSetting id="special-icon-size" label="住宿與觀光圖示" value={specialIconSize} unit="px" min={16} max={48} step={1} onChange={setSpecialIconSize} />
+                <RangeSetting id="line-width" label={t("路線寬度")} value={lineWidth} unit="px" min={1} max={10} step={0.5} onChange={setLineWidth} />
+                <RangeSetting id="line-edge-width" label={t("路線外框")} description={t("為路線加上中性外框，提升衛星底圖上的辨識度。")} value={lineEdgeWidth} unit="px" min={0} max={5} step={0.5} onChange={setLineEdgeWidth} />
+                <RangeSetting id="point-size" label={t("站點大小")} value={pointSize} unit="px" min={2} max={15} step={0.5} onChange={setPointSize} />
+                <RangeSetting id="special-icon-size" label={t("住宿與觀光圖示")} value={specialIconSize} unit="px" min={16} max={48} step={1} onChange={setSpecialIconSize} />
                 <div className="space-y-2">
-                  <Label htmlFor="cluster-distance">站點聚合距離</Label>
-                  <p className="text-[12px] text-app-secondary">距離以內的路線站點會聚合至平均位置。</p>
+                  <Label htmlFor="cluster-distance">{t("站點聚合距離")}</Label>
+                  <p className="text-[12px] text-app-secondary">{t("距離以內的路線站點會聚合至平均位置。")}</p>
                   <div className="flex items-center gap-2">
                     <Input
                       id="cluster-distance"
@@ -389,19 +400,19 @@ export default function Settings() {
                       }}
                       className="max-w-40 text-right tabular-nums"
                     />
-                    <span className="text-[13px] text-app-secondary">公尺</span>
+                    <span className="text-[13px] text-app-secondary">{t("公尺")}</span>
                   </div>
                 </div>
               </div>
             </FormSection>
           </div>
 
-          <div className="space-y-4">
-            <FormSection title="一般偏好">
+          <div className="min-w-0 space-y-4">
+            <FormSection title={t("一般偏好")}>
               <div className="space-y-5">
                 <div className="space-y-2">
-                  <Label htmlFor="base-currency">統計基準貨幣</Label>
-                  <p className="text-[12px] text-app-secondary">費用統計會依行程日期換算至此貨幣。</p>
+                  <Label htmlFor="base-currency">{t("統計基準貨幣")}</Label>
+                  <p className="text-[12px] text-app-secondary">{t("費用統計會依行程日期換算至此貨幣。")}</p>
                   <Select value={baseCurrency} onValueChange={setBaseCurrency}>
                     <SelectTrigger id="base-currency"><SelectValue /></SelectTrigger>
                     <SelectContent>{CURRENCIES.map(currency => <SelectItem key={currency} value={currency}>{currency}</SelectItem>)}</SelectContent>
@@ -409,15 +420,15 @@ export default function Settings() {
                 </div>
                 <div className="flex items-center justify-between gap-4 border-t border-app-separator/25 pt-4">
                   <div>
-                    <Label htmlFor="advanced-mode" className="text-[14px] text-app-fg">進階模式</Label>
-                    <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">在行程卡片顯示 KML／GeoJSON 路線狀態。</p>
+                    <Label htmlFor="advanced-mode" className="text-[14px] text-app-fg">{t("進階模式")}</Label>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">{t("在行程卡片顯示 KML／GeoJSON 路線狀態。")}</p>
                   </div>
-                  <Switch id="advanced-mode" checked={advanceMode} onCheckedChange={setAdvanceMode} aria-label="切換進階模式" />
+                  <Switch id="advanced-mode" checked={advanceMode} onCheckedChange={setAdvanceMode} aria-label={t("切換進階模式")} />
                 </div>
               </div>
             </FormSection>
 
-            <FormSection title="行程類型" description="主類型設定共用圖示；子類型設定各自顏色。拖曳主類型或子類型可改變所有篩選器的順序。">
+            <FormSection title={t("行程類型")} description={t("主類型設定共用圖示；子類型設定各自顏色。拖曳主類型或子類型可改變所有篩選器的順序。")}>
               <div className="space-y-3">
                 {transportTypes.map((main, mainIndex) => (
                   <div
@@ -443,16 +454,16 @@ export default function Settings() {
                       <Input
                         value={main.name}
                         onChange={event => updateMain(main.id, { name: event.target.value })}
-                        aria-label={`主類型 ${main.name}`}
+                        aria-label={t("主類型 {0}", { 0: main.name })}
                         className="h-9 min-w-0 flex-1 text-[14px] font-semibold"
                       />
                       <Select value={main.icon || 'circle'} onValueChange={icon => updateMain(main.id, { icon })}>
-                        <SelectTrigger aria-label={`主類型${main.name}圖示`} className="hidden h-9 w-36 flex-none text-[12px] sm:flex"><SelectValue /></SelectTrigger>
-                        <SelectContent>{CATEGORY_ICON_OPTIONS.map(icon => <SelectItem key={icon.key} value={icon.key} textValue={icon.label}><span className="inline-flex items-center gap-2"><CategoryIcon icon={icon.key} className="h-4 w-4" />{icon.label}</span></SelectItem>)}</SelectContent>
+                        <SelectTrigger aria-label={t("主類型{0}圖示", { 0: main.name })} className="hidden h-9 w-36 flex-none text-[12px] sm:flex"><SelectValue /></SelectTrigger>
+                        <SelectContent>{CATEGORY_ICON_OPTIONS.map(icon => <SelectItem key={icon.key} value={icon.key} textValue={t(icon.label)}><span className="inline-flex items-center gap-2"><CategoryIcon icon={icon.key} className="h-4 w-4" />{t(icon.label)}</span></SelectItem>)}</SelectContent>
                       </Select>
-                      <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, -1)} disabled={mainIndex === 0} aria-label={`主類型${main.name}上移`} title="上移"><ChevronUp aria-hidden="true" /></Button>
-                      <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, 1)} disabled={mainIndex === transportTypes.length - 1} aria-label={`主類型${main.name}下移`} title="下移"><ChevronDown aria-hidden="true" /></Button>
-                      <Button type="button" variant="ghost" size="icon" onClick={() => removeMain(main.id)} aria-label={`刪除主類型${main.name}`} title={`刪除主類型${main.name}`} className="text-app-danger"><Trash2 aria-hidden="true" /></Button>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, -1)} disabled={mainIndex === 0} aria-label={t("主類型{0}上移", { 0: main.name })} title={t("上移")}><ChevronUp aria-hidden="true" /></Button>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => shiftMain(main.id, 1)} disabled={mainIndex === transportTypes.length - 1} aria-label={t("主類型{0}下移", { 0: main.name })} title={t("下移")}><ChevronDown aria-hidden="true" /></Button>
+                      <Button type="button" variant="ghost" size="icon" onClick={() => removeMain(main.id)} aria-label={t("刪除主類型{0}", { 0: main.name })} title={t("刪除主類型{0}", { 0: main.name })} className="text-app-danger"><Trash2 aria-hidden="true" /></Button>
                     </div>
 
                     <div className="mt-3 space-y-2 border-l-2 border-app-separator/25 pl-4">
@@ -477,16 +488,16 @@ export default function Settings() {
                           <Input
                             value={subtype.name}
                             onChange={event => renameSubtype(main.id, subtype.id, event.target.value)}
-                            aria-label={`子類型 ${subtype.name}`}
+                            aria-label={t("子類型 {0}", { 0: subtype.name })}
                             className="h-9 min-w-0 flex-1 text-[13px]"
                           />
-                          <label className="relative flex h-9 w-9 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-app-separator/35" title="選擇子類型顏色">
+                          <label className="relative flex h-9 w-9 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-app-separator/35" title={t("選擇子類型顏色")}>
                             <span className="h-5 w-5 rounded-md" style={{ backgroundColor: subtype.color }} aria-hidden="true" />
-                            <input type="color" value={subtype.color} onChange={event => updateSubtype(main.id, subtype.id, { color: event.target.value })} className="absolute inset-0 cursor-pointer opacity-0" aria-label={`${subtype.name}顏色`} />
+                            <input type="color" value={subtype.color} onChange={event => updateSubtype(main.id, subtype.id, { color: event.target.value })} className="absolute inset-0 cursor-pointer opacity-0" aria-label={t("{0}顏色", { 0: subtype.name })} />
                           </label>
-                          <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, -1)} disabled={subtypeIndex === 0} aria-label={`子類型${subtype.name}上移`} title="上移"><ChevronUp aria-hidden="true" /></Button>
-                          <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, 1)} disabled={subtypeIndex === main.subtypes.length - 1} aria-label={`子類型${subtype.name}下移`} title="下移"><ChevronDown aria-hidden="true" /></Button>
-                          <Button type="button" variant="ghost" size="icon" onClick={() => removeSubtype(main.id, subtype.id)} aria-label={`刪除子類型${subtype.name}`} title={`刪除子類型${subtype.name}`} className="text-app-danger"><Trash2 aria-hidden="true" /></Button>
+                          <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, -1)} disabled={subtypeIndex === 0} aria-label={t("子類型{0}上移", { 0: subtype.name })} title={t("上移")}><ChevronUp aria-hidden="true" /></Button>
+                          <Button type="button" variant="ghost" size="icon" onClick={() => shiftSubtype(main.id, subtype.id, 1)} disabled={subtypeIndex === main.subtypes.length - 1} aria-label={t("子類型{0}下移", { 0: subtype.name })} title={t("下移")}><ChevronDown aria-hidden="true" /></Button>
+                          <Button type="button" variant="ghost" size="icon" onClick={() => removeSubtype(main.id, subtype.id)} aria-label={t("刪除子類型{0}", { 0: subtype.name })} title={t("刪除子類型{0}", { 0: subtype.name })} className="text-app-danger"><Trash2 aria-hidden="true" /></Button>
                         </div>
                       ))}
 
@@ -495,37 +506,37 @@ export default function Settings() {
                           value={newSubtypeDrafts[main.id]?.name || ''}
                           onChange={event => setNewSubtypeDrafts(previous => ({ ...previous, [main.id]: { ...(previous[main.id] || {}), name: event.target.value } }))}
                           onKeyDown={event => event.key === 'Enter' && addSubtype(main.id)}
-                          placeholder={`新增「${main.name}」子類型`}
-                          aria-label={`新增${main.name}子類型`}
+                          placeholder={t("新增「{0}」子類型", { 0: main.name })}
+                          aria-label={t("新增{0}子類型", { 0: main.name })}
                           className="h-9 min-w-0 flex-1 text-[13px]"
                         />
-                        <label className="relative flex h-9 w-9 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-app-separator/35" title="新增子類型顏色">
+                        <label className="relative flex h-9 w-9 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-app-separator/35" title={t("新增子類型顏色")}>
                           <span className="h-5 w-5 rounded-md" style={{ backgroundColor: newSubtypeDrafts[main.id]?.color || '#888888' }} aria-hidden="true" />
-                          <input type="color" value={newSubtypeDrafts[main.id]?.color || '#888888'} onChange={event => setNewSubtypeDrafts(previous => ({ ...previous, [main.id]: { ...(previous[main.id] || {}), color: event.target.value } }))} className="absolute inset-0 cursor-pointer opacity-0" aria-label={`新增${main.name}子類型顏色`} />
+                          <input type="color" value={newSubtypeDrafts[main.id]?.color || '#888888'} onChange={event => setNewSubtypeDrafts(previous => ({ ...previous, [main.id]: { ...(previous[main.id] || {}), color: event.target.value } }))} className="absolute inset-0 cursor-pointer opacity-0" aria-label={t("新增{0}子類型顏色", { 0: main.name })} />
                         </label>
-                        <Button type="button" size="icon" onClick={() => addSubtype(main.id)} disabled={!newSubtypeDrafts[main.id]?.name?.trim()} aria-label={`新增${main.name}子類型`} title={`新增${main.name}子類型`}><Plus aria-hidden="true" /></Button>
+                        <Button type="button" size="icon" onClick={() => addSubtype(main.id)} disabled={!newSubtypeDrafts[main.id]?.name?.trim()} aria-label={t("新增{0}子類型", { 0: main.name })} title={t("新增{0}子類型", { 0: main.name })}><Plus aria-hidden="true" /></Button>
                       </div>
                     </div>
                   </div>
                 ))}
 
                 <div className="border-t border-app-separator/25 pt-4">
-                  <Label htmlFor="new-main-category">新增主類型</Label>
+                  <Label htmlFor="new-main-category">{t("新增主類型")}</Label>
                   <div className="mt-2 flex gap-2">
-                    <Input id="new-main-category" value={newMainName} onChange={event => setNewMainName(event.target.value)} placeholder="例如：高速鐵路" className="min-w-0 flex-1" onKeyDown={event => event.key === 'Enter' && addMain()} />
-                    <Button type="button" size="icon" onClick={addMain} disabled={!newMainName.trim()} aria-label="新增主類型" title="新增主類型"><Plus aria-hidden="true" /></Button>
+                    <Input id="new-main-category" value={newMainName} onChange={event => setNewMainName(event.target.value)} placeholder={t("例如：高速鐵路")} className="min-w-0 flex-1" onKeyDown={event => event.key === 'Enter' && addMain()} />
+                    <Button type="button" size="icon" onClick={addMain} disabled={!newMainName.trim()} aria-label={t("新增主類型")} title={t("新增主類型")}><Plus aria-hidden="true" /></Button>
                   </div>
                 </div>
               </div>
             </FormSection>
 
-            <FormSection title="帳戶">
+            <FormSection title={t("帳戶")}>
               <div className="flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="truncate text-[14px] font-medium text-app-fg">{user?.email || '本機帳戶'}</p>
-                  <p className="mt-0.5 text-[12px] text-app-secondary">目前登入的 Trip Record 帳戶</p>
+                  <p className="truncate text-[14px] font-medium text-app-fg">{user?.email || t("本機帳戶")}</p>
+                  <p className="mt-0.5 text-[12px] text-app-secondary">{t("目前登入的 Trip Record 帳戶")}</p>
                 </div>
-                <Button type="button" variant="outline" onClick={logout}><LogOut aria-hidden="true" />登出</Button>
+                <Button type="button" variant="outline" onClick={logout}><LogOut aria-hidden="true" />{t("登出")}</Button>
               </div>
             </FormSection>
           </div>

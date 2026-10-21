@@ -15,11 +15,12 @@ import {
 test('copy preserves every trip content field without copying identity, ownership, trash or share metadata', () => {
   const schema = JSON.parse(readFileSync(new URL('../entities/Trip', import.meta.url), 'utf8'));
   const content = Object.fromEntries(Object.keys(schema.properties)
-    .filter(key => key !== 'trashed_at').map(key => [key, `original-${key}`]));
+    .filter(key => !['trashed_at', 'rail_journey_id', 'rail_leg_key', 'departure_station_id', 'arrival_station_id'].includes(key)).map(key => [key, `original-${key}`]));
   assert.deepEqual(getTripEditableData({
     ...content, id: 'original', user_id: 'owner', created_by: 'owner@example.com',
     created_date: 'yesterday', updated_date: 'today', trashed_at: 'today',
     _shared: true, _shareToken: 'token', _sourceId: 'source',
+    rail_journey_id: 'journey', rail_leg_key: 'leg', departure_station_id: 'dep', arrival_station_id: 'arr',
   }), content);
 });
 

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 const env = /** @type {Record<string, string | undefined>} */ (/** @type {any} */ (import.meta).env || {});
 const DEFAULT_RAIL_ROUTING_URL = 'https://brouter.de/brouter';
 const RAIL_ROUTING_PROXY_PREFIX = '/api/trip-record/routing/rail/brouter';
@@ -67,7 +68,7 @@ function buildRailRoutingProxyUrl(url) {
 
 async function requestGeneratedRoute(url, request) {
   const response = await request(url, { headers: { Accept: 'application/json' } });
-  if (!response.ok) throw new Error(`路線服務暫時無法使用（${response.status}）。`);
+  if (!response.ok) throw new Error(t("路線服務暫時無法使用（{0}）。", { 0: response.status }));
   return response.json();
 }
 
@@ -82,7 +83,7 @@ export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsO
   const viaPoints = typeof viaPointsOrFetch === 'function' ? [] : viaPointsOrFetch;
   const request = typeof viaPointsOrFetch === 'function' ? viaPointsOrFetch : fetchImpl;
   const url = buildRoutingUrl(mode, startPoint, endPoint, viaPoints);
-  if (!url) throw new Error('請先設定有效的起點和終點。');
+  if (!url) throw new Error(t("請先設定有效的起點和終點。"));
 
   const proxyUrl = mode === 'train' ? buildRailRoutingProxyUrl(url) : null;
   let payload;
@@ -94,7 +95,7 @@ export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsO
         payload = await requestGeneratedRoute(url, request);
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        throw new Error('無法連線至鐵路路線服務，請稍後再試。');
+        throw new Error(t("無法連線至鐵路路線服務，請稍後再試。"));
       }
     }
   } else {
@@ -108,7 +109,7 @@ export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsO
     const coordinates = feature?.geometry?.coordinates;
     if (!Array.isArray(coordinates) || coordinates.length < 2
       || coordinates.some(point => !Array.isArray(point) || !normalizeLatLng([point[1], point[0]]))) {
-      throw new Error(payload.message || '找不到連接這兩個地點的路線。');
+      throw new Error(payload.message || t("找不到連接這兩個地點的路線。"));
     }
 
     const distance = parseBRouterMetric(feature.properties?.['track-length']);
@@ -124,7 +125,7 @@ export async function fetchGeneratedRoute(mode, startPoint, endPoint, viaPointsO
   const route = payload.routes?.[0];
   const coordinates = route?.geometry?.coordinates;
   if (payload.code !== 'Ok' || !Array.isArray(coordinates) || coordinates.length < 2) {
-    throw new Error(payload.message || '找不到連接這兩個地點的路線。');
+    throw new Error(payload.message || t("找不到連接這兩個地點的路線。"));
   }
 
   return {
@@ -256,7 +257,7 @@ export async function searchOsmPlaces(query, fetchImpl = fetch) {
   const response = await fetchImpl(`${NOMINATIM_URL}?${params}`, {
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw new Error(`地點搜尋暫時無法使用（${response.status}）。`);
+  if (!response.ok) throw new Error(t("地點搜尋暫時無法使用（{0}）。", { 0: response.status }));
 
   const payload = await response.json();
   return (Array.isArray(payload) ? payload : []).map(result => ({

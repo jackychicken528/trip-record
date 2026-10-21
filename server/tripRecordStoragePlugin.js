@@ -3,9 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createUkRailRealtime } from './ukRailRealtime.js';
 import { createWebPushService } from './webPush.js';
+import { prepareRailSave, applyRailSave } from '../src/lib/railSave.js';
+import { favoriteRouteKey } from '../src/lib/railJourney.js';
 
-const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription'];
-const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES];
+const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription', 'RailFavoriteRoute', 'RailJourney'];
+const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES, 'RailSaveOperation'];
 const SESSION_COOKIE = 'trip_record_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const DEFAULT_RAIL_ROUTING_URL = 'https://brouter.de/brouter';
@@ -486,7 +488,7 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
         .filter(Boolean)
         .map(decodeURIComponent);
       if (['POST', 'PATCH', 'DELETE'].includes(req.method)
-        && (parts[0] === 'auth' || ENTITY_STORE_NAMES.includes(parts[0]))) {
+        && (parts[0] === 'auth' || parts[0] === 'rail-journeys' || ENTITY_STORE_NAMES.includes(parts[0]))) {
         // Hold the lock across read, merge and write. Serializing file writes
         // alone lets concurrent autosaves replace each other's snapshots.
         const previousMutation = mutationQueue;
@@ -648,6 +650,14 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
         return;
       }
 
+      if (parts[0] === 'rail-journeys' && req.method === 'POST') {
+        const body = await readJsonBody(req, 2 * 1024 * 1024);
+        const prepared = prepareRailSave(data, body, user);
+        if (!prepared.replay) await writeData(applyRailSave(data, prepared));
+        sendJson(res, 200, prepared.result);
+        return;
+      }
+
       const storeName = parts[0];
       if (!ENTITY_STORE_NAMES.includes(storeName)) {
         sendJson(res, 404, { error: 'Unknown store' });
@@ -676,6 +686,11 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
       if (req.method === 'POST' && !id) {
         const now = new Date().toISOString();
         const body = await readJsonBody(req);
+        if (storeName === 'RailFavoriteRoute') {
+          const routeKey = favoriteRouteKey(body);
+          const duplicate = userRecords.find(item => favoriteRouteKey(item) === routeKey);
+          if (duplicate) { sendJson(res, 200, duplicate); return; }
+        }
         const record = {
           ...body,
           id: body.id || crypto.randomUUID(),

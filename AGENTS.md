@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project Overview
 
-Vite + React 18 SPA for recording trips. Traditional Chinese UI. Map-first trip list at `/` with future/past tabs, category/date filtering, trip details, inline add/edit forms, batch editing, and a recoverable trash bin. KML/GeoJSON route rendering and an interactive road/rail/custom route generator use Leaflet maps. Grouped itineraries include travellers, luggage, todos, booking PDF viewing, full-itinerary PDF export, and synced read-only public share links. CSV and multiple tab-separated itinerary formats can be imported, while the Recharts dashboard reports trip, distance, duration, fare, route, place, country, and continent statistics.
+Vite + React 18 SPA for recording trips. Traditional Chinese, English, and Japanese UI (Traditional Chinese by default). Map-first trip list at `/` with future/past tabs, category/date filtering, trip details, inline add/edit forms, batch editing, and a recoverable trash bin. KML/GeoJSON route rendering and an interactive road/rail/custom route generator use Leaflet maps. Grouped itineraries include travellers, luggage, todos, booking PDF viewing, full-itinerary PDF export, and synced read-only public share links. CSV and multiple tab-separated itinerary formats can be imported, while the Recharts dashboard reports trip, distance, duration, fare, route, place, country, and continent statistics.
 
 The app no longer uses Base44 SDK calls. Data access goes through `src/api/localDb.js`, which chooses between built-in server storage, optional Supabase storage, and browser IndexedDB fallback. Built-in server storage includes local email/password accounts and HTTP-only sessions.
 
@@ -53,13 +53,15 @@ The auth check gate in `App.jsx` (`AuthenticatedApp`) handles three states: load
 
 ### Data Model
 
-Five entity stores, with records containing `user_id` for server-mode multi-tenancy:
+Seven public entity stores, with records containing `user_id` for server-mode multi-tenancy:
 
 - **Trip** — core transport record. Required: `date`, `category`, `service_name`, `departure_station`, `arrival_station`. Supports country codes, coordinates (`departure_lat`/`departure_lng`, `arrival_lat`/`arrival_lng`), timezone-aware times, KML/GeoJSON URLs, PDF booking confirmations, fare with currency, seat details, and soft-delete via `trashed_at`.
-- **TripSettings** — user preferences: theme, map style, route/edge/point/special-marker sizing, base currency, custom categories, and advanced mode. Typically one record per user; `Settings.jsx` creates or updates it automatically after a 600 ms debounce.
+- **TripSettings** — user preferences: language, theme, map style, route/edge/point/special-marker sizing, base currency, custom categories, and advanced mode. Typically one record per user; `Settings.jsx` creates or updates it automatically after a 600 ms debounce.
 - **TripGroup** — per-trip-name group metadata: `travellers` array, `luggage` array, `todos` array. Trip membership is implicit: `Trip.trip_name` equals the group name.
 - **TripShare** — bearer-token share records (`token`, `group_name`, `enabled`, `include_details`). Anyone with the token can read the shared grouped itinerary.
 - **TripShareSubscription** — read-only subscriptions (`token`, `group_name`, `owner_name`, `joined_date`). Created when a user joins a share.
+- **RailFavoriteRoute** — favourite origin/via/destination API-station paths.
+- **RailJourney** — private timetable snapshots linked to normal train entries; see Integrated Eurail Planner below.
 
 ### Special Categories
 
@@ -137,7 +139,7 @@ React Router v6 routes defined in `src/App.jsx`:
 
 ## Important Conventions
 
-- **UI copy in Traditional Chinese** unless changing an explicitly English error/support view.
+- **UI copy is localized** with `t()` from `src/lib/i18n.js` and messages in `src/lib/locales/messages.js` (Traditional Chinese source, English and Japanese translations). Subscribe translated React components with `useLanguage()`. Keep stored category values and user-entered content intact; use `categoryLabel()` only for built-in type display names.
 - **CSS variables** for theming: `bg-app-bg`, `bg-app-panel`, `text-app-fg`. Dark/light toggle via `src/lib/theme.js` with `.theme-light` class.
 - **shadcn UI components** in `src/components/ui` — prefer these for buttons, inputs, dialogs, selects, etc.
 - **lucide-react icons** for controls; `CategoryIcon.jsx` for category-specific icons.
@@ -145,7 +147,7 @@ React Router v6 routes defined in `src/App.jsx`:
 
 ## Linting and Type Checking Scope
 
-`eslint.config.js` and `jsconfig.json` only cover `src/components/**`, `src/pages/**`, and `src/Layout.jsx`. `src/lib`, `src/api`, and `src/components/ui` are excluded. Do not assume a clean lint/typecheck covers all runtime code.
+`eslint.config.js` and `jsconfig.json` only cover `src/components/**`, `src/pages/**`, and `src/Layout.jsx`. `src/lib` (except the rail helpers in ESLint), `src/api`, and `src/components/ui` are excluded. Do not assume a clean lint/typecheck covers all runtime code.
 
 ## Change Checklists
 
@@ -192,3 +194,13 @@ After any app behavior, layout, storage, map, import/export, or routing change:
 5. `npm run preview` and provide the preview URL for manual smoke test
 
 The preview step is mandatory for app changes. If a command cannot be run, explain why and still provide the best available way to inspect the result.
+
+### Integrated Eurail Planner
+
+- `/rail` is the lazy-loaded full Eurail planner, using the existing Trip Record account. Current source was ported from the neighbouring `eurail-planner` working tree; do not add its Next.js/D1 account stack or import its accounts/library automatically.
+- Pure timetable helpers live under `src/lib/railPlanner/`; `workflow.js` owns search, direct alternatives, and connection rebuilding with abort-scoped state callbacks. React UI lives under `src/components/rail/` and `src/pages/RailPlanner.jsx`; its CSS is scoped to `.rail-planner-page`. Keep the page scrollable inside the fixed app shell (`app-page`).
+- `RailFavoriteRoute` stores ordered API station paths. Loading a favourite only fills the form, preserving date/time/settings and resetting via stopovers to zero.
+- `RailJourney` stores the full timetable snapshot and links to normal `Trip` train entries. Walks/check-in stay in the snapshot. `railMetadata.js` holds lightweight identity helpers; `railJourney.js` converts fields and resolves station-local UTC offsets through coordinate timezone lookup and `Intl`. Do not parse Eurail's trailing `Z` as an actual UTC offset.
+- `db.railJourneys.save(...)` is the only multi-record journey-save boundary: shared preparation in `railSave.js`, an IndexedDB transaction in `railIndexedDb.js`, the server mutation queue, or the Supabase RPC from `supabase/migrations/20261020_rail_journeys.sql`. Include expected record versions and an idempotency operation ID. Internal `RailSaveOperation` receipts are committed with the snapshot and trains; never fall back to another backend after an uncertain save.
+- Superseded trains are soft-deleted; unchanged trains retain identity/annotations. Replacement trains receive fresh booking/seat/route-file fields. Copy/export omits planner linkage. Check snapshot membership and schedule fingerprints before rebuilding; manually changed/missing/trashed members require explicit standalone station resolution. Shared trains remain read-only.
+- Verification includes Node engine/conversion/storage tests, embedded PostgreSQL RPC/RLS tests, and `npm run test:rail-ui` after building. Browser tests use isolated temporary storage on port 4175 and mocked timetable responses. `npm run preview` remains mandatory for app changes.

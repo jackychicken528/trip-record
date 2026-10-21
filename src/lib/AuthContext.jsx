@@ -1,5 +1,5 @@
 import db from '@/api/localDb';
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useRef, useCallback } from 'react';
 
 const AuthContext = createContext(null);
 
@@ -10,6 +10,9 @@ export const AuthProvider = ({ children }) => {
   const [isLoadingPublicSettings, setIsLoadingPublicSettings] = useState(true);
   const [authError, setAuthError] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [isSessionVerified, setIsSessionVerified] = useState(false);
+  const authRevision = useRef(0);
+  const currentUserRef = useRef(null);
   const [appPublicSettings, setAppPublicSettings] = useState(null); // Contains only { id, public_settings }
 
   useEffect(() => {
@@ -34,53 +37,87 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const checkUserAuth = async () => {
+  const checkUserAuth = useCallback(async () => {
+    const revision = ++authRevision.current;
+    let settled = false;
+    if (!currentUserRef.current) setIsLoadingAuth(true);
+    // Cache reads and session validation start together. A cached identity only
+    // unlocks browsing; the adapter blocks writes until the server confirms it.
+    const cached = db.cache.readSession().then(cachedUser => {
+      if (settled || revision !== authRevision.current || !cachedUser || currentUserRef.current) return;
+      db.auth.useCachedSession(cachedUser);
+      currentUserRef.current = cachedUser;
+      setUser(cachedUser);
+      setIsAuthenticated(true);
+      setIsLoadingAuth(false);
+      setAuthChecked(true);
+    });
     try {
-      setIsLoadingAuth(true);
       const currentUser = await db.auth.me();
+      settled = true;
+      if (revision !== authRevision.current) return;
+      currentUserRef.current = currentUser;
       setUser(currentUser);
       setIsAuthenticated(true);
+      setIsSessionVerified(true);
       setAuthError(null);
-      setIsLoadingAuth(false);
-      setAuthChecked(true);
+      void db.cache.saveSession(currentUser);
     } catch (error) {
-      console.error('User auth check failed:', error);
-      setIsLoadingAuth(false);
-      setIsAuthenticated(false);
-      setAuthChecked(true);
-      
-      // If user auth fails, it might be an expired token
+      await cached;
+      settled = true;
+      if (revision !== authRevision.current) return;
+      setIsSessionVerified(false);
+      db.auth.useCachedSession(currentUserRef.current);
       if (error.status === 401 || error.status === 403) {
-        setAuthError({
-          type: 'auth_required',
-          message: 'Authentication required'
-        });
+        currentUserRef.current = null;
+        setUser(null);
+        setIsAuthenticated(false);
+        setAuthError({ type: 'auth_required', message: 'Authentication required' });
+        await db.cache.clear();
+      } else if (!currentUserRef.current) {
+        setIsAuthenticated(false);
+      }
+    } finally {
+      if (revision === authRevision.current) {
+        setIsLoadingAuth(false);
+        setAuthChecked(true);
       }
     }
-  };
+  }, []);
 
   const login = async (credentials) => {
+    authRevision.current += 1;
     const currentUser = await db.auth.login(credentials);
+    await db.cache.saveSession(currentUser);
+    currentUserRef.current = currentUser;
     setUser(currentUser);
     setIsAuthenticated(true);
     setAuthError(null);
     setAuthChecked(true);
+    setIsSessionVerified(true);
     return currentUser;
   };
 
   const register = async (credentials) => {
+    authRevision.current += 1;
     const currentUser = await db.auth.register(credentials);
+    await db.cache.saveSession(currentUser);
+    currentUserRef.current = currentUser;
     setUser(currentUser);
     setIsAuthenticated(true);
     setAuthError(null);
     setAuthChecked(true);
+    setIsSessionVerified(true);
     return currentUser;
   };
 
   const logout = async () => {
+    authRevision.current += 1;
     await db.auth.logout();
+    currentUserRef.current = null;
     setUser(null);
     setIsAuthenticated(false);
+    setIsSessionVerified(false);
     setAuthError({
       type: 'auth_required',
       message: 'Authentication required'
@@ -103,6 +140,7 @@ export const AuthProvider = ({ children }) => {
       authError,
       appPublicSettings,
       authChecked,
+      isSessionVerified,
       login,
       register,
       logout,

@@ -1,3 +1,5 @@
+import { t, getLocale } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import db from '@/api/localDb';
 import { useState } from 'react';
 import { CheckSquare, RotateCcw, Square, Trash2 } from 'lucide-react';
@@ -18,8 +20,8 @@ import { getCategoryColor, getCategoryIcon, isSpecialCategory, formatDuration, f
 import { areAllTripsSelected, getSelectedTrips, makeRestoreUpdate } from '../lib/trashTrips';
 
 function getTripTitle(trip, settings) {
-  if (isSpecialCategory(trip, settings)) return trip.service_name || trip.departure_station || '未命名行程';
-  return `${trip.departure_station || '未填出發'} → ${trip.arrival_station || '未填到達'}`;
+  if (isSpecialCategory(trip, settings)) return trip.service_name || trip.departure_station || t("未命名行程");
+  return `${trip.departure_station || t("未填出發")} → ${trip.arrival_station || t("未填到達")}`;
 }
 
 function getTripMeta(trip) {
@@ -34,6 +36,7 @@ function getTripMeta(trip) {
 }
 
 export default function TrashBinModal({ trips = [], settings, onClose, onChanged }) {
+  useLanguage();
   const [workingId, setWorkingId] = useState('');
   const [selected, setSelected] = useState(new Set());
   const [batchWorking, setBatchWorking] = useState(false);
@@ -65,7 +68,7 @@ export default function TrashBinModal({ trips = [], settings, onClose, onChanged
       });
     } catch (restoreError) {
       console.error('Failed to restore trip:', restoreError);
-      setError(restoreError.message || '還原失敗，請稍後再試。');
+      setError(restoreError.message || t("還原失敗，請稍後再試。"));
     } finally {
       setWorkingId('');
     }
@@ -81,7 +84,7 @@ export default function TrashBinModal({ trips = [], settings, onClose, onChanged
       await onChanged();
     } catch (restoreError) {
       console.error('Failed to restore trips:', restoreError);
-      setError(restoreError.message || '批量還原失敗，請稍後再試。');
+      setError(restoreError.message || t("批量還原失敗，請稍後再試。"));
     } finally {
       setBatchWorking(false);
     }
@@ -100,7 +103,7 @@ export default function TrashBinModal({ trips = [], settings, onClose, onChanged
       await onChanged();
     } catch (deleteError) {
       console.error('Failed to permanently delete trips:', deleteError);
-      setError(deleteError.message || '永久刪除失敗，請稍後再試。');
+      setError(deleteError.message || t("永久刪除失敗，請稍後再試。"));
     } finally {
       setBatchWorking(false);
       setWorkingId('');
@@ -110,30 +113,30 @@ export default function TrashBinModal({ trips = [], settings, onClose, onChanged
   return (
     <>
       <ResponsiveTaskSurface
-        title="垃圾桶"
-        description="這裡的行程不會顯示在地圖、分組與統計。"
+        title={t("垃圾桶")}
+        description={t("這裡的行程不會顯示在地圖、分組與統計。")}
         onClose={onClose}
         size="md"
         busy={batchWorking || Boolean(workingId)}
-        footer={<Button variant="outline" onClick={onClose} className="w-full" disabled={batchWorking}>關閉</Button>}
+        footer={<Button variant="outline" onClick={onClose} className="w-full" disabled={batchWorking}>{t("關閉")}</Button>}
       >
         {trips.length === 0 ? (
           <div className="flex min-h-72 flex-col items-center justify-center px-6 text-center">
             <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-fg/[0.055] text-app-tertiary"><Trash2 className="h-6 w-6" aria-hidden="true" /></span>
-            <h3 className="text-[17px] font-semibold text-app-fg">垃圾桶是空的</h3>
-            <p className="mt-1 text-[13px] text-app-secondary">移除的行程會保留在這裡，直到你永久刪除。</p>
+            <h3 className="text-[17px] font-semibold text-app-fg">{t("垃圾桶是空的")}</h3>
+            <p className="mt-1 text-[13px] text-app-secondary">{t("移除的行程會保留在這裡，直到你永久刪除。")}</p>
           </div>
         ) : (
           <div>
             <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-app-separator/30 bg-app-panel px-4 py-3">
               <Button type="button" variant="ghost" size="sm" onClick={toggleSelectAll} disabled={batchWorking}>
-                {allSelected ? <CheckSquare className="text-app-accent" aria-hidden="true" /> : <Square aria-hidden="true" />}{allSelected ? '取消全選' : '全選'}
+                {allSelected ? <CheckSquare className="text-app-accent" aria-hidden="true" /> : <Square aria-hidden="true" />}{allSelected ? t("取消全選") : t("全選")}
               </Button>
-              <span className="flex-1 text-[12px] text-app-secondary">已選 {selectedTrips.length}／{trips.length} 筆</span>
-              <Button type="button" variant="outline" size="sm" onClick={handleRestoreSelected} disabled={batchWorking || selectedTrips.length === 0}><RotateCcw aria-hidden="true" />還原</Button>
-              <Button type="button" variant="ghost" size="sm" className="text-app-danger" onClick={() => setDeleteTargets(selectedTrips)} disabled={batchWorking || selectedTrips.length === 0}><Trash2 aria-hidden="true" />永久刪除</Button>
+              <span className="flex-1 text-[12px] text-app-secondary">{t("已選")} {selectedTrips.length}／{trips.length} {t("筆")}</span>
+              <Button type="button" variant="outline" size="sm" onClick={handleRestoreSelected} disabled={batchWorking || selectedTrips.length === 0}><RotateCcw aria-hidden="true" />{t("還原")}</Button>
+              <Button type="button" variant="ghost" size="sm" className="text-app-danger" onClick={() => setDeleteTargets(selectedTrips)} disabled={batchWorking || selectedTrips.length === 0}><Trash2 aria-hidden="true" />{t("永久刪除")}</Button>
             </div>
-            {error && <p role="alert" className="m-4 rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{error}</p>}
+            {error && <p role="alert" className="m-4 rounded-xl bg-app-danger/10 px-3 py-2.5 text-[13px] text-app-danger">{t(error)}</p>}
             <div className="divide-y divide-app-separator/25">
               {trips.map(trip => {
                 const color = getCategoryColor(trip, settings);
@@ -142,21 +145,21 @@ export default function TrashBinModal({ trips = [], settings, onClose, onChanged
                 const checked = selected.has(trip.id);
                 return (
                   <article key={trip.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap">
-                    <button type="button" onClick={() => toggleSelect(trip.id)} disabled={batchWorking} className="app-control flex-none text-app-secondary" aria-label={checked ? `取消選取${getTripTitle(trip, settings)}` : `選取${getTripTitle(trip, settings)}`}>
+                    <button type="button" onClick={() => toggleSelect(trip.id)} disabled={batchWorking} className="app-control flex-none text-app-secondary" aria-label={checked ? t("取消選取{0}", { 0: getTripTitle(trip, settings) }) : t("選取{0}", { 0: getTripTitle(trip, settings) })}>
                       {checked ? <CheckSquare className="h-5 w-5 text-app-accent" aria-hidden="true" /> : <Square className="h-5 w-5" aria-hidden="true" />}
                     </button>
                     <div className="min-w-0 flex-1 basis-[220px]">
                       <div className="mb-1 flex items-center gap-2 text-[12px] text-app-secondary">
                         <CategoryIcon icon={icon} className="h-4 w-4" style={{ color }} aria-hidden="true" />
-                        <span className="font-medium">{trip.category || '未分類'}</span>
-                        {trip.trashed_at && <span className="truncate">移入於 {new Date(trip.trashed_at).toLocaleDateString('zh-HK')}</span>}
+                        <span className="font-medium">{trip.category || t("未分類")}</span>
+                        {trip.trashed_at && <span className="truncate">{t("移入於")} {new Date(trip.trashed_at).toLocaleDateString(getLocale())}</span>}
                       </div>
                       <h3 className="truncate text-[14px] font-semibold text-app-fg">{getTripTitle(trip, settings)}</h3>
                       <p className="mt-0.5 truncate text-[12px] text-app-secondary">{getTripMeta(trip)}</p>
                     </div>
                     <div className="ml-auto flex flex-none items-center gap-1">
-                      <Button type="button" variant="ghost" size="sm" onClick={() => handleRestore(trip)} disabled={working || batchWorking}><RotateCcw aria-hidden="true" />還原</Button>
-                      <Button type="button" variant="ghost" size="sm" className="text-app-danger" onClick={() => setDeleteTargets([trip])} disabled={working || batchWorking}><Trash2 aria-hidden="true" />永久刪除</Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => handleRestore(trip)} disabled={working || batchWorking}><RotateCcw aria-hidden="true" />{t("還原")}</Button>
+                      <Button type="button" variant="ghost" size="sm" className="text-app-danger" onClick={() => setDeleteTargets([trip])} disabled={working || batchWorking}><Trash2 aria-hidden="true" />{t("永久刪除")}</Button>
                     </div>
                   </article>
                 );
@@ -169,12 +172,12 @@ export default function TrashBinModal({ trips = [], settings, onClose, onChanged
       <AlertDialog open={deleteTargets.length > 0} onOpenChange={open => { if (!open && !batchWorking) setDeleteTargets([]); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>永久刪除{deleteTargets.length > 1 ? ` ${deleteTargets.length} 筆行程` : '此行程'}？</AlertDialogTitle>
-            <AlertDialogDescription>此操作無法復原，相關附件與行程資料也會一併移除。</AlertDialogDescription>
+            <AlertDialogTitle>{t("永久刪除")}{deleteTargets.length > 1 ? t(" {0} 筆行程", { 0: deleteTargets.length }) : t("此行程")}？</AlertDialogTitle>
+            <AlertDialogDescription>{t("此操作無法復原，相關附件與行程資料也會一併移除。")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={batchWorking || Boolean(workingId)}>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmPermanentDelete} disabled={batchWorking || Boolean(workingId)} className="bg-app-danger text-white hover:bg-app-danger/90">{batchWorking || workingId ? '刪除中…' : '永久刪除'}</AlertDialogAction>
+            <AlertDialogCancel disabled={batchWorking || Boolean(workingId)}>{t("取消")}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmPermanentDelete} disabled={batchWorking || Boolean(workingId)} className="bg-app-danger text-white hover:bg-app-danger/90">{batchWorking || workingId ? t("刪除中…") : t("永久刪除")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

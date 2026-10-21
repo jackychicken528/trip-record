@@ -1,3 +1,5 @@
+import { t, categoryLabel } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { memo } from 'react';
 import { CheckCircle2, MapPinned, Route, Share2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -7,6 +9,7 @@ import { formatRelativeDay } from '../lib/relativeDay';
 import RailRealtimeInfo, { RailRealtimeTiming } from './RailRealtimeInfo';
 
 const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
+  useLanguage();
   const { trip, settings, onClick, selected = false } = props;
   const advancedMode = settings?.advance_mode || false;
   const color = getCategoryColor(trip, settings);
@@ -30,7 +33,7 @@ const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
     ? [trip.departure_time, trip.seat_class].filter(Boolean).join(' · ')
     : [
         trip.departure_time,
-        trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? `（+${trip.arrival_day_offset} 日）` : ''}` : null,
+        trip.arrival_time ? `→ ${trip.arrival_time}${trip.arrival_day_offset ? t("（+{0} 日）", { 0: trip.arrival_day_offset }) : ''}` : null,
         duration,
       ].filter(Boolean).join('  ');
   const metrics = isSpecial
@@ -59,7 +62,7 @@ const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
           {relativeDay.number}
         </span>
         <span className="mt-1 text-[12px] font-medium leading-none text-app-secondary">
-          {relativeDay.label}
+          {t(relativeDay.label)}
         </span>
       </span>
 
@@ -67,27 +70,27 @@ const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
         <span className="flex min-w-0 items-center gap-2">
           <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-app-secondary">
             <CategoryIcon icon={iconKey} className="h-4 w-4 flex-none" style={{ color }} aria-hidden="true" />
-            <span className="truncate">{trip.category}</span>
+            <span className="truncate">{categoryLabel(trip.category)}</span>
           </span>
           {!isSpecial && trip.service_name && (
             <span className="min-w-0 flex-1 truncate text-[12px] text-app-tertiary">{trip.service_name}</span>
           )}
           <span className="ml-auto flex flex-none items-center gap-2 text-[12px] text-app-secondary">
             {trip._shared && (
-              <span className="inline-flex items-center gap-1" title="共享行程">
+              <span className="inline-flex items-center gap-1" title={t("共享行程")}>
                 <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>共享</span>
+                <span>{t("共享")}</span>
               </span>
             )}
             {advancedMode && !isSpecial && (
               <span
                 className={cn('inline-flex items-center gap-1', trip.kml_url ? 'text-app-success' : 'text-app-tertiary')}
-                title={trip.kml_url ? '已有路線檔案' : '未有路線檔案'}
+                title={trip.kml_url ? t("已有路線檔案") : t("未有路線檔案")}
               >
                 {trip.kml_url
                   ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   : <Route className="h-3.5 w-3.5" aria-hidden="true" />}
-                <span>{trip.kml_url ? '路線' : '無路線'}</span>
+                <span>{trip.kml_url ? t("路線") : t("無路線")}</span>
               </span>
             )}
           </span>
@@ -101,11 +104,11 @@ const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
           <span className={hasLiveTimes ? 'block max-w-full overflow-x-auto' : 'min-w-0 flex-1 truncate'}>
             {hasLiveTimes
               ? <RailRealtimeTiming info={trip._railRealtime} date={trip.date} departureTime={trip.departure_time} arrivalTime={trip.arrival_time} arrivalDayOffset={trip.arrival_day_offset} />
-              : timing || '未設定時間'}
+              : timing || t("未設定時間")}
           </span>
           {metrics && <span className="ml-auto flex-none whitespace-nowrap">{metrics}</span>}
           {isSpecial && trip.departure_lat && trip.departure_lng && (
-            <MapPinned className="h-3.5 w-3.5 flex-none text-app-tertiary" aria-label="已有位置" />
+            <MapPinned className="h-3.5 w-3.5 flex-none text-app-tertiary" aria-label={t("已有位置")} />
           )}
         </span>
         <RailRealtimeInfo info={trip._railRealtime} date={trip.date} compact showTiming={!hasLiveTimes} />

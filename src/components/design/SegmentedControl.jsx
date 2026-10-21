@@ -1,10 +1,13 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { cn } from '@/lib/utils';
 
-export default function SegmentedControl({ value, onChange, options, label = '選項', className = '' }) {
+export default function SegmentedControl({ value, onChange, options, label = t("選項"), className = '' }) {
+  useLanguage();
   return (
     <div
       role="tablist"
-      aria-label={label}
+      aria-label={t(label)}
       className={cn('flex min-h-11 rounded-xl bg-app-fg/[0.07] p-1 md:min-h-9', className)}
     >
       {options.map(option => {
@@ -23,7 +26,7 @@ export default function SegmentedControl({ value, onChange, options, label = '�
             )}
           >
             {option.icon}
-            <span>{option.label}</span>
+            <span>{t(option.label)}</span>
           </button>
         );
       })}

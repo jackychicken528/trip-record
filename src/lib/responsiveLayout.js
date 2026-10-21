@@ -9,11 +9,11 @@ export function clampPanelWidth(width, min = PANEL_WIDTH_MIN, max = PANEL_WIDTH_
 }
 
 export function getMobilePanelHeights(viewportHeight, tabBarHeight = 0) {
-  const usableHeight = Math.max(320, Number(viewportHeight) - Number(tabBarHeight || 0));
+  const usableHeight = Math.max(0, Number(viewportHeight) - Number(tabBarHeight || 0));
   return {
-    hidden: 64,
+    hidden: Math.min(64, usableHeight),
     half: Math.round(usableHeight * 0.52),
-    full: Math.max(280, usableHeight - 12),
+    full: Math.max(0, usableHeight - 12),
   };
 }
 

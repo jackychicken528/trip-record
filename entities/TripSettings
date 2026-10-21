@@ -14,6 +14,12 @@
     }
   },
   "properties": {
+    "language": {
+      "type": "string",
+      "title": "介面語言",
+      "enum": ["zh-Hant", "en", "ja"],
+      "default": "zh-Hant"
+    },
     "theme": {
       "type": "string",
       "title": "\u4e3b\u984c",

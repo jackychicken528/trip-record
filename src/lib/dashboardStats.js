@@ -1,3 +1,4 @@
+import { t, getLocale, getLanguage } from './i18n.js';
 import { getTripCountryCodes } from './countryCodes.js';
 import { getTransportTypes, getTripTransportType } from './tripHelpers.js';
 import { filterActiveTrips } from './trashTrips.js';
@@ -266,7 +267,7 @@ export function buildDashboardStats(trips = [], options = {}) {
   let longHaulFlights = 0;
   let timedFlights = 0;
   let transportMinutes = 0;
-  const weekdayData = ['日', '一', '二', '三', '四', '五', '六'].map(day => ({ day: `週${day}`, count: 0, km: 0, hours: 0 }));
+  const weekdayData = Array.from({ length: 7 }, (_, day) => ({ day: getLanguage() === 'zh-Hant' ? `週${['日', '一', '二', '三', '四', '五', '六'][day]}` : new Intl.DateTimeFormat(getLocale(), { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2023, 0, 1 + day))), count: 0, km: 0, hours: 0 }));
 
   historicalTrips.forEach(trip => {
     const km = numberValue(trip.distance_km);
@@ -334,7 +335,7 @@ export function buildDashboardStats(trips = [], options = {}) {
         else internationalFlights += 1;
       }
       if (minutes >= 360) longHaulFlights += 1;
-      const flightRow = { serviceName: trip.service_name || '未命名航班', route, km, minutes, date: trip.date };
+      const flightRow = { serviceName: trip.service_name || t("未命名航班"), route, km, minutes, date: trip.date };
       if (minutes > 0) {
         timedFlights += 1;
         if (!longestFlightTime || minutes > longestFlightTime.minutes) longestFlightTime = flightRow;
@@ -343,7 +344,7 @@ export function buildDashboardStats(trips = [], options = {}) {
       if (km > 0 && (!shortestFlight || km < shortestFlight.km)) shortestFlight = flightRow;
       if (km > 0 && (!longestFlight || km > longestFlight.km)) {
         longestFlight = {
-          serviceName: trip.service_name || '未命名航班',
+          serviceName: trip.service_name || t("未命名航班"),
           route,
           km,
           date: trip.date,
@@ -351,7 +352,7 @@ export function buildDashboardStats(trips = [], options = {}) {
       }
     } else if (km > 0 && (!longestNonFlight || km > longestNonFlight.km)) {
       longestNonFlight = {
-        serviceName: trip.service_name || trip.category || '未命名行程',
+        serviceName: trip.service_name || trip.category || t("未命名行程"),
         route,
         km: Math.round(km),
         date: trip.date,

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { normalizeCurrencyCode } from './tripHelpers.js';
 
 const CACHE_PREFIX = 'trip-record-fx-rate:v1';
@@ -119,7 +120,7 @@ export async function convertTripFares(trips, baseCurrency = 'JPY', options = {}
 
   convertedTrips.forEach(row => {
     total += row.convertedAmount;
-    const category = options.getCategory?.(row.trip) || row.trip.category || '未分類';
+    const category = options.getCategory?.(row.trip) || row.trip.category || t("未分類");
     const month = row.date.slice(0, 7);
     const year = row.date.slice(0, 4);
     byCategoryMap.set(category, (byCategoryMap.get(category) || 0) + row.convertedAmount);

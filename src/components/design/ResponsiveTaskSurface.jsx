@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n.js';
+import { useLanguage } from '@/lib/LanguageContext';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -36,6 +38,7 @@ function SurfaceFrame({
   busy = false,
   dialog = false,
 }) {
+  useLanguage();
   const titleNode = dialog
     ? <TaskDialogTitle className="break-words text-[17px] font-semibold leading-snug tracking-[-0.01em] text-app-fg">{title}</TaskDialogTitle>
     : <h2 className="break-words text-[17px] font-semibold leading-snug tracking-[-0.01em] text-app-fg">{title}</h2>;
@@ -50,7 +53,7 @@ function SurfaceFrame({
           {descriptionNode}
         </div>
         <div className="flex min-h-10 flex-none items-center gap-1">{headerAction}</div>
-        <IconButton label="關閉" onClick={onClose} className="flex-none">
+        <IconButton label={t("關閉")} onClick={onClose} className="flex-none">
           <X className="h-5 w-5" aria-hidden="true" />
         </IconButton>
       </header>
@@ -79,6 +82,7 @@ export default function ResponsiveTaskSurface({
   bodyScrollable = true,
   busy = false,
 }) {
+  useLanguage();
   if (inline) {
     return (
       <SurfaceFrame
@@ -102,7 +106,7 @@ export default function ResponsiveTaskSurface({
       <TaskDialogContent
         showClose={false}
         className={cn(
-          'h-[100dvh] max-h-[100dvh] gap-0 rounded-none border-0 p-0 sm:h-[min(88dvh,920px)] sm:max-h-[calc(100dvh-32px)] sm:rounded-2xl sm:border',
+          'h-[calc(100dvh-env(safe-area-inset-top,0px))] max-h-[calc(100dvh-env(safe-area-inset-top,0px))] gap-0 rounded-none border-0 p-0 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] sm:h-[min(88dvh,920px)] sm:max-h-[calc(100dvh-32px)] sm:rounded-2xl sm:border sm:p-0',
           SIZE_CLASSES[size] || SIZE_CLASSES.lg,
         )}
       >

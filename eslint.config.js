@@ -6,6 +6,13 @@ import pluginUnusedImports from "eslint-plugin-unused-imports";
 
 export default [
   {
+    files: ["src/lib/rail*.js", "src/lib/railPlanner/**/*.js"],
+    ...pluginJs.configs.recommended,
+    languageOptions: { ecmaVersion: 2022, sourceType: "module", globals: globals.browser },
+    plugins: { "unused-imports": pluginUnusedImports },
+    rules: { "no-unused-vars": "off", "unused-imports/no-unused-imports": "error" },
+  },
+  {
     files: [
       "src/components/**/*.{js,mjs,cjs,jsx}",
       "src/pages/**/*.{js,mjs,cjs,jsx}",

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { calcDurationMinutes, normalizeCurrencyCode, parseFareCurrency } from './tripHelpers.js';
 import { normalizeCountryCode } from './countryCodes.js';
 import { isValidTime, normalizeTimeInput } from './timeInput.js';
@@ -33,22 +34,22 @@ export function getTripEditableData(trip) {
 
 export function validateTripForm(form, { isSpecial = false } = {}) {
   const errors = {};
-  if (!form.date) errors.date = '請填入日期';
-  if (!form.category) errors.category = '請選擇類型';
-  if (!form.service_name?.trim()) errors.service_name = isSpecial ? '請填入名稱' : '請填入航班/列車名稱';
+  if (!form.date) errors.date = t("請填入日期");
+  if (!form.category) errors.category = t("請選擇類型");
+  if (!form.service_name?.trim()) errors.service_name = isSpecial ? t("請填入名稱") : t("請填入航班/列車名稱");
   if (!isSpecial) {
-    if (!form.departure_station?.trim()) errors.departure_station = '請填入出發站';
-    if (!form.arrival_station?.trim()) errors.arrival_station = '請填入到達站';
+    if (!form.departure_station?.trim()) errors.departure_station = t("請填入出發站");
+    if (!form.arrival_station?.trim()) errors.arrival_station = t("請填入到達站");
   }
   ['departure_country', 'arrival_country'].forEach(key => {
-    if (form[key] && !normalizeCountryCode(form[key])) errors[key] = '請填入 2 字母國家代碼';
+    if (form[key] && !normalizeCountryCode(form[key])) errors[key] = t('請填入 2 字母國家代碼');
   });
-  if (form.fare_currency && !normalizeCurrencyCode(form.fare_currency)) errors.fare_currency = '請填入 3 字母貨幣代碼';
+  if (form.fare_currency && !normalizeCurrencyCode(form.fare_currency)) errors.fare_currency = t("請填入 3 字母貨幣代碼");
   ['departure_time', 'arrival_time'].forEach(key => {
-    if (form[key] && !isValidTime(normalizeTimeInput(form[key]))) errors[key] = '請使用 24 小時格式 HH:MM（例如 09:30）';
+    if (form[key] && !isValidTime(normalizeTimeInput(form[key]))) errors[key] = t('請使用 24 小時格式 HH:MM（例如 09:30）');
   });
   NUMERIC_FIELDS.forEach(key => {
-    if (String(form[key] ?? '').trim() && !Number.isFinite(Number(form[key]))) errors[key] = '請填入數字';
+    if (String(form[key] ?? '').trim() && !Number.isFinite(Number(form[key]))) errors[key] = t('請填入數字');
   });
   return errors;
 }

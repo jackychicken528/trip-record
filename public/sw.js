@@ -1,22 +1,73 @@
-const CACHE = 'trip-record-offline-v1';
+const CACHE = 'trip-record-offline-v2';
+const APP_PATHS = new Set(['/', '/rail', '/dashboard', '/settings', '/join']);
+const isAppAsset = url => url.origin === self.location.origin && /^\/(assets|fonts|icons)\//.test(url.pathname);
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/offline.html', '/icons/icon-192.png'])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(async cache => {
+    await cache.addAll(['/offline.html', '/icons/icon-192.png']);
+    // The Vite shell is public, static HTML. Account records stay in the
+    // account-scoped IndexedDB cache and never enter the shared HTTP cache.
+    try { await cache.add('/'); } catch { /* Keep the offline notice if installation loses its connection. */ }
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(names => Promise.all(names.filter(name => name.startsWith('trip-record-offline-') && name !== CACHE).map(name => caches.delete(name)))).then(() => self.clients.claim()));
 });
 
-// Keep authenticated pages, APIs and booking files out of shared caches.
-// Only provide a static fallback when a navigation cannot reach the server.
+// Warm assets downloaded before this worker took control on the first visit.
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'CACHE_APP_ASSETS' || !Array.isArray(event.data.urls)) return;
+  event.waitUntil(caches.open(CACHE).then(cache => Promise.all(event.data.urls.slice(0, 100).map(async value => {
+    try {
+      const url = new URL(value);
+      if (isAppAsset(url) && !(await cache.match(url.href, { ignoreVary: true }))) await cache.add(url.href);
+    } catch { /* A missing optional asset must not break the app cache. */ }
+  }))));
+});
+
+// Only static assets and the public SPA shell are cached. APIs, uploaded route
+// files, booking PDFs and third-party map tiles keep their normal network path.
 self.addEventListener('fetch', event => {
-  if (event.request.method === 'GET' && event.request.url === `${self.location.origin}/icons/icon-192.png`) {
-    event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request)));
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (isAppAsset(url)) {
+    event.respondWith((async () => {
+      let cache;
+      try {
+        cache = await caches.open(CACHE);
+        // Vite varies static responses by Origin. Warmed same-origin assets
+        // and module requests can carry different Origin headers; their public
+        // hashed contents are identical, so that header must not defeat hits.
+        const cached = await cache.match(event.request, { ignoreVary: true });
+        if (cached) return cached;
+      } catch { /* Online loading still works if device storage is unavailable. */ }
+      const response = await fetch(event.request);
+      try { if (response.ok && cache) await cache.put(event.request, response.clone()); }
+      catch { /* A full cache must not discard a successful response. */ }
+      return response;
+    })());
     return;
   }
-  if (event.request.mode !== 'navigate') return;
-  event.respondWith(fetch(event.request).then(response => response.status >= 500 ? caches.match('/offline.html') : response).catch(() => caches.match('/offline.html')));
+  if (event.request.mode !== 'navigate' || url.origin !== self.location.origin || !APP_PATHS.has(url.pathname)) return;
+  const fallback = async () => (await caches.match('/')) || caches.match('/offline.html');
+  const network = fetch(event.request).then(async response => {
+    if (response.status >= 500) return fallback();
+    if (response.ok && response.headers.get('content-type')?.includes('text/html')) {
+      try {
+        const cache = await caches.open(CACHE);
+        await cache.put('/', response.clone());
+      } catch { /* Return the online page even when caching is unavailable. */ }
+    }
+    return response;
+  }).catch(fallback);
+  event.waitUntil(network.then(() => {}));
+  event.respondWith((async () => {
+    let timer;
+    try {
+      return await Promise.race([network, new Promise(resolve => { timer = setTimeout(() => resolve(fallback()), 3000); })]);
+    } finally { clearTimeout(timer); }
+  })());
 });
 
 self.addEventListener('push', event => {
