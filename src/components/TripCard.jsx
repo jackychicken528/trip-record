@@ -3,9 +3,9 @@ import { useLanguage } from '@/lib/LanguageContext';
 import { memo } from 'react';
 import { CheckCircle2, MapPinned, Route, Share2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getCategoryColor, getCategoryIcon, isSpecialCategory, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
+import { getCategoryColor, getCategoryIcon, isSpecialCategory, formatDuration, formatFare } from '../lib/tripHelpers';
 import CategoryIcon from './CategoryIcon';
-import { formatRelativeDay } from '../lib/relativeDay';
+import { useRelativeTrip } from '../lib/useRelativeTrip';
 import RailRealtimeInfo, { RailRealtimeTiming } from './RailRealtimeInfo';
 
 const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
@@ -14,8 +14,7 @@ const MemoTripCard = memo(function TripCard(/** @type {any} */ props) {
   const advancedMode = settings?.advance_mode || false;
   const color = getCategoryColor(trip, settings);
   const iconKey = getCategoryIcon(trip, settings);
-  const days = daysFromNow(trip.date);
-  const relativeDay = formatRelativeDay(days);
+  const relativeDay = useRelativeTrip(trip);
   const dayNumberLength = String(relativeDay.number).length;
   const dayNumberClass = dayNumberLength >= 4
     ? 'text-[24px] tracking-[-0.07em] md:text-[22px]'

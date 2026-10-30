@@ -29,12 +29,15 @@ import { Slider } from '../components/ui/slider';
 import { Switch } from '../components/ui/switch';
 import { useAuth } from '@/lib/AuthContext';
 import { useTheme } from '@/lib/ThemeContext';
-import { getMapStyleForTheme } from '@/lib/theme';
-import { DEFAULT_TRANSPORT_TYPES, MAP_STYLE_LABELS, flattenTransportTypes, getTransportTypes } from '../lib/tripHelpers';
+import { DEFAULT_MAP_STYLE_AUTO, DEFAULT_TRANSPORT_TYPES, MAP_STYLES, MAP_STYLE_LABELS, flattenTransportTypes, getTransportTypes } from '../lib/tripHelpers';
+import { normalizeRailRefreshProfile } from '../lib/railRefreshProfile';
 import { DEFAULT_STATION_CLUSTER_DISTANCE_METERS } from '../lib/stationClustering';
 import { CATEGORY_ICON_OPTIONS } from '../lib/transportIcons';
 import AppNotifications from '../components/AppNotifications';
 import LanguageSelect from '../components/LanguageSelect';
+import RailRefreshTimeline from '../components/RailRefreshTimeline';
+import { StationField } from '../components/rail/StationField';
+import './RailPlanner.css';
 
 const CURRENCIES = ['JPY', 'TWD', 'HKD', 'USD', 'EUR', 'GBP', 'CNY', 'KRW', 'SGD', 'AUD', 'CAD', 'THB'];
 
@@ -84,9 +87,12 @@ function SaveStatus({ status }) {
 export default function Settings() {
   const { language } = useLanguage();
   const { user, logout } = useAuth();
-  const { preference, resolvedTheme, setPreference } = useTheme();
+  const { preference, setPreference } = useTheme();
   const [settings, setSettings] = useState(null);
-  const [mapStyle, setMapStyle] = useState('dark');
+  const [defaultMapStyle, setDefaultMapStyle] = useState(DEFAULT_MAP_STYLE_AUTO);
+  const [railRefreshProfile, setRailRefreshProfile] = useState(() => normalizeRailRefreshProfile(null));
+  const [railDefaultOrigin, setRailDefaultOrigin] = useState(null);
+  const [railDefaultDestination, setRailDefaultDestination] = useState(null);
   const [lineWidth, setLineWidth] = useState(3);
   const [pointSize, setPointSize] = useState(5);
   const [transportTypes, setTransportTypes] = useState(() => getTransportTypes({ transport_types: DEFAULT_TRANSPORT_TYPES }));
@@ -111,7 +117,10 @@ export default function Settings() {
         if (data.length > 0) {
           const saved = data[0];
           setSettings(saved);
-          setMapStyle(saved.map_style || 'dark');
+          setDefaultMapStyle(Object.hasOwn(MAP_STYLES, saved.default_map_style || '') ? saved.default_map_style : DEFAULT_MAP_STYLE_AUTO);
+          setRailRefreshProfile(normalizeRailRefreshProfile(saved.rtt_refresh_profile));
+          setRailDefaultOrigin(saved.rail_default_origin || null);
+          setRailDefaultDestination(saved.rail_default_destination || null);
           setLineWidth(saved.line_width || 3);
           setPointSize(saved.point_size || 5);
           setTransportTypes(getTransportTypes(saved));
@@ -146,10 +155,6 @@ export default function Settings() {
   }, [theme, setPreference]);
 
   useEffect(() => {
-    if (hydrated) setMapStyle(getMapStyleForTheme(resolvedTheme));
-  }, [hydrated, resolvedTheme]);
-
-  useEffect(() => {
     if (!hydrated) return undefined;
     setSaveStatus('pending');
     const timer = window.setTimeout(async () => {
@@ -158,7 +163,10 @@ export default function Settings() {
         const data = {
           theme,
           language,
-          map_style: mapStyle,
+          default_map_style: defaultMapStyle,
+          rtt_refresh_profile: railRefreshProfile,
+          rail_default_origin: railDefaultOrigin,
+          rail_default_destination: railDefaultDestination,
           line_width: lineWidth,
           line_edge_width: lineEdgeWidth,
           point_size: pointSize,
@@ -183,7 +191,7 @@ export default function Settings() {
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [hydrated, language, theme, mapStyle, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, transportTypes, baseCurrency, advanceMode, settings?.id]);
+  }, [hydrated, language, theme, defaultMapStyle, railRefreshProfile, railDefaultOrigin, railDefaultDestination, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, transportTypes, baseCurrency, advanceMode, settings?.id]);
 
   const updateMain = (mainId, updates) => {
     setTransportTypes(previous => previous.map(main => main.id === mainId ? { ...main, ...updates } : main));
@@ -372,10 +380,12 @@ export default function Settings() {
             <FormSection title={t("地圖")} description={t("調整底圖與路線的顯示密度；數值可使用鍵盤方向鍵微調。")}>
               <div className="space-y-5">
                 <div className="space-y-2">
-                  <Label htmlFor="map-style">{t("地圖風格")}</Label>
-                  <Select value={mapStyle} onValueChange={setMapStyle}>
+                  <Label htmlFor="map-style">{t("預設地圖風格")}</Label>
+                  <p className="text-[12px] text-app-secondary">{t("每次開啟網站時使用；地圖上的圖層按鈕只會暫時切換。")}</p>
+                  <Select value={defaultMapStyle} onValueChange={setDefaultMapStyle}>
                     <SelectTrigger id="map-style"><SelectValue /></SelectTrigger>
                     <SelectContent>
+                      <SelectItem value={DEFAULT_MAP_STYLE_AUTO}>{t("跟隨介面主題")}</SelectItem>
                       {Object.entries(MAP_STYLE_LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{t(label)}</SelectItem>)}
                     </SelectContent>
                   </Select>
@@ -426,6 +436,17 @@ export default function Settings() {
                   <Switch id="advanced-mode" checked={advanceMode} onCheckedChange={setAdvanceMode} aria-label={t("切換進階模式")} />
                 </div>
               </div>
+            </FormSection>
+
+            <FormSection title={t("列車搜尋預設車站")} description={t("開啟列車搜尋時自動填入的出發站及到達站，可留空。")}>
+              <div className="rail-planner-page rail-settings-stations">
+                <StationField label="預設出發站" inputId="settings-rail-origin" selected={railDefaultOrigin} onSelect={setRailDefaultOrigin} />
+                <StationField label="預設到達站" inputId="settings-rail-destination" selected={railDefaultDestination} onSelect={setRailDefaultDestination} />
+              </div>
+            </FormSection>
+
+            <FormSection title={t("列車即時資訊更新頻率")} description={t("設定行程在出發前及行駛期間查詢即時列車資料的間隔（英國國內列車使用 RTT，其他歐洲列車使用 Transitous）。查詢由出發前 4 小時開始，確認到達後停止；推送通知亦採用此頻率。")}>
+              <RailRefreshTimeline value={railRefreshProfile} onChange={setRailRefreshProfile} />
             </FormSection>
 
             <FormSection title={t("行程類型")} description={t("主類型設定共用圖示；子類型設定各自顏色。拖曳主類型或子類型可改變所有篩選器的順序。")}>

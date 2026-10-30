@@ -9,10 +9,10 @@ import { toast } from 'sonner';
 import TripList from '../components/TripList';
 import TripMap from '../components/TripMap';
 import MapStylePicker from '../components/MapStylePicker';
-import { getTripTransportType, isFutureTrip, isTripVisibleByListFilters, calcDurationMinutes } from '../lib/tripHelpers';
+import { getTripTransportType, isFutureTrip, isTripVisibleByListFilters, calcDurationMinutes, MAP_STYLES, resolveDefaultMapStyle } from '../lib/tripHelpers';
 import { filterActiveTrips, filterTrashedTrips, isTripTrashed } from '../lib/trashTrips';
 import TripDetail from '../components/TripDetail';
-import { getMapStyleForTheme, setTheme } from '../lib/theme';
+import { setTheme } from '../lib/theme';
 import { useTheme } from '../lib/ThemeContext';
 import { useAuth } from '../lib/AuthContext';
 import {
@@ -181,7 +181,9 @@ export default function Home() {
   const tripVersionRef = useRef(null);
   const trashedVersionRef = useRef(null);
   const settingsVersionRef = useRef(null);
-  const [mapStyle, setMapStyle] = useState(() => getMapStyleForTheme(resolvedTheme));
+  // The saved default applies whenever Home opens; the map picker only changes this visit.
+  const defaultMapStyleRef = useRef(null);
+  const [mapStyle, setMapStyle] = useState(() => resolveDefaultMapStyle(null, resolvedTheme));
   const [showFuture, setShowFuture] = useState(true);
   const [now, setNow] = useState(Date.now);
   const [showTextImport, setShowTextImport] = useState(false);
@@ -243,7 +245,7 @@ export default function Home() {
   }, [panelWidth]);
 
   useEffect(() => {
-    setMapStyle(getMapStyleForTheme(resolvedTheme));
+    setMapStyle(resolveDefaultMapStyle(defaultMapStyleRef.current, resolvedTheme));
   }, [resolvedTheme]);
 
   const applySnapshot = useCallback((owned, shared, part = 'all') => {
@@ -297,6 +299,8 @@ export default function Home() {
       // Apply saved theme once; repeated server syncs should not reset a user's temporary map picker choice.
       if (s && !settingsApplied.current) {
         settingsApplied.current = true;
+        defaultMapStyleRef.current = s.default_map_style || null;
+        if (Object.hasOwn(MAP_STYLES, s.default_map_style || '')) setMapStyle(s.default_map_style);
         if (s.theme) {
           setTheme(s.theme);
         }

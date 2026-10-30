@@ -816,9 +816,9 @@ const db = {
     async status(endpoint) {
       return serverRequest('/notifications/status', { method: 'POST', body: JSON.stringify({ endpoint }) });
     },
-    async subscribe(subscription, reminder_minutes, time_zone) {
+    async subscribe(subscription, reminder_minutes, time_zone, rail_updates) {
       return serverRequest('/notifications/subscribe', {
-        method: 'POST', body: JSON.stringify({ subscription, reminder_minutes, time_zone }),
+        method: 'POST', body: JSON.stringify({ subscription, reminder_minutes, time_zone, rail_updates }),
       });
     },
     async unsubscribe(endpoint) {
@@ -829,9 +829,9 @@ const db = {
     },
   },
   railRealtime: {
-    async lookup(trips) {
-      return serverRequest('/realtime/uk-rail', {
-        method: 'POST', body: JSON.stringify({ trips }),
+    async lookup(trips, refresh_profile = null) {
+      return serverRequest('/realtime/rail', {
+        method: 'POST', body: JSON.stringify({ trips, refresh_profile }),
       });
     },
   },

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import db from '../api/localDb';
 import { getTripTransportType } from './tripHelpers.js';
-import { isUkRailTrip, railTripKey, railEnquiryStartsAt, isRailEnquiryInWindow, railLookupErrorMessage } from './ukRailRealtime.js';
+import { isRealtimeRailTrip, railRealtimeProvider, railTripKey, railEnquiryStartsAt, isRailEnquiryInWindow, nextRailRefreshAt, railLookupErrorMessage } from './ukRailRealtime.js';
 
 export function useUkRailRealtime(trips, settings) {
   const [results, setResults] = useState({});
@@ -17,18 +17,22 @@ export function useUkRailRealtime(trips, settings) {
   const eligible = useMemo(() => trips.map(trip => {
     const type = getTripTransportType(trip, settings);
     return { ...trip, _nationalRail: ['train', 'train-fast'].includes(type.main.icon) };
-  }).filter(isUkRailTrip), [trips, settings]);
+  }).filter(isRealtimeRailTrip), [trips, settings]);
+  const profileKey = JSON.stringify(settings?.rtt_refresh_profile || null);
 
   useEffect(() => {
     const refresh = async () => {
       if (requestRunning.current || document.hidden || !eligible.length) return;
       const now = Date.now();
+      const profile = JSON.parse(profileKey);
       const due = eligible.filter(trip => {
         const startsAt = railEnquiryStartsAt(trip);
         const item = cache.current.get(railTripKey(trip));
         if (!isRailEnquiryInWindow(trip, item, now)) return false;
+        // Re-plan fresh matches so a changed refresh profile applies at once.
+        const nextRefreshAt = item?.status === 'matched' && !item.stale ? nextRailRefreshAt(trip, item, now, profile) : item?.nextRefreshAt;
         return !item || (item.checkedAt && Date.parse(item.checkedAt) < startsAt)
-          || (item.nextRefreshAt != null && item.nextRefreshAt <= now);
+          || (nextRefreshAt != null && nextRefreshAt <= now);
       }).sort((a, b) => `${a.date} ${a.departure_time}`.localeCompare(`${b.date} ${b.departure_time}`)).slice(0, 100);
       if (!due.length) return;
       requestRunning.current = true;
@@ -41,7 +45,10 @@ export function useUkRailRealtime(trips, settings) {
           departure_country: trip.departure_country, arrival_country: trip.arrival_country,
           departure_station: trip.departure_station, arrival_station: trip.arrival_station,
           departure_time: trip.departure_time, arrival_time: trip.arrival_time, arrival_day_offset: trip.arrival_day_offset,
-        })));
+          // Transitous matching and non-UK station time zones.
+          departure_lat: trip.departure_lat, departure_lng: trip.departure_lng, arrival_lat: trip.arrival_lat, arrival_lng: trip.arrival_lng,
+          departure_tz_offset: trip.departure_tz_offset, arrival_tz_offset: trip.arrival_tz_offset,
+        })), profile);
         for (const trip of due) {
           const key = railTripKey(trip);
           const item = data[trip.id];
@@ -53,7 +60,7 @@ export function useUkRailRealtime(trips, settings) {
           const key = railTripKey(trip);
           const previous = cache.current.get(key);
           cache.current.set(key, { ...previous, status: previous?.status === 'matched' ? 'matched' : 'error', stale: true,
-            message: railLookupErrorMessage(error),
+            message: railLookupErrorMessage(error, railRealtimeProvider(trip)),
             nextRefreshAt: Date.now() + 60_000,
           });
         }
@@ -73,7 +80,7 @@ export function useUkRailRealtime(trips, settings) {
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [eligible]);
+  }, [eligible, profileKey]);
 
   useEffect(() => {
     for (const trip of eligible) {

@@ -30,6 +30,30 @@
       "title": "\u5730\u5716\u98a8\u683c",
       "default": "dark"
     },
+    "default_map_style": {
+      "type": "string",
+      "title": "預設地圖風格",
+      "enum": ["auto", "default", "dark", "plain", "satellite"],
+      "default": "auto"
+    },
+    "rtt_refresh_profile": {
+      "type": "object",
+      "title": "RTT 更新頻率",
+      "properties": {
+        "departure_breaks": { "type": "array", "items": { "type": "number" } },
+        "departure_intervals": { "type": "array", "items": { "type": "number" } },
+        "arrival_breaks": { "type": "array", "items": { "type": "number" } },
+        "arrival_intervals": { "type": "array", "items": { "type": "number" } }
+      }
+    },
+    "rail_default_origin": {
+      "type": "object",
+      "title": "列車搜尋預設出發站"
+    },
+    "rail_default_destination": {
+      "type": "object",
+      "title": "列車搜尋預設到達站"
+    },
     "line_width": {
       "type": "number",
       "title": "\u8def\u7dda\u5bec\u5ea6",

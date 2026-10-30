@@ -219,6 +219,28 @@ test('parseTextImportText records zero fare for optional and recommended Eurail 
   ]);
 });
 
+test('parseTextImportText names non-UK Eurail trains by train type', () => {
+  const leg = (country, transport) => ({
+    type: 'TRAIN_TRAVEL',
+    start: { station: 'A', country, dateTimeInISO: '2026-08-14T10:00:00' },
+    end: { station: 'B', country, dateTimeInISO: '2026-08-14T11:00:00' },
+    transport,
+  });
+  const trips = parseTextImportText(JSON.stringify({
+    departure: '2026-08-14T10:00:00',
+    legs: [
+      leg('Germany', { type: 'ICE', operatorName: 'DB Fernverkehr', trainNumber: '577', direction: 'München Hbf' }),
+      leg('Switzerland', { type: 'Train', operatorName: 'SBB', trainNumber: '2513', direction: 'Bern' }),
+      leg('United Kingdom', { type: 'Intercity', operatorName: 'LNER', trainNumber: '1S11', direction: 'Edinburgh' }),
+    ],
+  }));
+  assert.deepEqual(trips.map(trip => trip.service_name), [
+    'ICE 577 To München Hbf',
+    'SBB 2513 To Bern',
+    'LNER 1S11 To Edinburgh',
+  ]);
+});
+
 test('parseTextImportText parses Jorudan text and merges 降車不要 segments', () => {
   const source = `ジョルダン　乗換案内
 通常検索

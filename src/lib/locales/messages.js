@@ -3016,6 +3016,30 @@ export default {
     "en": "days ago",
     "ja": "日前"
   },
+  "小時後": {
+    "en": "hr to go",
+    "ja": "時間後"
+  },
+  "分鐘後": {
+    "en": "min to go",
+    "ja": "分後"
+  },
+  "小時後到達": {
+    "en": "hr to arrive",
+    "ja": "時間後に到着"
+  },
+  "分鐘後到達": {
+    "en": "min to arrive",
+    "ja": "分後に到着"
+  },
+  "小時前": {
+    "en": "hr ago",
+    "ja": "時間前"
+  },
+  "分鐘前": {
+    "en": "min ago",
+    "ja": "分前"
+  },
   "汽車／巴士": {
     "en": "Car / bus",
     "ja": "車・バス"
@@ -3976,10 +4000,6 @@ export default {
     "en": "Debug enabled",
     "ja": "デバッグ有効"
   },
-  "已填入常用路線；確認日期與時間後按「搜尋列車」。": {
-    "en": "Favourite route loaded. Confirm the date and time, then search.",
-    "ja": "登録ルートを読み込みました。日時を確認して検索してください。"
-  },
   "已儲存常用路線。": {
     "en": "Favourite route saved.",
     "ja": "よく使うルートを保存しました。"
@@ -4000,9 +4020,25 @@ export default {
     "en": "Remove favourite route from {0} to {1}",
     "ja": "登録ルート{0}→{1}を削除"
   },
-  "選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會填入下方表單。": {
-    "en": "Choose origin, destination and via stations to save a favourite. Click a saved route to fill the form.",
-    "ja": "発着駅・経由駅を選んでルートを保存できます。登録ルートを押すとフォームに入力されます。"
+  "選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會立即搜尋列車。": {
+    "en": "Choose origin, destination and via stations to save a favourite. Click a saved route to search trains straight away.",
+    "ja": "発着駅・経由駅を選んでルートを保存できます。登録ルートを押すとすぐに列車を検索します。"
+  },
+  "列車搜尋預設車站": {
+    "en": "Train search default stations",
+    "ja": "列車検索の既定駅"
+  },
+  "開啟列車搜尋時自動填入的出發站及到達站，可留空。": {
+    "en": "Stations filled in automatically when you open train search. Leave empty for none.",
+    "ja": "列車検索を開いたときに自動入力される出発駅と到着駅です。空欄でも構いません。"
+  },
+  "預設出發站": {
+    "en": "Default departure station",
+    "ja": "既定の出発駅"
+  },
+  "預設到達站": {
+    "en": "Default arrival station",
+    "ja": "既定の到着駅"
   },
   "確認原列車": {
     "en": "Confirm original train",
@@ -4519,5 +4555,221 @@ export default {
   "{0} 個行程項目 · {1} 位旅客": {
     "en": "{0} trip items · {1} travellers",
     "ja": "旅程{0}件・旅行者{1}名"
+  },
+  "每 {0} 小時": {
+    "en": "Every {0} h",
+    "ja": "{0}時間ごと"
+  },
+  "每 {0} 分": {
+    "en": "Every {0} min",
+    "ja": "{0}分ごと"
+  },
+  "出發前 {0} 分": {
+    "en": "{0} min before departure",
+    "ja": "出発{0}分前"
+  },
+  "到達前 {0} 分": {
+    "en": "{0} min before arrival",
+    "ja": "到着{0}分前"
+  },
+  "{0}至{1}": {
+    "en": "{0} to {1}",
+    "ja": "{0}から{1}"
+  },
+  "出發後": {
+    "en": "After departure",
+    "ja": "出発後"
+  },
+  "{0}至確認到達": {
+    "en": "{0} until arrival is confirmed",
+    "ja": "{0}から到着確認まで"
+  },
+  "RTT 更新頻率時間線": {
+    "en": "RTT update frequency timeline",
+    "ja": "RTT 更新頻度タイムライン"
+  },
+  "行駛中": {
+    "en": "En route",
+    "ja": "走行中"
+  },
+  "相對列車出發／到達時間": {
+    "en": "Time relative to train departure / arrival",
+    "ja": "列車の出発・到着からの相対時間"
+  },
+  "更新間隔（越高越頻繁）": {
+    "en": "Update interval (higher = more often)",
+    "ja": "更新間隔（上ほど頻繁）"
+  },
+  "{0}的更新間隔": {
+    "en": "Update interval for {0}",
+    "ja": "{0}の更新間隔"
+  },
+  "更新頻率分界點": {
+    "en": "Update frequency change point",
+    "ja": "更新頻度の切り替え点"
+  },
+  "上下拖曳橫線調整更新間隔，左右拖曳虛線調整切換時間；亦可聚焦後使用方向鍵。": {
+    "en": "Drag a horizontal line up or down to change its interval, or a dashed line left or right to move the change point. You can also focus a line and use the arrow keys.",
+    "ja": "横線を上下にドラッグすると更新間隔、破線を左右にドラッグすると切り替え時刻を変更できます。フォーカスして矢印キーでも調整できます。"
+  },
+  "以 2 小時車程估算，每班列車約查詢 RTT {0} 次。伺服器共用額度為每分鐘 10 次、每小時 100 次。": {
+    "en": "For a 2-hour journey, each train uses about {0} RTT checks. The server's shared allowance is 10 per minute and 100 per hour.",
+    "ja": "2時間の乗車で、1列車あたり約{0}回 RTT に問い合わせます。サーバー共有の上限は毎分10回、毎時100回です。"
+  },
+  "恢復預設": {
+    "en": "Restore defaults",
+    "ja": "既定値に戻す"
+  },
+  "預設地圖風格": {
+    "en": "Default map style",
+    "ja": "既定の地図スタイル"
+  },
+  "每次開啟網站時使用；地圖上的圖層按鈕只會暫時切換。": {
+    "en": "Used each time you open the website. The layer button on the map only changes it temporarily.",
+    "ja": "サイトを開くたびに使用されます。地図のレイヤーボタンでの変更は一時的です。"
+  },
+  "跟隨介面主題": {
+    "en": "Match app theme",
+    "ja": "テーマに合わせる"
+  },
+  "已開啟英國列車即時變動通知": {
+    "en": "UK train live change notifications turned on",
+    "ja": "英国列車の運行変更通知をオンにしました"
+  },
+  "已關閉英國列車即時變動通知": {
+    "en": "UK train live change notifications turned off",
+    "ja": "英国列車の運行変更通知をオフにしました"
+  },
+  "英國列車即時變動": {
+    "en": "UK train live changes",
+    "ja": "英国列車の運行変更"
+  },
+  "列車已取消": {
+    "en": "Train cancelled",
+    "ja": "列車運休"
+  },
+  "時間更新": {
+    "en": "Time update",
+    "ja": "時刻の更新"
+  },
+  "月台更新": {
+    "en": "Platform update",
+    "ja": "ホームの更新"
+  },
+  "實際 {0}": {
+    "en": "actual {0}",
+    "ja": "実際 {0}"
+  },
+  "預計 {0}": {
+    "en": "expected {0}",
+    "ja": "予想 {0}"
+  },
+  "（原為 {0}）": {
+    "en": " (was {0})",
+    "ja": "（変更前 {0}）"
+  },
+  "原定 {0}": {
+    "en": "planned {0}",
+    "ja": "予定 {0}"
+  },
+  "{0}（{1}）": {
+    "en": "{0} ({1})",
+    "ja": "{0}（{1}）"
+  },
+  "{0} {1}：{2}・{3}・{4}": {
+    "en": "{0} {1}: {2} · {3} · {4}",
+    "ja": "{0} {1}：{2}・{3}・{4}"
+  },
+  "{0}・{1}": {
+    "en": "{0} · {1}",
+    "ja": "{0}・{1}"
+  },
+  "、": {
+    "en": ", ",
+    "ja": "、"
+  },
+  "列車即時資訊更新頻率": {
+    "en": "Train live update frequency",
+    "ja": "列車のリアルタイム更新頻度"
+  },
+  "設定行程在出發前及行駛期間查詢即時列車資料的間隔（英國國內列車使用 RTT，其他歐洲列車使用 Transitous）。查詢由出發前 4 小時開始，確認到達後停止；推送通知亦採用此頻率。": {
+    "en": "Choose how often live train data is checked before departure and while travelling (RTT for domestic UK trains, Transitous for other European trains). Checks start 4 hours before departure and stop once arrival is confirmed. Push notifications use the same frequency.",
+    "ja": "出発前と乗車中に列車のリアルタイム情報を問い合わせる間隔を設定します（英国内の列車は RTT、その他のヨーロッパの列車は Transitous）。問い合わせは出発4時間前に始まり、到着が確認されると停止します。プッシュ通知も同じ頻度を使用します。"
+  },
+  "RTT（英國）或 Transitous（其他歐洲列車）收到時間或月台變更時立即通知，內容包括列車編號、車站、原定及實際／預計時間與月台。": {
+    "en": "Notify immediately when RTT (UK) or Transitous (other European trains) reports a time or platform change, including the train number, stations, planned and actual/expected times, and platforms.",
+    "ja": "RTT（英国）または Transitous（その他のヨーロッパの列車）で時刻やホームの変更を受信するとすぐに通知します。列車番号、駅、予定時刻と実際・予想時刻、ホームが含まれます。"
+  },
+  "即時列車查詢服務尚未載入，請重新啟動網站伺服器。": {
+    "en": "Live train lookup is not loaded. Restart the server.",
+    "ja": "列車リアルタイム検索が読み込まれていません。サーバーを再起動してください。"
+  },
+  "登入已失效，請重新登入以取得即時列車資料。": {
+    "en": "Your session expired. Sign in again for live train data.",
+    "ja": "ログインの有効期限が切れました。列車のリアルタイム情報を取得するには再ログインしてください。"
+  },
+  "暫時無法取得 Transitous 即時資料，稍後自動重試。": {
+    "en": "Transitous live data is temporarily unavailable. Retrying automatically.",
+    "ja": "Transitous の情報を一時的に取得できません。自動で再試行します。"
+  },
+  "正在查詢 Transitous 班次…": {
+    "en": "Checking Transitous services…",
+    "ja": "Transitous の運行情報を確認中…"
+  },
+  "Transitous 暫無即時資料": {
+    "en": "Transitous live data unavailable",
+    "ja": "Transitous のリアルタイム情報はありません"
+  },
+  "出發站當地時間 · 最後更新": {
+    "en": "Departure station local time · Last updated",
+    "ja": "出発駅の現地時刻・最終更新"
+  },
+  "Transitous 查詢次數已達上限，稍後自動重試。": {
+    "en": "Transitous request limit reached. Retrying automatically later.",
+    "ja": "Transitous の問い合わせ上限に達しました。後で自動的に再試行します。"
+  },
+  "Transitous 暫時無法使用，稍後自動重試。": {
+    "en": "Transitous is temporarily unavailable. Retrying automatically later.",
+    "ja": "Transitous は一時的に利用できません。後で自動的に再試行します。"
+  },
+  "暫時無法連接 Transitous，稍後自動重試。": {
+    "en": "Cannot reach Transitous right now. Retrying automatically later.",
+    "ja": "Transitous に接続できません。後で自動的に再試行します。"
+  },
+  "Transitous 暫時無法提供資料，稍後自動重試。": {
+    "en": "Transitous cannot provide data right now. Retrying automatically later.",
+    "ja": "Transitous は現在データを提供できません。後で自動的に再試行します。"
+  },
+  "Transitous 回傳的資料無法讀取。": {
+    "en": "Transitous returned data that could not be read.",
+    "ja": "Transitous から返されたデータを読み取れません。"
+  },
+  "Transitous 找不到出發站，請使用車站全名或在地圖上設定車站位置。": {
+    "en": "Transitous could not find the departure station. Use the full station name or set the station location on the map.",
+    "ja": "Transitous で出発駅が見つかりません。駅の正式名称を使うか、地図で駅の位置を設定してください。"
+  },
+  "Transitous 時間表找不到此班列車，請檢查日期、原定出發時間、車站及列車編號。": {
+    "en": "Transitous could not find this train. Check the date, planned departure time, stations and train number.",
+    "ja": "Transitous でこの列車が見つかりません。日付、予定出発時刻、駅、列車番号を確認してください。"
+  },
+  "Transitous 有多班相同時間及方向的列車，請在項目名稱填入列車編號（例如 ICE 123）。": {
+    "en": "Transitous has several trains at the same time and direction. Enter the train number in the item name (for example ICE 123).",
+    "ja": "Transitous に同じ時刻・方向の列車が複数あります。項目名に列車番号（例：ICE 123）を入力してください。"
+  },
+  "Transitous 班次未按所選方向停靠目的站，請檢查行程。": {
+    "en": "The Transitous service does not call at the destination in this direction. Check the trip.",
+    "ja": "Transitous の列車はこの方向で目的駅に停車しません。行程を確認してください。"
+  },
+  "即時資料來源：": {
+    "en": "Live data: ",
+    "ja": "リアルタイム情報："
+  },
+  "請填入有效的日期及當地出發時間。": {
+    "en": "Enter a valid date and local departure time.",
+    "ja": "有効な日付と現地の出発時刻を入力してください。"
+  },
+  "即時列車資料暫時無法更新。": {
+    "en": "Live train data cannot be updated right now.",
+    "ja": "列車のリアルタイム情報を現在更新できません。"
   }
 };

@@ -29,6 +29,8 @@ export default defineConfig(({ mode }) => {
       tripRecordStoragePlugin({
         pushSubject: env.WEB_PUSH_SUBJECT || env.TRIP_RECORD_HTTPS_ORIGIN,
         rttRefreshToken: env.RTT_REFRESH_TOKEN,
+        transitousApiUrl: env.TRANSITOUS_API_URL,
+        transitousContact: env.TRANSITOUS_CONTACT,
         rttWithoutLocalAuth: env.VITE_DISABLE_SERVER_STORAGE === 'true'
           || Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY),
       }),

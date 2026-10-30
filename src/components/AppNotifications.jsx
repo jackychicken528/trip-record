@@ -10,6 +10,7 @@ import FormSection from './design/FormSection';
 import { Button } from './ui/button';
 import { Label } from './ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { Switch } from './ui/switch';
 
 export default function AppNotifications() {
   useLanguage();
@@ -18,6 +19,7 @@ export default function AppNotifications() {
   const [config, setConfig] = useState(null);
   const [enabled, setEnabled] = useState(false);
   const [minutes, setMinutes] = useState(30);
+  const [railUpdates, setRailUpdates] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -44,7 +46,7 @@ export default function AppNotifications() {
         const subscription = await registration.pushManager.getSubscription();
         if (subscription) {
           const status = await db.notifications.status(subscription.endpoint);
-          if (!cancelled) { setEnabled(status.enabled); setMinutes(status.reminder_minutes); }
+          if (!cancelled) { setEnabled(status.enabled); setMinutes(status.reminder_minutes); setRailUpdates(status.rail_updates !== false); }
         }
       } catch { if (!cancelled) setError(t("無法載入通知設定，請檢查網絡後重新整理。")); }
       finally { if (!cancelled) setLoading(false); }
@@ -78,7 +80,7 @@ export default function AppNotifications() {
         subscription = null;
       }
       subscription ||= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      await db.notifications.subscribe(subscription.toJSON(), minutes, Intl.DateTimeFormat().resolvedOptions().timeZone);
+      await db.notifications.subscribe(subscription.toJSON(), minutes, Intl.DateTimeFormat().resolvedOptions().timeZone, railUpdates);
       setEnabled(true);
       toast.success(t("已啟用這部裝置的出發提醒"));
     } catch (failure) { reportError(failure); }
@@ -114,19 +116,29 @@ export default function AppNotifications() {
     finally { setBusy(false); }
   };
 
-  const changeMinutes = async value => {
-    const next = Number(value);
-    if (!enabled) { setMinutes(next); return; }
+  const updateSubscription = async (nextMinutes, nextRailUpdates, message) => {
     setBusy(true);
     setError('');
     try {
       const subscription = await (await getServiceWorker()).pushManager.getSubscription();
       if (!subscription) { setEnabled(false); throw new Error('subscription'); }
-      await db.notifications.subscribe(subscription.toJSON(), next, Intl.DateTimeFormat().resolvedOptions().timeZone);
-      setMinutes(next);
-      toast.success(t("已更新提醒時間"));
+      await db.notifications.subscribe(subscription.toJSON(), nextMinutes, Intl.DateTimeFormat().resolvedOptions().timeZone, nextRailUpdates);
+      setMinutes(nextMinutes);
+      setRailUpdates(nextRailUpdates);
+      toast.success(message);
     } catch (failure) { reportError(failure); }
     finally { setBusy(false); }
+  };
+
+  const changeMinutes = value => {
+    const next = Number(value);
+    if (!enabled) setMinutes(next);
+    else updateSubscription(next, railUpdates, t("已更新提醒時間"));
+  };
+
+  const changeRailUpdates = value => {
+    if (!enabled) setRailUpdates(value);
+    else updateSubscription(minutes, value, value ? t("已開啟英國列車即時變動通知") : t("已關閉英國列車即時變動通知"));
   };
 
   return (
@@ -158,6 +170,13 @@ export default function AppNotifications() {
                     <SelectTrigger id="reminder-minutes"><SelectValue /></SelectTrigger>
                     <SelectContent>{REMINDER_MINUTES.map(value => <SelectItem key={value} value={String(value)}>{t("出發前")} {value} {t("分鐘")}</SelectItem>)}</SelectContent>
                   </Select>
+                </div>
+                <div className="flex items-start justify-between gap-4 border-t border-app-separator/25 pt-4">
+                  <div>
+                    <Label htmlFor="rail-update-notifications" className="text-[14px] text-app-fg">{t("英國列車即時變動")}</Label>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">{t("RTT（英國）或 Transitous（其他歐洲列車）收到時間或月台變更時立即通知，內容包括列車編號、車站、原定及實際／預計時間與月台。")}</p>
+                  </div>
+                  <Switch id="rail-update-notifications" checked={railUpdates} onCheckedChange={changeRailUpdates} disabled={busy || loading} aria-label={t("英國列車即時變動")} />
                 </div>
                 <p className="text-[12px] leading-relaxed text-app-secondary">{t("只提醒自己的交通行程，不包含住宿、觀光、垃圾桶或他人共享行程。未填出發時區的行程會採用啟用通知時的裝置時區。伺服器須保持運作；通知可能受網絡及專注模式影響。")}</p>
                 <p className="text-[13px] text-app-secondary" role="status">{loading ? t("正在載入通知設定…") : enabled ? t("這部裝置已啟用通知；登出後會停止。") : t("這部裝置尚未啟用通知。")}</p>

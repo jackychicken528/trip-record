@@ -48,12 +48,13 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await page.getByRole('button', { name: '☆ 儲存目前路線', exact: true }).click();
     await expect(page.locator('.rail-favorite')).toHaveCount(1);
     await page.getByRole('button', { name: '交換出發站及到達站' }).click();
-    await page.locator('.rail-favorite button').first().click();
     expect(calls()).toBe(0);
+    await page.locator('.rail-favorite button').first().click();
+    await expect(page.locator('.journey-card')).toHaveCount(5);
+    expect(calls()).toBeGreaterThan(0);
+    await expect(page.getByRole('combobox', { name: '出發站', exact: true })).toHaveValue(/Berlin/);
     await expect(page.getByLabel('出發日期', { exact: true })).toHaveValue(DAY);
     await expect(page.getByLabel('出發時間（24 小時制）', { exact: true })).toHaveValue('09:00');
-    await page.getByRole('button', { name: /搜尋列車/ }).click();
-    await expect(page.locator('.journey-card')).toHaveCount(5);
     const scrollPage = page.locator('.app-page.rail-planner-page');
     await expect(scrollPage).toHaveCSS('overflow-y', 'auto');
     await page.mouse.wheel(0, 900);
@@ -204,4 +205,19 @@ test('closing the popup aborts pending timetable searches and preserves the orig
   const saved = await (await page.request.get('/api/trip-record/Trip')).json();
   expect(saved).toHaveLength(1); expect(saved[0].id).toBe(trip.id); expect(saved[0].trashed_at).toBeUndefined();
   expect(errors).toEqual([]);
+});
+
+test('default stations from settings prefill the train search', async ({ page }) => {
+  const response = await page.request.post('/api/trip-record/auth/register', { data: { email: `${crypto.randomUUID()}@rail-ui.test`, password: 'test-password' } });
+  expect(response.ok()).toBeTruthy();
+  await page.route('https://api.timetable.eurail.com/v2/**', route => route.fulfill({ json: new URL(route.request().url()).searchParams.get('input')?.toLowerCase().includes('ham') ? [B] : [] }));
+  await page.request.post('/api/trip-record/TripSettings', { data: { rail_default_origin: A } });
+  await page.goto('/settings');
+  await expect(page.getByRole('combobox', { name: '預設出發站', exact: true })).toHaveValue(/Berlin/);
+  await page.getByRole('combobox', { name: '預設到達站', exact: true }).fill('Hamburg');
+  await page.getByRole('option', { name: /Hamburg/ }).click();
+  await expect.poll(async () => (await (await page.request.get('/api/trip-record/TripSettings')).json())[0].rail_default_destination?.id).toBe(B.id);
+  await page.goto('/rail');
+  await expect(page.getByRole('combobox', { name: '出發站', exact: true })).toHaveValue(/Berlin/);
+  await expect(page.getByRole('combobox', { name: '到達站', exact: true })).toHaveValue(/Hamburg/);
 });

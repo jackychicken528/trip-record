@@ -169,12 +169,16 @@ function isEurailTravelLeg(leg) {
   return !type || type.endsWith('_TRAVEL') || type === 'TRAIN_TRAVEL';
 }
 
-function getEurailServiceLabel(transport) {
+function getEurailServiceLabel(transport, country) {
   const type = cleanValue(transport?.type);
   const operator = cleanValue(transport?.operatorName);
   const code = cleanValue(transport?.code);
   if (/eurostar/i.test(type) || /eurostar/i.test(operator)) return 'Eurostar';
   if (/\bTGV\b/i.test(type) || /^TGV\b/i.test(code)) return 'TGV';
+  // UK trains are known by operator (GWR, Elizabeth line); elsewhere the
+  // train type (ICE, IC, RE) identifies the service unless it is generic.
+  const uk = /^(United Kingdom|GB|UK)$/i.test(cleanValue(country));
+  if (!uk && type && !/^(train|express)$/i.test(type)) return type;
   if (operator) return operator;
   return type || code || 'Train';
 }
@@ -186,8 +190,8 @@ function getEurailTrainNumber(transport) {
   return code.match(/\d[\dA-Za-z-]*$/)?.[0] || '';
 }
 
-function formatEurailServiceName(transport, fallbackDestination) {
-  const label = getEurailServiceLabel(transport);
+function formatEurailServiceName(transport, fallbackDestination, country) {
+  const label = getEurailServiceLabel(transport, country);
   const trainNumber = getEurailTrainNumber(transport);
   const direction = (cleanValue(transport?.direction) || cleanValue(fallbackDestination))
     .replace(/\s*\([^()]+\)\s*$/, '')
@@ -238,7 +242,7 @@ export function parseEurailTripJson(value) {
       const trip = {
         date: startParts.date,
         category: cleanValue(transport.type) || 'Train',
-        service_name: formatEurailServiceName(transport, leg.end.station),
+        service_name: formatEurailServiceName(transport, leg.end.station, leg.start.country),
         departure_station: cleanValue(leg.start.station),
         departure_country: normalizeImportedCountry(leg.start.country),
         departure_time: startParts.time,

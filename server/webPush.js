@@ -3,6 +3,23 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import webPush from 'web-push';
 import { getDueTripReminder, REMINDER_MINUTES } from '../src/lib/tripReminders.js';
+import { isRailEnquiryInWindow, isRealtimeRailTrip, railTripKey } from '../src/lib/ukRailRealtime.js';
+import { railPlannedSnapshot, railUpdateChanges, railUpdateNotification, railUpdateSnapshot } from '../src/lib/railUpdateNotifications.js';
+
+const RAIL_SEEN_RETENTION_MS = 3 * 86400000;
+
+function latestSettings(data, userId) {
+  return (data.TripSettings || []).filter(item => item.user_id === userId)
+    .sort((a, b) => String(b.created_date || '').localeCompare(String(a.created_date || '')))[0] || null;
+}
+
+// Mirrors the client's transport-type check without importing browser helpers.
+function isNationalRailType(trip, settings) {
+  const types = Array.isArray(settings?.transport_types) ? settings.transport_types : [];
+  const main = types.find(item => item.id === trip.main_category_id)
+    || types.find(item => (item.subtypes || []).some(subtype => subtype.id === trip.category_id || subtype.name === trip.category));
+  return ['train', 'train-fast'].includes(main?.icon);
+}
 
 function badRequest(message, statusCode = 400) {
   return Object.assign(new Error(message), { statusCode });
@@ -28,7 +45,7 @@ export function validatePushSubscription(value) {
   }
 }
 
-export function createWebPushService({ dataDir, readData, subject, sendNotification = webPush.sendNotification, now = Date.now }) {
+export function createWebPushService({ dataDir, readData, subject, sendNotification = webPush.sendNotification, now = Date.now, railLookup = null }) {
   const stateFile = path.join(dataDir, 'web-push.json');
   const keysFile = path.join(dataDir, 'web-push-vapid.json');
   let queue = Promise.resolve();
@@ -71,6 +88,31 @@ export function createWebPushService({ dataDir, readData, subject, sendNotificat
       TTL: ttl, urgency: 'high', timeout: 10000,
     });
   }
+  // Refreshes owners' UK and European trains (through the shared RTT/Transitous
+  // caches and their quotas) so changes reach subscribed devices even when no
+  // app window is open.
+  async function collectRailUpdates() {
+    const updates = new Map();
+    if (!railLookup) return updates;
+    const users = new Set((await readState()).devices.filter(device => device.rail_updates !== false).map(device => device.user_id));
+    if (!users.size) return updates;
+    const data = await readData();
+    const timestamp = now();
+    for (const userId of users) {
+      const settings = latestSettings(data, userId);
+      const trips = (data.Trip || []).filter(trip => trip.user_id === userId && !trip.trashed_at)
+        .map(trip => ({ ...trip, _nationalRail: isNationalRailType(trip, settings) }))
+        .filter(trip => isRealtimeRailTrip(trip) && isRailEnquiryInWindow(trip, null, timestamp))
+        .slice(0, 100);
+      if (!trips.length) continue;
+      try {
+        updates.set(userId, { trips, results: await railLookup(trips, settings?.rtt_refresh_profile || null), language: settings?.language });
+      } catch (error) {
+        console.warn('Train update lookup failed:', error.code || error.name);
+      }
+    }
+    return updates;
+  }
   const owns = (device, userId, sessionId, endpoint) => device.user_id === userId && device.session_id === sessionId && device.subscription.endpoint === endpoint;
 
   return {
@@ -78,7 +120,7 @@ export function createWebPushService({ dataDir, readData, subject, sendNotificat
     status(userId, sessionId, endpoint) {
       return serial(async () => {
         const device = (await readState()).devices.find(item => owns(item, userId, sessionId, endpoint));
-        return { enabled: Boolean(device), reminder_minutes: device?.reminder_minutes ?? 30 };
+        return { enabled: Boolean(device), reminder_minutes: device?.reminder_minutes ?? 30, rail_updates: device?.rail_updates !== false };
       });
     },
     subscribe(userId, sessionId, body) {
@@ -87,6 +129,7 @@ export function createWebPushService({ dataDir, readData, subject, sendNotificat
       try { new Intl.DateTimeFormat('en', { timeZone: body.time_zone }).format(); }
       catch { throw badRequest('Invalid time zone'); }
       if (typeof body.time_zone !== 'string' || body.time_zone.length > 100) throw badRequest('Invalid time zone');
+      if (body.rail_updates !== undefined && typeof body.rail_updates !== 'boolean') throw badRequest('Invalid train update preference');
       return serial(async () => {
         const state = await readState();
         const previous = state.devices.find(item => owns(item, userId, sessionId, subscription.endpoint));
@@ -97,10 +140,11 @@ export function createWebPushService({ dataDir, readData, subject, sendNotificat
         state.devices.push({
           subscription, user_id: userId, session_id: sessionId,
           reminder_minutes: body.reminder_minutes, time_zone: body.time_zone,
-          sent: previous?.sent || {}, last_test: previous?.last_test || 0,
+          rail_updates: body.rail_updates ?? previous?.rail_updates ?? true,
+          sent: previous?.sent || {}, rail_seen: previous?.rail_seen || {}, last_test: previous?.last_test || 0,
         });
         await save(state);
-        return { enabled: true, reminder_minutes: body.reminder_minutes };
+        return { enabled: true, reminder_minutes: body.reminder_minutes, rail_updates: state.devices.at(-1).rail_updates };
       });
     },
     unsubscribe(userId, sessionId, endpoint) {
@@ -143,6 +187,8 @@ export function createWebPushService({ dataDir, readData, subject, sendNotificat
       if (ticking) return;
       ticking = true;
       try {
+        // RTT lookups can take seconds; run them before taking the state queue.
+        const railUpdates = await collectRailUpdates();
         await serial(async () => {
           const state = await readState();
           if (!state.devices.length) return;
@@ -150,24 +196,43 @@ export function createWebPushService({ dataDir, readData, subject, sendNotificat
           const timestamp = now();
           const sessions = new Map(data.Session.filter(session => Date.parse(session.expires_at) > timestamp).map(session => [session.id, session.user_id]));
           state.devices = state.devices.filter(device => sessions.get(device.session_id) === device.user_id);
+          const deliver = async (device, payload, ttl) => {
+            try {
+              await send(device, payload, ttl);
+              return true;
+            } catch (error) {
+              if ([404, 410].includes(error.statusCode)) state.devices = state.devices.filter(item => item !== device);
+              else console.warn('Trip notification push failed:', error.statusCode || error.code || 'network error');
+              return false;
+            }
+          };
           for (const device of [...state.devices]) {
             device.sent = Object.fromEntries(Object.entries(device.sent || {}).filter(([, at]) => timestamp - at < 30 * 86400000));
             for (const trip of data.Trip.filter(trip => trip.user_id === device.user_id)) {
               const reminder = getDueTripReminder(trip, device, timestamp);
               if (!reminder || device.sent[reminder.key]) continue;
-              try {
-                await send(device, reminder.payload, Math.max(1, Math.min(300, Math.floor((reminder.departure - timestamp) / 1000))));
+              if (await deliver(device, reminder.payload, Math.max(1, Math.min(300, Math.floor((reminder.departure - timestamp) / 1000))))) {
                 device.sent[reminder.key] = timestamp;
                 // Persist after every delivery so later failures/restarts do
                 // not repeat reminders already accepted by the push provider.
                 await save(state);
-              } catch (error) {
-                if ([404, 410].includes(error.statusCode)) {
-                  state.devices = state.devices.filter(item => item !== device);
-                  break;
-                }
-                console.warn('Trip reminder push failed:', error.statusCode || error.code || 'network error');
+              } else if (!state.devices.includes(device)) break;
+            }
+            if (!state.devices.includes(device) || device.rail_updates === false) continue;
+            device.rail_seen = Object.fromEntries(Object.entries(device.rail_seen || {}).filter(([, seen]) => timestamp - seen.at < RAIL_SEEN_RETENTION_MS));
+            const rail = railUpdates.get(device.user_id);
+            for (const trip of rail?.trips || []) {
+              const result = rail.results[trip.id];
+              const snapshot = railUpdateSnapshot(result);
+              if (!snapshot) continue;
+              const key = railTripKey(trip);
+              const changes = railUpdateChanges(device.rail_seen[key]?.snapshot || railPlannedSnapshot(result), snapshot);
+              if (changes.length && !await deliver(device, railUpdateNotification(trip, result, changes, rail.language), 900)) {
+                if (!state.devices.includes(device)) break;
+                continue; // Retry a transient failure on the next check.
               }
+              device.rail_seen[key] = { snapshot, at: timestamp };
+              if (changes.length) await save(state);
             }
           }
           await save(state);

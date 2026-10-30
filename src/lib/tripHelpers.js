@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import { normalizeTransportIcon } from './transportIcons.js';
+import { getMapStyleForTheme } from './theme.js';
 
 export const DEFAULT_CATEGORIES = [
   { name: '航空', color: '#60a5fa', icon: 'plane', is_default: true },
@@ -91,6 +92,12 @@ export const MAP_STYLE_LABELS = {
   plain: '簡約',
   satellite: '衛星',
 };
+
+// 'auto' (or a missing/unknown value) keeps the map matched to the theme.
+export const DEFAULT_MAP_STYLE_AUTO = 'auto';
+export function resolveDefaultMapStyle(defaultStyle, resolvedTheme) {
+  return Object.hasOwn(MAP_STYLES, defaultStyle || '') ? defaultStyle : getMapStyleForTheme(resolvedTheme);
+}
 
 const FALLBACK_CATEGORY_COLOR = '#94a3b8';
 
@@ -365,6 +372,29 @@ export function isSpecialCategory(tripOrCategory, settings) {
   return isAccommodationCategory(tripOrCategory, settings) || isAttractionCategory(tripOrCategory, settings);
 }
 
+// Absolute time of a trip's departure or arrival. Explicit offsets describe
+// that station's clock; without one, the stored wall-clock time is read in
+// the browser's local timezone. Returns null without a valid date and time.
+export function tripTimeInstant(trip, side, { endOfDayFallback = false } = {}) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(trip?.date || ''));
+  if (!date) return null;
+  const [, year, month, day] = date.map(Number);
+  const dayOffset = side === 'arrival' ? Number(trip.arrival_day_offset) || 0 : 0;
+  const time = /^(\d{2}):(\d{2})$/.exec(String(trip[`${side}_time`] || ''));
+  const hasTime = time && Number(time[1]) < 24 && Number(time[2]) < 60;
+  if (!hasTime && !endOfDayFallback) return null;
+  const offset = trip[`${side}_tz_offset`];
+  const hasOffset = offset !== undefined && offset !== null
+    && String(offset).trim() !== '' && Number.isFinite(Number(offset));
+  return hasOffset
+    ? (hasTime
+      ? Date.UTC(year, month - 1, day + dayOffset, Number(time[1]), Number(time[2]))
+      : Date.UTC(year, month - 1, day + dayOffset + 1)) - Number(offset) * 60 * 60 * 1000
+    : (hasTime
+      ? new Date(year, month - 1, day + dayOffset, Number(time[1]), Number(time[2])).getTime()
+      : new Date(year, month - 1, day + dayOffset + 1).getTime());
+}
+
 export function isFutureTrip(trip, now = Date.now()) {
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(trip.date || ''));
   if (!date) return false;
@@ -375,22 +405,7 @@ export function isFutureTrip(trip, now = Date.now()) {
     return endOfDay >= now;
   }
 
-  const dayOffset = Number(trip.arrival_day_offset) || 0;
-  const time = /^(\d{2}):(\d{2})$/.exec(String(trip.arrival_time || ''));
-  const hasArrivalTime = time && Number(time[1]) < 24 && Number(time[2]) < 60;
-  const offset = trip.arrival_tz_offset;
-  const hasOffset = offset !== undefined && offset !== null
-    && String(offset).trim() !== '' && Number.isFinite(Number(offset));
-  // Explicit offsets describe the arrival station's clock. Without one,
-  // interpret the stored wall-clock time in the browser's local timezone.
-  const end = hasOffset
-    ? (hasArrivalTime
-      ? Date.UTC(year, month - 1, day + dayOffset, Number(time[1]), Number(time[2]))
-      : Date.UTC(year, month - 1, day + dayOffset + 1)) - Number(offset) * 60 * 60 * 1000
-    : (hasArrivalTime
-      ? new Date(year, month - 1, day + dayOffset, Number(time[1]), Number(time[2])).getTime()
-      : new Date(year, month - 1, day + dayOffset + 1).getTime());
-
+  const end = tripTimeInstant(trip, 'arrival', { endOfDayFallback: true });
   const actualArrival = trip._railRealtime?.arrival;
   const actualArrivalTime = actualArrival?.actual && Number.isFinite(Date.parse(actualArrival.time))
     ? Date.parse(actualArrival.time)

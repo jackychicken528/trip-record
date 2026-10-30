@@ -2,9 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createUkRailRealtime } from './ukRailRealtime.js';
+import { createTransitousRailRealtime } from './transitousRailRealtime.js';
+import { railRealtimeProvider } from '../src/lib/ukRailRealtime.js';
 import { createWebPushService } from './webPush.js';
 import { prepareRailSave, applyRailSave } from '../src/lib/railSave.js';
 import { favoriteRouteKey } from '../src/lib/railJourney.js';
+import { normalizeRailRefreshProfile } from '../src/lib/railRefreshProfile.js';
 
 const ENTITY_STORE_NAMES = ['Trip', 'TripSettings', 'TripGroup', 'TripShare', 'TripShareSubscription', 'RailFavoriteRoute', 'RailJourney'];
 const STORE_NAMES = ['User', 'Session', ...ENTITY_STORE_NAMES, 'RailSaveOperation'];
@@ -216,14 +219,32 @@ async function verifyPassword(password, user) {
   return crypto.timingSafeEqual(Buffer.from(password_hash, 'hex'), Buffer.from(user.password_hash, 'hex'));
 }
 
-export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFRESH_TOKEN, rttWithoutLocalAuth = false, rttFetch, pushSubject, pushSendNotification } = {}) {
+export function tripRecordStoragePlugin({
+  rttRefreshToken = process.env.RTT_REFRESH_TOKEN, rttWithoutLocalAuth = false, rttFetch,
+  transitousApiUrl = process.env.TRANSITOUS_API_URL, transitousContact = process.env.TRANSITOUS_CONTACT, transitousFetch,
+  pushSubject, pushSendNotification,
+} = {}) {
   const dataDir = process.env.TRIP_RECORD_DATA_DIR
     ? path.resolve(process.env.TRIP_RECORD_DATA_DIR)
     : path.resolve(process.cwd(), '.server-data');
   const dataFile = path.join(dataDir, 'trip-record.json');
   const uploadDir = path.join(dataDir, 'uploads');
   const ukRailRealtime = createUkRailRealtime({ refreshToken: rttRefreshToken, dataDir, fetchImpl: rttFetch });
-  const notifications = createWebPushService({ dataDir, readData, subject: pushSubject, sendNotification: pushSendNotification });
+  const transitousRailRealtime = createTransitousRailRealtime({
+    dataDir, apiUrl: transitousApiUrl, contact: transitousContact || pushSubject, fetchImpl: transitousFetch,
+  });
+  // Domestic GB trains go to RTT, other European trains to Transitous.
+  async function railLookup(trips, profile) {
+    const transitousTrips = trips.filter(trip => railRealtimeProvider(trip) === 'transitous');
+    const [rtt, transitous] = await Promise.all([
+      ukRailRealtime.lookup(trips.filter(trip => railRealtimeProvider(trip) !== 'transitous'), profile),
+      transitousTrips.length ? transitousRailRealtime.lookup(transitousTrips, profile) : {},
+    ]);
+    return Object.fromEntries(trips.map(trip => [trip.id, transitous[trip.id] ?? rtt[trip.id] ?? null]));
+  }
+  const notifications = createWebPushService({
+    dataDir, readData, subject: pushSubject, sendNotification: pushSendNotification, railLookup,
+  });
   let writeQueue = Promise.resolve();
   let mutationQueue = Promise.resolve();
 
@@ -565,7 +586,8 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
         return;
       }
 
-      if (parts[0] === 'realtime' && parts[1] === 'uk-rail') {
+      // `uk-rail` is the original path, kept for clients loaded before `rail`.
+      if (parts[0] === 'realtime' && ['rail', 'uk-rail'].includes(parts[1])) {
         if (!rttWithoutLocalAuth && !await requireUser(req, res, data)) return;
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'Method not allowed' });
@@ -578,7 +600,9 @@ export function tripRecordStoragePlugin({ rttRefreshToken = process.env.RTT_REFR
           return;
         }
         res.setHeader('Cache-Control', 'no-store');
-        sendJson(res, 200, await ukRailRealtime.lookup(body.trips));
+        sendJson(res, 200, await railLookup(body.trips, normalizeRailRefreshProfile(body.refresh_profile)));
+        // Fresh live data may change a train another device is waiting for.
+        if (!rttWithoutLocalAuth) notifications.tick().catch(error => console.warn('Train update check failed:', error.code || error.name));
         return;
       }
 

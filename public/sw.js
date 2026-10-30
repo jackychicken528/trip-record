@@ -76,6 +76,8 @@ self.addEventListener('push', event => {
   event.waitUntil(self.registration.showNotification(payload.title || 'Trip Record', {
     body: payload.body || '你有新的行程通知。',
     icon: '/icons/icon-192.png', tag: payload.tag || 'trip-record',
+    // Train updates replace the previous one for that train but still alert.
+    renotify: Boolean(payload.renotify && payload.tag),
     data: { url: payload.url || '/' },
   }));
 });

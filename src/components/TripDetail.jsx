@@ -30,9 +30,9 @@ import {
 import BookingViewer from './BookingViewer';
 import CategoryIcon from './CategoryIcon';
 import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
-import { getCategoryColor, getCategoryIcon, isSpecialCategory, isAccommodationCategory, daysFromNow, formatDuration, formatFare } from '../lib/tripHelpers';
+import { getCategoryColor, getCategoryIcon, isSpecialCategory, isAccommodationCategory, formatDuration, formatFare } from '../lib/tripHelpers';
 import { makeTrashUpdate } from '../lib/trashTrips';
-import { formatRelativeDay } from '../lib/relativeDay';
+import { useRelativeTrip } from '../lib/useRelativeTrip';
 import { getTripEditableData } from '../lib/tripFormData';
 import RailRealtimeInfo, { RailRealtimeStationTimes } from './RailRealtimeInfo';
 
@@ -63,8 +63,7 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
   const [copyError, setCopyError] = useState('');
   const color = getCategoryColor(trip, settings);
   const iconKey = getCategoryIcon(trip, settings);
-  const days = daysFromNow(trip.date);
-  const relativeDay = formatRelativeDay(days);
+  const relativeDay = useRelativeTrip(trip);
   const duration = formatDuration(trip.duration_minutes);
   const hasLiveTimes = trip._railRealtime?.status === 'matched';
   const fare = formatFare(trip);
@@ -198,6 +197,11 @@ export default function TripDetail({ trip, settings, onClose, onEdit, onDelete, 
               </div>
             )}
             {!isSpecial && trip.service_name && <p className="mt-4 text-center text-[13px] font-medium text-app-secondary">{trip.service_name}</p>}
+            {trip._railRealtime?.provider === 'transitous' && (
+              <p className="mt-2 text-center text-[11px] text-app-tertiary">
+                {t("即時資料來源：")}<a className="underline underline-offset-2" href="https://transitous.org/sources/" target="_blank" rel="noreferrer">Transitous</a>
+              </p>
+            )}
             {trip._railRealtime && (!hasLiveTimes || trip._railRealtime.stale) && (
               <div className="mt-3"><RailRealtimeInfo info={trip._railRealtime} date={trip.date} compact showTiming={false} /></div>
             )}

@@ -64,7 +64,7 @@ export default function RailPlanner() {
     const [maxChange, setMaxChange] = useState(undefined);
     const [londonOptimization, setLondonOptimization] = useState(true);
     const [closeStations, setCloseStations] = useState(true);
-    const [excludeOutOfPass, setExcludeOutOfPass] = useState(false);
+    const [excludeOutOfPass, setExcludeOutOfPass] = useState(true);
     const [eurostarMinutes, setEurostarMinutes] = useState(60);
     const [journeys, setJourneys] = useState([]);
     const [lastSearch, setLastSearch] = useState(null);
@@ -124,7 +124,7 @@ export default function RailPlanner() {
 
     function restoreSavedJourney(record) {
       const prefs = { minChangeTime: 1, closeStations: true, eurostarMinutes: 60,
-        excludeOutOfPass: false, londonOptimization: true, ...record.settings };
+        excludeOutOfPass: true, londonOptimization: true, ...record.settings };
       setOrigin(record.origin);
       setDestination(record.destination);
       replaceViaRows(record.vias || [], record.journey.departure.slice(11, 16));
@@ -167,7 +167,11 @@ export default function RailPlanner() {
           setStoredTrips(trips);
           setSettings(preferences[0] || null);
           setFavorites(savedFavorites);
-          if (!tripId) return;
+          if (!tripId) {
+            setOrigin(current => current || preferences[0]?.rail_default_origin || null);
+            setDestination(current => current || preferences[0]?.rail_default_destination || null);
+            return;
+          }
           const trip = trips.find(item => item.id === tripId && !item.trashed_at && !item._shared);
           if (!trip) throw new Error(t("找不到可編輯的列車行程。"));
           const record = trip.rail_journey_id ? await db.entities.RailJourney.get(trip.rail_journey_id) : null;
@@ -211,9 +215,11 @@ export default function RailPlanner() {
     useEffect(() => () => { abortRef.current?.abort(); availabilityControllers.current.forEach(controller => controller.abort()); }, []);
 
     async function runSearch(snapshot, options) { availabilityControllers.current.forEach(controller => controller.abort()); return executeRailSearch(snapshot, options, { abortRef, setEditingJourney, setOriginalEditingJourney, setEditLoading, setEditMessage, setTrainPicker, setActiveTrainAdjustment, setLoading, setJourneys, setDebugRequests, setSelectedDebugRequestId, setSearchProgress, setSearchProgressLabel, setError, debugMode, debugRequestIdRef, londonOptimization, closeStations, eurostarMinutes, setSortMode, setLastSearch }); }
-    async function submitSearch(event) {
+    async function submitSearch(event, route) {
         event?.preventDefault();
-        if (!origin || !destination) {
+        const searchOrigin = route?.origin ?? origin;
+        const searchDestination = route?.destination ?? destination;
+        if (!searchOrigin || !searchDestination) {
             setError(t("請從搜尋結果選取出發站及到達站。"));
             return;
         }
@@ -221,7 +227,7 @@ export default function RailPlanner() {
             setError(t("請輸入有效的 24 小時制時間（HH:mm）。"));
             return;
         }
-        const invalidDepartureViaIndex = vias.findIndex((via) => (via.station
+        const invalidDepartureViaIndex = route ? -1 : vias.findIndex((via) => (via.station
             && via.timingMode === 'departure'
             && !validDepartureTime(via.departureTime)));
         if (invalidDepartureViaIndex >= 0) {
@@ -229,14 +235,14 @@ export default function RailPlanner() {
             setError(t("請確認第 {0} 個途經站的出發時間。", { 0: invalidDepartureViaIndex + 1 }));
             return;
         }
-        const routeVias = compactRouteVias(origin, destination, selectedVias);
-        if (sameStationLocation(origin, destination) && routeVias.length === 0) {
+        const routeVias = compactRouteVias(searchOrigin, searchDestination, route?.vias ?? selectedVias);
+        if (sameStationLocation(searchOrigin, searchDestination) && routeVias.length === 0) {
             setError(t("出發站與到達站相同，請加入至少一個不同的途經站。"));
             return;
         }
         await runSearch({
-            origin,
-            destination,
+            origin: searchOrigin,
+            destination: searchDestination,
             vias: routeVias,
             date,
             time,
@@ -398,9 +404,11 @@ export default function RailPlanner() {
     function loadFavorite(favorite) {
       setOrigin(favorite.origin);
       setDestination(favorite.destination);
-      replaceViaRows(favorite.vias.map(via => ({ ...via, stopoverMinutes: 0 })), time);
-      setEditMessage(t("已填入常用路線；確認日期與時間後按「搜尋列車」。"));
-      document.getElementById('origin-station')?.focus();
+      const favoriteVias = favorite.vias.map(via => ({ ...via, stopoverMinutes: 0 }));
+      replaceViaRows(favoriteVias, time);
+      setEditMessage('');
+      void submitSearch(null, { origin: favorite.origin, destination: favorite.destination, vias: favoriteVias })
+        .then(() => window.requestAnimationFrame(() => document.getElementById('results-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
     }
     async function saveFavorite() {
       setFavoriteBusy(true);
@@ -466,7 +474,7 @@ export default function RailPlanner() {
             {stationName(favorite.origin.station)} → {stationName(favorite.destination.station)}
             {favorite.vias.length > 0 && <small>{t("經")} {favorite.vias.map(via => stationName(via.station)).join(' → ')}</small>}
           </button><button type="button" onClick={() => removeFavorite(favorite)} disabled={favoriteBusy} aria-label={t("移除常用路線 {0} 至 {1}", { 0: favorite.origin.station, 1: favorite.destination.station })}>×</button>
-        </div>)}</div> : <p>{t("選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會填入下方表單。")}</p>}
+        </div>)}</div> : <p>{t("選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會立即搜尋列車。")}</p>}
       </section>
       {legacyTrip && <section className="rail-legacy" aria-label={t("確認原列車")}>
         <h2>{legacyTrip.service_name}{t("：確認原列車")}</h2><p>{t("請在下方確認兩端車站、出發日期與時間。此操作只調整這一班列車。")}</p>

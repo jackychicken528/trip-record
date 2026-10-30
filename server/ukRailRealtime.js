@@ -112,7 +112,7 @@ export function createUkRailRealtime({ refreshToken, dataDir, fetchImpl = fetch,
       || { status: 'not_found', message: 'RTT 班次未按所選方向停靠目的站，請檢查行程。' };
   }
 
-  async function lookupOne(trip) {
+  async function lookupOne(trip, profile) {
     if (!isUkRailTrip(trip)) return null;
     const key = railTripKey(trip);
     const departure = ukRailTimestamp(trip.date, trip.departure_time);
@@ -126,7 +126,11 @@ export function createUkRailRealtime({ refreshToken, dataDir, fetchImpl = fetch,
     if (departure >= now() - 14 * 1440 * MINUTE && !isRailEnquiryInWindow(trip, previous, now())) {
       return { status: 'completed', nextRefreshAt: null };
     }
-    if (previous && (previous.nextRefreshAt == null || previous.nextRefreshAt > now())) return previous;
+    if (previous) {
+      // Entries are shared between accounts; apply this caller's schedule.
+      const nextRefreshAt = nextRailRefreshAt(trip, previous, now(), profile);
+      if (nextRefreshAt == null || nextRefreshAt > now()) return { ...previous, nextRefreshAt };
+    }
     let result;
     if (departure < now() - 14 * 1440 * MINUTE) {
       result = { status: 'outside_history', message: 'RTT 僅提供最近 14 天的歷史資料。' };
@@ -143,7 +147,7 @@ export function createUkRailRealtime({ refreshToken, dataDir, fetchImpl = fetch,
     }
     result.checkedAt = new Date(now()).toISOString();
     if (!result.stale) result.updatedAt = result.checkedAt;
-    result.nextRefreshAt = nextRailRefreshAt(trip, result, now());
+    result.nextRefreshAt = nextRailRefreshAt(trip, result, now(), profile);
     state.entries[key] = result;
     // Old cache entries contain only public timetable information.
     for (const [entryKey, entry] of Object.entries(state.entries)) {
@@ -154,12 +158,12 @@ export function createUkRailRealtime({ refreshToken, dataDir, fetchImpl = fetch,
   }
 
   return {
-    lookup(trips) {
+    lookup(trips, profile = null) {
       // Serialize lookup, token refresh and cache mutations across tabs/users.
       const operation = queue.then(async () => {
         await ready;
         const results = {};
-        for (const trip of trips) results[trip.id] = await lookupOne(trip);
+        for (const trip of trips) results[trip.id] = await lookupOne(trip, profile);
         return results;
       });
       queue = operation.catch(() => {});

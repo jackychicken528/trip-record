@@ -22,7 +22,7 @@ The app no longer uses Base44 SDK calls. Data access goes through `src/api/local
 
 `package-lock.json` is checked in; `node_modules/` is gitignored but installed locally. Do not run `npm install` unless dependencies are missing or `package.json` changed.
 
-The preview server does not reload `server/` code. Restart it after changing server code or server-side env (`RTT_REFRESH_TOKEN`, `WEB_PUSH_SUBJECT`, `TRIP_RECORD_ALLOWED_HOSTS`); rebuilding only refreshes browser assets. A `404 / Unknown store` from a new endpoint usually means a stale server.
+The preview server does not reload `server/` code. Restart it after changing server code or server-side env (`RTT_REFRESH_TOKEN`, `TRANSITOUS_API_URL`, `WEB_PUSH_SUBJECT`, `TRIP_RECORD_ALLOWED_HOSTS`); rebuilding only refreshes browser assets. A `404 / Unknown store` from a new endpoint usually means a stale server.
 
 ### Test Harness
 
@@ -54,7 +54,7 @@ All three modes expose the same shape: `db.auth`, `db.entities.{Trip,TripSetting
 - Holds a mutation lock across the whole read–merge–write for POST/PATCH/DELETE on `auth`, `rail-journeys`, and entity stores, not only the file write, because trip editors autosave concurrently. New mutating routes belong inside that lock
 - Uses `parseFirstJsonObject` for crash recovery (salvages partial JSON if the file is truncated)
 
-Auth routes are `/api/trip-record/auth/{me,register,login,logout}`. Entity routes are `/api/trip-record/{storeName}[/{id}]` with standard REST verbs (GET list/item, POST, PATCH, DELETE). All entity operations filter by the session user's `user_id`. Other routes: `rail-journeys` (journey saves), `notifications/{config,status,subscribe,unsubscribe,test}` (Web Push), `realtime/uk-rail` (RTT proxy), and `routing/rail/brouter` (rail routing relay).
+Auth routes are `/api/trip-record/auth/{me,register,login,logout}`. Entity routes are `/api/trip-record/{storeName}[/{id}]` with standard REST verbs (GET list/item, POST, PATCH, DELETE). All entity operations filter by the session user's `user_id`. Other routes: `rail-journeys` (journey saves), `notifications/{config,status,subscribe,unsubscribe,test}` (Web Push), `realtime/rail` (RTT/Transitous live trains; `realtime/uk-rail` alias), and `routing/rail/brouter` (rail routing relay).
 
 `vite.config.js` `server.fs.deny` blocks `.env*`, certificates, `.server-data/`, and `web-push*.json` from the dev server. Keep it when editing the config.
 
@@ -69,7 +69,7 @@ The auth check gate in `App.jsx` (`AuthenticatedApp`) handles three states: load
 Seven public entity stores, with records containing `user_id` for server-mode multi-tenancy:
 
 - **Trip** — core transport record. Required: `date`, `category`, `service_name`, `departure_station`, `arrival_station`. Supports country codes, coordinates (`departure_lat`/`departure_lng`, `arrival_lat`/`arrival_lng`), timezone-aware times, KML/GeoJSON URLs, PDF booking confirmations, fare with currency, seat details, and soft-delete via `trashed_at`.
-- **TripSettings** — user preferences: language, theme, map style, route/edge/point/special-marker sizing, base currency, custom categories, and advanced mode. Typically one record per user; `Settings.jsx` creates or updates it automatically after a 600 ms debounce.
+- **TripSettings** — user preferences: language, theme, default map style (`default_map_style`: `auto` follows the theme), RTT refresh profile (`rtt_refresh_profile`), optional train-search default stations (`rail_default_origin`/`rail_default_destination`, applied when `/rail` opens without a trip), route/edge/point/special-marker sizing, base currency, custom categories, and advanced mode. Typically one record per user; `Settings.jsx` creates or updates it automatically after a 600 ms debounce.
 - **TripGroup** — per-trip-name group metadata: `travellers` array, `luggage` array, `todos` array. Trip membership is implicit: `Trip.trip_name` equals the group name.
 - **TripShare** — bearer-token share records (`token`, `group_name`, `enabled`, `include_details`). Anyone with the token can read the shared grouped itinerary.
 - **TripShareSubscription** — read-only subscriptions (`token`, `group_name`, `owner_name`, `joined_date`). Created when a user joins a share.
@@ -95,6 +95,7 @@ Seven public entity stores, with records containing `user_id` for server-mode mu
 - `住宿`/`觀光` render as single-point markers at `departure_lat`/`departure_lng`.
 - Map tile URLs are defined in `MAP_STYLES` in `tripHelpers.js` (OpenStreetMap, CartoDB dark/light, ArcGIS satellite).
 - `Home.jsx` always renders the map (even on mobile where the list panel overlays it) so Leaflet initializes correctly.
+- `Home.jsx` applies `default_map_style` once per visit (`resolveDefaultMapStyle()` in `tripHelpers.js`); the map's layer picker only changes the current visit. Legacy `map_style` values are ignored.
 - Selecting a trip focuses its route without immediately re-fitting all trips when focus closes. `src/lib/mapFit.js` controls this transition; the maximize control increments `resetSignal` to explicitly fit all visible trips.
 
 ### Route Generator
@@ -153,15 +154,21 @@ Existing trips and batch edits save valid field changes immediately through `cre
 
 ### Departure Notifications
 
-Web Push works only in built-in server mode (`server/webPush.js`; client calls through `db.notifications`). The server checks every 30 s. VAPID keys, subscriptions, and delivery history live in `.server-data/web-push*.json`. Reminders include only the owner's active transport trips, never trash, `住宿`/`觀光`, or shared trips. A trip's explicit departure UTC offset takes precedence; otherwise the device's IANA time zone captured when subscribing is used.
+Web Push works only in built-in server mode (`server/webPush.js`; client calls through `db.notifications`). The server checks every 30 s, and also right after a client RTT lookup. VAPID keys, subscriptions, and delivery history live in `.server-data/web-push*.json`. Reminders include only the owner's active transport trips, never trash, `住宿`/`觀光`, or shared trips. A trip's explicit departure UTC offset takes precedence; otherwise the device's IANA time zone captured when subscribing is used.
+
+Devices with `rail_updates` enabled (default) also get train change pushes: each tick refreshes the owner's in-window UK and European trains through the shared RTT/Transitous services (using their `rtt_refresh_profile`) and compares against a per-device `rail_seen` snapshot (`src/lib/railUpdateNotifications.js`). The first live time/platform and any later time, platform or cancellation change are pushed with the trip's own `service_name` as the train number (never RTT's headcode), stations, planned vs expected/actual times and platforms, in the owner's settings language. RTT lookups run before the state queue is taken.
 
 ### UK Rail Live Information (RTT)
 
-`server/ukRailRealtime.js` exchanges `RTT_REFRESH_TOKEN` for access tokens and keeps a shared timetable cache and rate limits in `.server-data/rtt-cache.json`. The polling schedule and matching live in `src/lib/ukRailRealtime.js` and `useUkRailRealtime.js`; `RailRealtimeInfo.jsx` renders it. `RTT_REFRESH_TOKEN` is server-only, so never give it a `VITE_` prefix. Live data is derived: never write it into trip records, shares, CSV, or PDF exports.
+`server/ukRailRealtime.js` exchanges `RTT_REFRESH_TOKEN` for access tokens and keeps a shared timetable cache and rate limits in `.server-data/rtt-cache.json`. The polling schedule and matching live in `src/lib/ukRailRealtime.js` and `useUkRailRealtime.js`; the schedule follows the user's `rtt_refresh_profile` (`src/lib/railRefreshProfile.js`, edited with the draggable `RailRefreshTimeline.jsx` in Settings). The cache is shared between accounts, so the server re-plans each cached entry with the caller's profile instead of trusting a stored `nextRefreshAt`. Intervals are clamped to 1–120 min; `RailRealtimeInfo.jsx` renders it. `RTT_REFRESH_TOKEN` is server-only, so never give it a `VITE_` prefix. Live data is derived: never write it into trip records, shares, CSV, or PDF exports.
+
+### European Rail Live Information (Transitous)
+
+`railRealtimeProvider()` in `src/lib/ukRailRealtime.js` routes domestic GB trains to RTT and other European trains (including Eurostar from London) to Transitous; `/api/trip-record/realtime/rail` dispatches by provider (`uk-rail` is the old alias). `server/transitousRailRealtime.js` queries the public MOTIS API (`TRANSITOUS_API_URL`, default `https://api.transitous.org`) with its own rate limits and `.server-data/transitous-cache.json`. Its usage policy requires a User-Agent with app name, version and contact (`TRANSITOUS_CONTACT`, else `WEB_PUSH_SUBJECT`) and a visible link to `https://transitous.org/sources/` (shown in trip details); pure matching lives in `src/lib/transitousRail.js` (`tests/transitousRail.test.js`). Both providers return the same result shape, and Transitous events carry their station's IANA `timeZone`, so format times with `formatRailTime(time, event.timeZone)` rather than assuming London. Non-RTT trip times resolve through `railStationTimeZone()` (explicit offset, then coordinates via `tz-lookup`, then country).
 
 ### Code Shared with the Server
 
-`server/webPush.js` imports `src/lib/tripReminders.js`, and `server/ukRailRealtime.js` imports `src/lib/ukRailRealtime.js`. Keep these modules Node-compatible: relative imports only, with no DOM, `import.meta.env`, or `@/` alias.
+`server/webPush.js` imports `src/lib/tripReminders.js`, `src/lib/ukRailRealtime.js` and `src/lib/railUpdateNotifications.js`; `server/ukRailRealtime.js` imports `src/lib/ukRailRealtime.js` and `src/lib/railRefreshProfile.js`; `server/transitousRailRealtime.js` imports `src/lib/ukRailRealtime.js` and `src/lib/transitousRail.js`. Keep these modules Node-compatible: relative imports only, with no DOM, `import.meta.env`, or `@/` alias.
 
 ## Routing
 
@@ -236,7 +243,7 @@ The preview step is mandatory for app changes. If a command cannot be run, expla
 
 - `/rail` is the lazy-loaded full Eurail planner, using the existing Trip Record account. Current source was ported from the neighbouring `eurail-planner` working tree; do not add its Next.js/D1 account stack or import its accounts/library automatically.
 - Pure timetable helpers live under `src/lib/railPlanner/`; `workflow.js` owns search, direct alternatives, and connection rebuilding with abort-scoped state callbacks. React UI lives under `src/components/rail/` and `src/pages/RailPlanner.jsx`; its CSS is scoped to `.rail-planner-page`. Keep the page scrollable inside the fixed app shell (`app-page`).
-- `RailFavoriteRoute` stores ordered API station paths. Loading a favourite only fills the form, preserving date/time/settings and resetting via stopovers to zero.
+- `RailFavoriteRoute` stores ordered API station paths. Clicking a favourite fills the form (preserving date/time/settings and resetting via stopovers to zero) and searches immediately. The "exclude routes not covered by the pass" filter is on by default.
 - `RailJourney` stores the full timetable snapshot and links to normal `Trip` train entries. Walks/check-in stay in the snapshot. `railMetadata.js` holds lightweight identity helpers; `railJourney.js` converts fields and resolves station-local UTC offsets through coordinate timezone lookup and `Intl`. Do not parse Eurail's trailing `Z` as an actual UTC offset.
 - `db.railJourneys.save(...)` is the only multi-record journey-save boundary: shared preparation in `railSave.js`, an IndexedDB transaction in `railIndexedDb.js`, the server mutation queue, or the Supabase RPC from `supabase/migrations/20261020_rail_journeys.sql`. Include expected record versions and an idempotency operation ID. Internal `RailSaveOperation` receipts are committed with the snapshot and trains; never fall back to another backend after an uncertain save.
 - Superseded trains are soft-deleted; unchanged trains retain identity/annotations. Replacement trains receive fresh booking/seat/route-file fields. Copy/export omits planner linkage. Check snapshot membership and schedule fingerprints before rebuilding; manually changed/missing/trashed members require explicit standalone station resolution. Shared trains remain read-only.
