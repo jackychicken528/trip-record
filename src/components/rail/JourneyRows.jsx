@@ -2,12 +2,12 @@ import { t } from '@/lib/i18n.js';
 import { useLanguage } from '@/lib/LanguageContext';
 import ResponsiveTaskSurface from '../design/ResponsiveTaskSurface';
 import { useId, useState } from 'react';
-import { Footprints, Route as RouteIcon } from 'lucide-react';
+import { Footprints } from 'lucide-react';
 import { closeTransferEstimate, formatDuration, isEurostar, isReservationActionable, isOutsidePassNetwork, journeyKey, legReservationFee, reservationSiteUrlForLeg, shiftWallClock, stationName, statusClass, statusLabel, stopTime, trainBadgeClass, trainLegs, trainName, } from '../../lib/railPlanner/journey-planner.js';
 import { FACILITY_LABELS } from '../../lib/railPlanner/constants.js';
 import { ReservationFeePair } from './ReservationFees';
 import { TimeWithDateChange } from './TimeWithDateChange';
-import { TransportModeBadge } from './TransportModeIcon';
+import { ModeGlyph, TransportModeBadge } from './TransportModeIcon';
 /** @returns {import('react').CSSProperties} */
 function cssVariables(values) {
     return values;
@@ -272,7 +272,7 @@ export function SelfTransferSegment({ leg, searchDate }) {
       <TimeRange leg={leg} searchDate={searchDate}/>
       <span className="timeline-track" aria-hidden="true"/>
       <span className="timeline-service">
-        <span className="mode-badge mode-self-transfer"><RouteIcon aria-hidden="true" focusable="false"/><span>{t("自行安排")}</span></span>
+        <span className="mode-badge mode-self-transfer"><ModeGlyph iconKey="self-transfer"/><span>{t("自行安排")}</span></span>
         <span className="train-name"><strong>{t("自行安排交通")}</strong><small>{detail}</small></span>
       </span>
       <span className="timeline-meta"/>

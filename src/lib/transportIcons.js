@@ -1,40 +1,40 @@
-// Front-facing outline symbols for main trip types, shared by React and Leaflet.
+// Outline symbols for main trip types on lucide's 24px grid, shared by React,
+// Leaflet and the train-search results so a service looks the same everywhere.
 export const TRANSPORT_ICON_GLYPHS = {
   aviation: {
     name: '航空', en: 'Air travel', key: 'plane',
-    body: 'M9 12v-1a3 3 0 0 1 6 0v1l7 2v2l-7-1v.5a3 3 0 0 1-6 0V15l-7 1v-2Z',
-    holes: 'M10.5 10.5h3v2h-3Z',
-    lines: 'M12 8V3M6 16v2M18 16v2M10 21h4',
+    body: 'M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2Z',
+    holes: '', lines: '',
   },
   water: {
     name: '水上交通', en: 'Water transport', key: 'ferry',
-    body: 'M4 11.5 12 9l8 2.5-2 6-6 2-6-2ZM6 10.8V5h12v5.8M10 5V2.5h4V5',
-    holes: 'M8 7h3v2H8ZM13 7h3v2h-3Z',
-    lines: 'M12 9v10.5M2 21q2.5-2 5 0 2.5 2 5 0 2.5-2 5 0 2.5 2 5 0',
+    body: 'M19.38 20A11.6 11.6 0 0 0 21 14l-8.188-3.639a2 2 0 0 0-1.624 0L3 14a11.6 11.6 0 0 0 2.81 7.76M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6',
+    holes: '',
+    lines: 'M12 10.189V14M12 2v3M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1s1.2 1 2.5 1c2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1',
   },
   'high-speed-rail': {
     name: '高速鐵路', en: 'High-speed rail', key: 'train-fast',
-    body: 'M9 3h6c3 0 5 6 5 10 0 4-3.5 7-8 7s-8-3-8-7c0-4 2-10 5-10Z',
-    holes: 'M9 6h6l1.5 4h-9ZM8 14h2v1.5H8ZM14 14h2v1.5h-2Z',
-    lines: 'M9 20l-2 2M15 20l2 2',
+    body: 'M2 17h14.5a5.5 5.5 0 0 0 5.2-3.7c.3-.9-.2-1.8-1.1-2.2L13 7H2',
+    holes: 'M13 7l2.5 4H21M2 11h9',
+    lines: 'M2 21h20',
   },
   railway: {
     name: '鐵路', en: 'Conventional rail', key: 'train',
-    body: 'M8 3h8a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z',
-    holes: 'M7.5 7h3.25v5H7.5ZM13.25 7h3.25v5h-3.25ZM7.5 15h2v1.5h-2ZM14.5 15h2v1.5h-2Z',
-    lines: 'M9 19l-3 3M15 19l3 3M8.2 21h7.6',
+    body: 'M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z',
+    holes: 'M8 3.1V7a4 4 0 0 0 8 0V3.1M9 15l-1-1M15 15l1-1',
+    lines: 'M8 19l-2 3M16 19l2 3',
   },
   metro: {
     name: '城市軌道', en: 'Metro / urban rail', key: 'metro',
-    body: 'M9 8h6a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z',
-    holes: 'M9.25 10.5h5.5V14h-5.5ZM9.25 16h1.5v1h-1.5ZM13.25 16h1.5v1h-1.5Z',
-    lines: 'M2.5 17v-5a9.5 9.5 0 0 1 19 0v5M9 19l-1.5 2.5M15 19l1.5 2.5',
+    body: 'M10 19a4 4 0 0 1-4-4v-3a6 6 0 1 1 12 0v3a4 4 0 0 1-4 4Z',
+    holes: 'M15 6.8v1.4a3 2.8 0 1 1-6 0V6.8M10 15h.01M14 15h.01',
+    lines: 'M2 22V12a10 10 0 1 1 20 0v10M9 19l-2 3M15 19l2 3',
   },
   bus: {
     name: '巴士', en: 'Bus / coach', key: 'bus',
-    body: 'M7 3.5h10a2.5 2.5 0 0 1 2.5 2.5v11a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V6A2.5 2.5 0 0 1 7 3.5Z',
-    holes: 'M7 7h10v5H7ZM7 15h2v1.5H7ZM15 15h2v1.5h-2Z',
-    lines: 'M2 8v4M22 8v4M7 19v2M17 19v2',
+    body: 'M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3',
+    holes: 'M8 6v6M15 6v6M2 12h19.6',
+    lines: 'M5 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M9 18h5',
   },
   hotel: {
     name: '住宿', en: 'Accommodation', key: 'hotel',
@@ -55,8 +55,28 @@ export const TRANSPORT_ICON_GLYPHS = {
   },
 };
 
-export const TRANSPORT_ICON_STROKE = 1.65;
-export const TRANSPORT_ICON_WINDOW_STROKE = 1.3;
+export const TRANSPORT_ICON_STROKE = 2;
+
+// Train-search services without a trip type of their own. They stay out of
+// the category picker, so saved icon keys such as 'tram' keep resolving to metro.
+const ROUTE_MODE_GLYPHS = {
+  tram: {
+    body: 'M6 3h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
+    holes: 'M4 11h16M12 3v8M8 15h.01M16 15h.01',
+    lines: 'M8 19l-2 3M18 22l-2-3',
+  },
+  night: { body: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9', holes: '', lines: 'M20 3v4M22 5h-4' },
+  'cable-car': {
+    body: 'M7 12h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3Z',
+    holes: 'M9 12v5M15 12v5M4 17h16',
+    lines: 'M10 3h.01M14 2h.01M2 9l20-5M12 12V6.5',
+  },
+  'self-transfer': {
+    body: 'M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15',
+    holes: '',
+    lines: 'M3 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  },
+};
 
 const iconByKey = new Map(Object.values(TRANSPORT_ICON_GLYPHS).map(glyph => [glyph.key, glyph]));
 
@@ -80,9 +100,13 @@ export function getTransportIcon(icon) {
   return iconByKey.get(normalizeTransportIcon(icon));
 }
 
+export function getRouteModeIcon(key) {
+  return ROUTE_MODE_GLYPHS[key] || getTransportIcon(key);
+}
+
 // Only trusted, bundled path data is interpolated; size is always numeric.
 export function renderTransportIconSvg(icon, size = 24) {
   const glyph = getTransportIcon(icon);
   const iconSize = Number.isFinite(size) && size > 0 ? size : 24;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${iconSize}" height="${iconSize}" fill="none" stroke="currentColor" stroke-width="${TRANSPORT_ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyph.body}"/>${glyph.holes ? `<path d="${glyph.holes}" stroke-width="${TRANSPORT_ICON_WINDOW_STROKE}"/>` : ''}${glyph.lines ? `<path d="${glyph.lines}"/>` : ''}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${iconSize}" height="${iconSize}" fill="none" stroke="currentColor" stroke-width="${TRANSPORT_ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyph.body}"/>${glyph.holes ? `<path d="${glyph.holes}"/>` : ''}${glyph.lines ? `<path d="${glyph.lines}"/>` : ''}</svg>`;
 }
