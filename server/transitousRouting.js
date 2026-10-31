@@ -25,6 +25,7 @@ const ENDPOINTS = {
       arriveBy: /^(true|false)$/, timetableView: /^(true|false)$/,
       numItineraries: /^([1-9]|1\d|20)$/, searchWindow: /^\d{1,5}$/,
       transitModes: MODE_PATTERN, minTransferTime: /^\d{1,3}$/, additionalTransferTime: /^\d{1,3}$/,
+      transferTimeFactor: /^\d(\.\d{1,2})?$/,
       maxTransfers: /^\d{1,2}$/, pedestrianProfile: /^(FOOT|WHEELCHAIR)$/,
       requireBikeTransport: /^(true|false)$/, noCompulsoryReservation: /^(true|false)$/,
       detailedLegs: /^(true|false)$/, detailedTransfers: /^(true|false)$/, pageCursor: /^[\w|=+/-]{1,200}$/,

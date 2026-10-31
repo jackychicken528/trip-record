@@ -38,6 +38,7 @@ export const DEFAULT_ROUTING_OPTIONS = {
     requireBikeTransport: false,
     noCompulsoryReservation: false,
     additionalTransferTime: 0,
+    transferTimeFactor: 1,
 };
 
 export function normalizedTransitModeIds(ids) {
@@ -53,11 +54,14 @@ export function transitModesParam(ids) {
 }
 export function normalizedRoutingOptions(options) {
     const additional = Number(options?.additionalTransferTime);
+    const factor = Number(options?.transferTimeFactor);
     return {
         wheelchair: Boolean(options?.wheelchair),
         requireBikeTransport: Boolean(options?.requireBikeTransport),
         noCompulsoryReservation: Boolean(options?.noCompulsoryReservation),
         additionalTransferTime: Number.isFinite(additional) ? Math.min(60, Math.max(0, Math.round(additional))) : 0,
+        // MOTIS multiplies each station's own transfer time by this factor.
+        transferTimeFactor: Number.isFinite(factor) ? Math.min(3, Math.max(1, Math.round(factor * 100) / 100)) : 1,
     };
 }
 
@@ -575,6 +579,8 @@ export function transitousPlanParams({ from, to, time, arrival, tripCount, minCh
         params.maxTransfers = String(Math.max(0, Math.round(maxChange)));
     if (options.additionalTransferTime > 0)
         params.additionalTransferTime = String(options.additionalTransferTime);
+    if (options.transferTimeFactor > 1)
+        params.transferTimeFactor = String(options.transferTimeFactor);
     if (options.wheelchair)
         params.pedestrianProfile = 'WHEELCHAIR';
     if (options.requireBikeTransport)

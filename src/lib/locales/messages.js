@@ -4924,6 +4924,14 @@ export default {
     "en": "Added to every transfer",
     "ja": "乗り換えごとに追加"
   },
+  "轉乘時間倍數": {
+    "en": "Transfer time multiplier",
+    "ja": "乗り換え時間の倍率"
+  },
+  "按車站轉乘時間放大": {
+    "en": "Scales each station's own transfer time",
+    "ja": "駅ごとの乗り換え時間を拡大"
+  },
   "避開強制訂位列車": {
     "en": "Avoid compulsory reservations",
     "ja": "座席指定必須の列車を避ける"

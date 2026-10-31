@@ -12,6 +12,8 @@ test('the Transitous relay only forwards whitelisted plan and geocode parameters
   assert.equal(transitousRoutingRequest(relay('plan?fromPlace=a&toPlace=b&time=2026-11-10T08:00:00Z&directModes=CAR')), null);
   assert.equal(transitousRoutingRequest(relay('plan?fromPlace=a&toPlace=b')), null);
   assert.equal(transitousRoutingRequest(relay('plan?fromPlace=a&toPlace=b&time=2026-11-10T08:00:00Z&transitModes=bus;drop')), null);
+  assert.match(transitousRoutingRequest(relay('plan?fromPlace=a&toPlace=b&time=2026-11-10T08:00:00Z&transferTimeFactor=1.5')).query, /transferTimeFactor=1\.5/);
+  assert.equal(transitousRoutingRequest(relay('plan?fromPlace=a&toPlace=b&time=2026-11-10T08:00:00Z&transferTimeFactor=1.5x')), null);
   assert.equal(transitousRoutingRequest(relay('stoptimes?stopId=a')), null);
   assert.equal(transitousRoutingRequest(new URL('http://localhost/api/trip-record/Trip')), null);
 });
