@@ -173,7 +173,7 @@ A separate `trip-record-device-cache` IndexedDB database stores the last success
 
 On HTTPS or localhost, the service worker also caches the public SPA shell and downloaded static app assets for repeat offline visits. It does not cache API responses, booking PDFs, uploaded route files, or map tiles. Offline editing is not queued. Device storage being disabled or full does not prevent normal online use.
 
-The blue **Add trip** button opens **Manual entry**, **Import from text**, and **Import from train search**. CSV tools, bulk selection, and the trash remain in the More menu.
+The blue **Add trip** button opens **Manual entry**, **Import from text**, and **Import from transport search**. CSV tools, bulk selection, and the trash remain in the More menu.
 
 Use the CSV export/import dialog to move existing browser-local data into the server-backed app if you created records before server storage was enabled. Alternatively, set `VITE_MIGRATE_INDEXEDDB_TO_SERVER=true` temporarily to copy old IndexedDB records into the server store; keep it unset or false for a blank test environment.
 
@@ -203,7 +203,7 @@ Share tokens are bearer secrets: anyone with the token can read the shared group
 
 ## Integrated Eurail planner
 
-Open **列車搜尋** (`/rail`) from the navigation or the trip-list menu. The planner uses Trip Record's existing login and storage; the separate `eurail-planner` application and its account/library data are not changed or imported.
+Open **交通搜尋** (`/rail`) from the navigation or the trip-list menu. The planner uses Trip Record's existing login and storage; the separate `eurail-planner` application and its account/library data are not changed or imported.
 
 - Routes come from [Transitous](https://transitous.org/) (MOTIS) by default; **Eurail** stays available as a timetable source under route settings. Transitous also covers metro, tram and bus, so stations, stops and city transport can be searched. Its transport-mode toggles (high-speed, long-distance, night, regional, suburban, metro, tram, bus, coach, ferry, funicular/cable car, flights, other), extra transfer time, compulsory-reservation avoidance, step-free routing and bicycle carriage are passed to MOTIS as `transitModes`, `additionalTransferTime`, `noCompulsoryReservation`, `pedestrianProfile=WHEELCHAIR` and `requireBikeTransport`.
 - Select station search results, a station-local date/time, and depart-after or arrive-by mode. Ordered vias, stopovers/fixed departure times, maximum changes, Transitous transport modes and routing options, Eurostar check-in, reservation guidance, and on-demand seat checks are available under route settings; London terminal routing, close-station walks and the pass-network filter appear only for Eurail searches. The timetable source (Transitous or Eurail) and request debugging are chosen on the Settings page.

@@ -20,9 +20,9 @@ export default {
     "en": "Import from text",
     "ja": "テキストから読み込む"
   },
-  "從列車搜尋匯入": {
-    "en": "Import from train search",
-    "ja": "列車検索から読み込む"
+  "從交通搜尋匯入": {
+    "en": "Import from transport search",
+    "ja": "交通検索から読み込む"
   },
   "資料可能不是最新。": {
     "en": "Your data may be out of date.",
@@ -260,9 +260,17 @@ export default {
     "en": "Trips",
     "ja": "旅程"
   },
-  "列車搜尋": {
-    "en": "Train search",
-    "ja": "列車検索"
+  "產生路線中…": {
+    "en": "Generating routes…",
+    "ja": "ルートを作成中…"
+  },
+  "無效的路線檔案。": {
+    "en": "Invalid route files.",
+    "ja": "ルートファイルが無効です。"
+  },
+  "交通搜尋": {
+    "en": "Transport search",
+    "ja": "交通検索"
   },
   "統計": {
     "en": "Statistics",
@@ -1832,9 +1840,9 @@ export default {
     "en": "More trip actions",
     "ja": "その他の旅程操作"
   },
-  "搜尋列車": {
-    "en": "Search trains",
-    "ja": "列車を検索"
+  "搜尋交通": {
+    "en": "Search transport",
+    "ja": "交通機関を検索"
   },
   "批量選取": {
     "en": "Select multiple",
@@ -4004,9 +4012,9 @@ export default {
     "en": "Favourite route saved.",
     "ja": "よく使うルートを保存しました。"
   },
-  "搜尋歐洲列車、收藏常用路線，並直接加入你的行程。": {
-    "en": "Search European trains, save favourite routes and add them directly to your trips.",
-    "ja": "ヨーロッパの列車を検索し、ルートを登録して旅程に追加できます。"
+  "搜尋列車、巴士等交通班次，收藏常用路線，並直接加入你的行程。": {
+    "en": "Search trains, buses and other transport, save favourite routes and add them directly to your trips.",
+    "ja": "列車やバスなどの交通機関を検索し、ルートを登録して旅程に追加できます。"
   },
   "☆ 儲存目前路線": {
     "en": "☆ Save current route",
@@ -4020,17 +4028,17 @@ export default {
     "en": "Remove favourite route from {0} to {1}",
     "ja": "登録ルート{0}→{1}を削除"
   },
-  "選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會立即搜尋列車。": {
-    "en": "Choose origin, destination and via stations to save a favourite. Click a saved route to search trains straight away.",
-    "ja": "発着駅・経由駅を選んでルートを保存できます。登録ルートを押すとすぐに列車を検索します。"
+  "選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會立即搜尋。": {
+    "en": "Choose origin, destination and via stations to save a favourite. Click a saved route to search straight away.",
+    "ja": "発着駅・経由駅を選んでルートを保存できます。登録ルートを押すとすぐに検索します。"
   },
-  "列車搜尋預設車站": {
-    "en": "Train search default stations",
-    "ja": "列車検索の既定駅"
+  "交通搜尋預設車站": {
+    "en": "Transport search default stations",
+    "ja": "交通検索の既定駅"
   },
-  "開啟列車搜尋時自動填入的出發站及到達站，可留空。": {
-    "en": "Stations filled in automatically when you open train search. Leave empty for none.",
-    "ja": "列車検索を開いたときに自動入力される出発駅と到着駅です。空欄でも構いません。"
+  "開啟交通搜尋時自動填入的出發站及到達站，可留空。": {
+    "en": "Stations filled in automatically when you open transport search. Leave empty for none.",
+    "ja": "交通検索を開いたときに自動入力される出発駅と到着駅です。空欄でも構いません。"
   },
   "預設出發站": {
     "en": "Default departure station",
@@ -4076,9 +4084,9 @@ export default {
     "en": "Search by departure or arrival time",
     "ja": "出発・到着時刻で検索"
   },
-  "列車搜尋進度": {
-    "en": "Train search progress",
-    "ja": "列車検索の進捗"
+  "交通搜尋進度": {
+    "en": "Transport search progress",
+    "ja": "交通検索の進捗"
   },
   "路線設定": {
     "en": "Route settings",
@@ -4272,9 +4280,9 @@ export default {
     "en": "Your next rail journey starts here.",
     "ja": "次の鉄道の旅は、ここから。"
   },
-  "選擇車站、日期與時間，即可搜尋列車。": {
-    "en": "Choose stations, a date and a time to search trains.",
-    "ja": "駅・日付・時刻を選んで列車を検索してください。"
+  "選擇車站、日期與時間，即可搜尋交通班次。": {
+    "en": "Choose stations, a date and a time to search for transport.",
+    "ja": "駅・日付・時刻を選んで交通機関を検索してください。"
   },
   "時刻表資料來自 Eurail · 所有時間均為車站當地時間": {
     "en": "Timetables from Eurail · All times are station local time",
@@ -5084,21 +5092,21 @@ export default {
     "en": "Transitous (MOTIS) covers trains, metro, trams and buses, and routes transfer walks itself. Change the timetable source on the Settings page.",
     "ja": "Transitous（MOTIS）は列車・地下鉄・路面電車・バスに対応し、乗り換えの徒歩経路も自動で計算します。時刻表ソースは設定ページで変更できます。"
   },
-  "列車搜尋使用的時刻表來源及除錯選項。": {
-    "en": "Timetable source and debug options for train search.",
-    "ja": "列車検索で使う時刻表ソースとデバッグ設定。"
+  "交通搜尋使用的時刻表來源及除錯選項。": {
+    "en": "Timetable source and debug options for transport search.",
+    "ja": "交通検索で使う時刻表ソースとデバッグ設定。"
   },
   "Transitous（MOTIS）涵蓋列車、地鐵、電車及巴士；Eurail 只有列車，並提供倫敦轉乘、鄰近車站及通行證篩選選項。": {
     "en": "Transitous (MOTIS) covers trains, metro, trams and buses. Eurail covers trains only and adds London transfer, nearby-station and pass filter options.",
     "ja": "Transitous（MOTIS）は列車・地下鉄・路面電車・バスに対応します。Eurail は列車のみで、ロンドン乗り換え・近隣駅・パス対象の絞り込み設定があります。"
   },
-  "在列車搜尋顯示時刻表請求。": {
-    "en": "Show timetable requests in train search.",
-    "ja": "列車検索で時刻表リクエストを表示します。"
+  "在交通搜尋顯示時刻表請求。": {
+    "en": "Show timetable requests in transport search.",
+    "ja": "交通検索で時刻表リクエストを表示します。"
   },
-  "切換列車搜尋除錯模式": {
-    "en": "Toggle train search debug mode",
-    "ja": "列車検索のデバッグモードを切り替え"
+  "切換交通搜尋除錯模式": {
+    "en": "Toggle transport search debug mode",
+    "ja": "交通検索のデバッグモードを切り替え"
   },
   "暫時無法連接 Transitous，請稍後再試。": {
     "en": "Cannot reach Transitous right now. Please try again later.",

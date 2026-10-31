@@ -154,13 +154,13 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: '關閉', exact: true }).last().click();
     await page.getByRole('button', { name: '更多行程操作', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: '從文字匯入', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('menuitem', { name: '搜尋列車', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: '搜尋交通', exact: true })).toHaveCount(0);
     await page.getByRole('menu').press('Escape');
     await expect(page.getByRole('menu')).toBeHidden();
     await add.click();
-    await page.getByRole('menuitem', { name: '從列車搜尋匯入', exact: true }).click();
+    await page.getByRole('menuitem', { name: '從交通搜尋匯入', exact: true }).click();
     await expect(page).toHaveURL(/\/rail$/);
-    await expect(page.getByRole('heading', { name: '列車搜尋', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '交通搜尋', exact: true })).toBeVisible();
   });
 }
 

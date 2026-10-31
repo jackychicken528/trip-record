@@ -234,7 +234,7 @@ function TripList({
                     <FileInput />{t("從文字匯入")}
                   </DropdownMenuItem>
                   <DropdownMenuItem disabled={readOnly} onSelect={() => navigate('/rail')} className="min-h-11 rounded-lg focus:bg-app-fg/[0.08] md:min-h-10">
-                    <TrainFront />{t("從列車搜尋匯入")}
+                    <TrainFront />{t("從交通搜尋匯入")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

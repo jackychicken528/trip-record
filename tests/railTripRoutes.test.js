@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { convertRailJourney } from '../src/lib/railJourney.js';
+import { railLegKey } from '../src/lib/railMetadata.js';
+import { tripScheduleKey } from '../src/lib/railMetadata.js';
+import { prepareRailSave } from '../src/lib/railSave.js';
+import { generateRailRouteFiles, legRouteMode, legRouteRequest } from '../src/lib/railTripRoutes.js';
+import { A, B, C, train, journey, request } from '../test-support/railFixtures.js';
+
+const user = { id: 'alice', email: 'alice@example.test' };
+
+const withMode = (mode, extra = {}, id = 'train-1') => { const leg = train(A, B, '10:00', '11:00', id); leg.transport = { ...leg.transport, mode, ...extra }; return leg; };
+
+test('saved trips use the category of their result badge', () => {
+  for (const [mode, code, category] of [['HIGHSPEED_RAIL', 'ICE 1', 'HSR'], ['LONG_DISTANCE', 'IC 1', 'Intercity'],
+    ['NIGHT_RAIL', 'NJ 1', 'Night Train'], [undefined, 'RE 1', 'Express'], ['REGIONAL_RAIL', 'RB 1', 'Train'],
+    ['SUBWAY', 'U1', 'Train'], ['TRAM', '12', 'Train'], ['BUS', '91', 'Bus'], ['COACH', 'FLX', 'Bus'], ['FERRY', 'F1', 'Ferry']]) {
+    const [{ trip }] = convertRailJourney(journey([withMode(mode, { code })]));
+    assert.equal(trip.category, category, `${mode} ${code}`);
+  }
+  const [{ trip: tube }] = convertRailJourney(journey([withMode('SUBWAY', { code: 'U1' })]));
+  assert.equal(tube.main_category_id, 'main-city-rail');
+});
+
+test('buses route on roads, trains and city rail on railways, and ferries are not routed', () => {
+  assert.equal(legRouteMode(withMode('BUS')), 'road');
+  assert.equal(legRouteMode(withMode('COACH')), 'road');
+  assert.equal(legRouteMode(withMode('HIGHSPEED_RAIL')), 'train');
+  assert.equal(legRouteMode(withMode('SUBWAY')), 'train');
+  assert.equal(legRouteMode(train()), 'train');
+  assert.equal(legRouteMode(withMode('FERRY')), null);
+  assert.equal(legRouteMode(withMode('AIRPLANE')), null);
+});
+
+test('route requests use only the departure and arrival stations', () => {
+  const leg = train(A, B);
+  leg.stops = { stops: [{ station: C.station, geocoordinates: C.geocoordinates }] };
+  assert.deepEqual(legRouteRequest(leg), { mode: 'train', start: [52.525, 13.369], end: [53.553, 10.007] });
+  assert.equal(legRouteRequest({ ...leg, end: { ...leg.end, geocoordinates: undefined } }), null);
+});
+
+test('route files are generated for the requested legs only and a failed route is skipped', async () => {
+  const bus = withMode('BUS', {}, 'bus');
+  const ferry = withMode('FERRY', {}, 'ferry');
+  const kept = withMode('REGIONAL_RAIL', {}, 'kept');
+  const failing = withMode('REGIONAL_RAIL', {}, 'failing');
+  const result = journey([train(), bus, ferry, kept, failing]);
+  const calls = [];
+  const warn = console.warn; console.warn = () => {};
+  try {
+    const files = await generateRailRouteFiles(result, [train(), bus, ferry, failing].map(railLegKey), {
+      fetchRoute: async (mode, start, end, ...rest) => {
+        assert.equal(rest.length, 0);
+        calls.push(mode);
+        if (calls.length === 3) throw new Error('no route');
+        return { coordinates: [[start[1], start[0]], [end[1], end[0]]], distanceKm: 12.34, durationSeconds: 60 };
+      },
+      uploadFile: async file => {
+        assert.match(file.name, /\.geojson$/);
+        assert.equal(JSON.parse(await file.text()).features[0].geometry.coordinates[0][0], 13.369);
+        return { file_url: `/files/${file.name}`, file_name: file.name, stored_file_name: 'stored' };
+      },
+    });
+    assert.deepEqual(calls, ['train', 'road', 'train']);
+    assert.deepEqual(Object.keys(files), [railLegKey(train()), railLegKey(bus)]);
+    assert.equal(files[railLegKey(bus)].distance_km, 12.3);
+    assert.equal(files[railLegKey(bus)].kml_stored_file_name, 'stored');
+  } finally { console.warn = warn; }
+});
+
+test('saving a journey stores route files on new trips without moving their stations', () => {
+  const leg = train();
+  const input = { ...request(journey([leg])), routeFiles: { [railLegKey(leg)]: { kml_url: '/files/a.geojson', kml_file_name: 'a.geojson', kml_stored_file_name: 's', distance_km: 280.5 } } };
+  const { result } = prepareRailSave({}, input, user);
+  const [trip] = result.trips;
+  assert.equal(trip.kml_url, '/files/a.geojson'); assert.equal(trip.kml_file_name, 'a.geojson');
+  assert.equal(trip.distance_km, 280.5);
+  assert.equal(trip.departure_lat, 52.525);
+  assert.equal(result.journey.entries[0].schedule_key, tripScheduleKey(trip));
+  assert.throws(() => prepareRailSave({}, { ...input, routeFiles: [] }, user), /路線檔案/);
+  const [plain] = prepareRailSave({}, { ...input, routeFiles: { [railLegKey(leg)]: { kml_url: 7 } } }, user).result.trips;
+  assert.equal(plain.kml_url, undefined);
+});

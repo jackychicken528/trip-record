@@ -444,14 +444,14 @@ export default function Settings() {
               </div>
             </FormSection>
 
-            <FormSection title={t("列車搜尋預設車站")} description={t("開啟列車搜尋時自動填入的出發站及到達站，可留空。")}>
+            <FormSection title={t("交通搜尋預設車站")} description={t("開啟交通搜尋時自動填入的出發站及到達站，可留空。")}>
               <div className="rail-planner-page rail-settings-stations">
                 <StationField label="預設出發站" inputId="settings-rail-origin" selected={railDefaultOrigin} onSelect={setRailDefaultOrigin} />
                 <StationField label="預設到達站" inputId="settings-rail-destination" selected={railDefaultDestination} onSelect={setRailDefaultDestination} />
               </div>
             </FormSection>
 
-            <FormSection title={t("列車搜尋")} description={t("列車搜尋使用的時刻表來源及除錯選項。")}>
+            <FormSection title={t("交通搜尋")} description={t("交通搜尋使用的時刻表來源及除錯選項。")}>
               <div className="space-y-5">
                 <div className="space-y-2">
                   <Label htmlFor="rail-search-source">{t("時刻表來源")}</Label>
@@ -467,9 +467,9 @@ export default function Settings() {
                 <div className="flex items-center justify-between gap-4 border-t border-app-separator/25 pt-4">
                   <div>
                     <Label htmlFor="rail-debug-mode" className="text-[14px] text-app-fg">{t("除錯模式")}</Label>
-                    <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">{t("在列車搜尋顯示時刻表請求。")}</p>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">{t("在交通搜尋顯示時刻表請求。")}</p>
                   </div>
-                  <Switch id="rail-debug-mode" checked={railDebugMode} onCheckedChange={setRailDebugMode} aria-label={t("切換列車搜尋除錯模式")} />
+                  <Switch id="rail-debug-mode" checked={railDebugMode} onCheckedChange={setRailDebugMode} aria-label={t("切換交通搜尋除錯模式")} />
                 </div>
               </div>
             </FormSection>

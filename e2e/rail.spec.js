@@ -34,6 +34,14 @@ async function setup(page) {
   await page.request.post('/api/trip-record/TripSettings', { data: { transport_types: [
     { id: 'main-rail', name: '鐵路', icon: 'train', subtypes: [{ id: 'special-rapid', name: '特別快速', color: '#123456' }] },
   ] } });
+  // Saved trips get a rail route from BRouter (relay or public) or a road route from OSRM.
+  for (const pattern of ['**/api/trip-record/routing/rail/brouter**', 'https://brouter.de/**']) {
+    await page.route(pattern, route => route.fulfill({ json: { type: 'FeatureCollection', features: [{ type: 'Feature',
+      geometry: { type: 'LineString', coordinates: [[13.369, 52.525], [11.5, 53.1], [10.007, 53.553]] },
+      properties: { 'track-length': '289000', 'total-time': '6000' } }] } }));
+  }
+  await page.route('https://router.project-osrm.org/**', route => route.fulfill({ json: { code: 'Ok', routes: [{ distance: 290000, duration: 9000,
+    geometry: { type: 'LineString', coordinates: [[13.369, 52.525], [10.007, 53.553]] } }] } }));
   let timetableCalls = 0;
   await mockTransitous(page, async (route, url) => {
     timetableCalls++;
@@ -64,7 +72,7 @@ async function setup(page) {
     }) });
   });
   await page.goto('/rail');
-  await expect(page.getByRole('heading', { name: '列車搜尋', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '交通搜尋', exact: true })).toBeVisible();
   return { errors, calls: () => timetableCalls };
 }
 async function stations(page) {
@@ -106,6 +114,9 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     const original = (await (await page.request.get('/api/trip-record/Trip')).json())[0];
     expect(original.departure_station_id).toBe('A'); expect(original.departure_tz_offset).toBe(1);
     expect(original.category).toBe('Intercity'); expect(original.category_id).toBeNull();
+    expect(original.kml_url).toMatch(/\.geojson$/); expect(original.kml_file_name).toMatch(/^generated-train-route-/);
+    const routeFile = await (await page.request.get(original.kml_url)).json();
+    expect(routeFile.features[0].geometry.coordinates).toHaveLength(3);
     await page.getByRole('button', { name: '返回行程列表', exact: true }).click();
     await page.getByRole('button', { name: /Berlin.*Hamburg/ }).first().click();
     await page.getByRole('button', { name: '編輯', exact: true }).click();
@@ -165,7 +176,7 @@ test('legacy trains require station resolution and unavailable timetable request
     await page.route(pattern, route => (isPlan(route.request().url())
       ? route.fulfill({ status: 503, json: { error: '時刻表暫時無法使用' } }) : route.fallback()));
   }
-  await page.getByRole('button', { name: /搜尋列車/ }).click();
+  await page.getByRole('button', { name: /搜尋交通/ }).click();
   await expect(page.getByText('時刻表暫時無法使用')).toBeVisible();
   const saved = await (await page.request.get('/api/trip-record/Trip')).json();
   expect(saved).toHaveLength(1); expect(saved[0].trashed_at).toBeUndefined(); expect(errors).toEqual([]);
@@ -252,7 +263,7 @@ test('closing the popup aborts pending timetable searches and preserves the orig
   expect(errors).toEqual([]);
 });
 
-test('default stations from settings prefill the train search', async ({ page }) => {
+test('default stations from settings prefill the transport search', async ({ page }) => {
   const response = await page.request.post('/api/trip-record/auth/register', { data: { email: `${crypto.randomUUID()}@rail-ui.test`, password: 'test-password' } });
   expect(response.ok()).toBeTruthy();
   await mockTransitous(page, route => route.fulfill({ json: { itineraries: [] } }));

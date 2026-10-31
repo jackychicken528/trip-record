@@ -18,7 +18,7 @@ import {
 
 const NAV_ITEMS = [
   { to: '/', label: '行程', icon: Map, end: true },
-  { to: '/rail', label: '列車搜尋', icon: TrainFront },
+  { to: '/rail', label: '交通搜尋', icon: TrainFront },
   { to: '/dashboard', label: '統計', icon: BarChart3 },
   { to: '/settings', label: '設定', icon: Settings },
 ];

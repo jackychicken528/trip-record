@@ -5,6 +5,19 @@ import { findDuplicateTrips } from './importDuplicate.js';
 function fail(message, statusCode = 400) { throw Object.assign(new Error(message), { statusCode, status: statusCode }); }
 function version(record) { return record?.updated_date || record?.created_date || null; }
 
+const ROUTE_FILE_FIELDS = ['kml_url', 'kml_file_name', 'kml_stored_file_name'];
+
+// The route fields a new trip takes from a generated route file. A distance
+// already known from the timetable is kept.
+function routeFileFields(file, trip) {
+  if (!file || typeof file !== 'object' || typeof file.kml_url !== 'string' || !file.kml_url || file.kml_url.length > 2048) return {};
+  const fields = Object.fromEntries(ROUTE_FILE_FIELDS.filter(field => typeof file[field] === 'string')
+    .map(field => [field, file[field].slice(0, 2048)]));
+  const hasDistance = trip.distance_km !== undefined && trip.distance_km !== null && String(trip.distance_km).trim() !== '';
+  if (!hasDistance && Number.isFinite(file.distance_km) && file.distance_km > 0) fields.distance_km = file.distance_km;
+  return fields;
+}
+
 // Pure, shared transaction preparation. Backends commit all returned stores in
 // one transaction; validation never mutates the caller's previous snapshot.
 export function prepareRailSave(stores, request, user, { now = new Date().toISOString(), uuid = () => crypto.randomUUID() } = {}) {
@@ -20,6 +33,8 @@ export function prepareRailSave(stores, request, user, { now = new Date().toISOS
   if (!payload.origin?.id || !payload.destination?.id || !Array.isArray(payload.vias) || payload.vias.length > 12 || payload.vias.some(via => !via?.id)) fail(t("行程缺少有效的車站。"));
   if (typeof request.tripName !== 'string' || request.tripName.length > 80) fail(t("行程名稱最多為 80 字。"));
   if (!Array.isArray(expectedTrips)) fail(t("無效的行程版本。"));
+  const { routeFiles = {} } = request;
+  if (!routeFiles || typeof routeFiles !== 'object' || Array.isArray(routeFiles) || Object.keys(routeFiles).length > 160) fail(t("無效的路線檔案。"));
   const allTrips = stores.Trip || [];
   const owned = allTrips.filter(item => item.user_id === user.id);
   const previous = journeyId ? (stores.RailJourney || []).find(item => item.id === journeyId && item.user_id === user.id) : null;
@@ -54,6 +69,7 @@ export function prepareRailSave(stores, request, user, { now = new Date().toISOS
       trip = { ...Object.fromEntries(RAIL_TRIP_FIELDS.filter(field => entry.trip[field] !== undefined).map(field => [field, entry.trip[field]])),
         id: uuid(), trip_name: request.tripName.trim(), user_id: user.id, created_by: user.email,
         created_date: now, updated_date: now };
+      Object.assign(trip, routeFileFields(routeFiles[entry.legKey], trip));
     }
     Object.assign(trip, { rail_journey_id: id, rail_leg_key: entry.legKey });
     entries.push({ trip_id: trip.id, leg_index: entry.legIndex, leg_key: entry.legKey, schedule_key: tripScheduleKey(trip) });

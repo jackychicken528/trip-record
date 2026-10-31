@@ -62,8 +62,8 @@ export function convertRailJourney(journey, settings, overrides = {}) {
     const trip = parseEurailTripJson({ ...journey, legs: [leg] })[0];
     if (!trip) throw new Error(t("列車資料缺少有效的車站或日期時間。"));
     const modeCategory = MODE_CATEGORIES[leg.transport?.mode];
-    // Metro and tram keep the built-in city-rail types; other trains use their badge category.
-    const category = (modeCategory?.[0] === 'main-city-rail' ? modeCategory[1] : trainTripCategory(leg)) || modeCategory?.[1]
+    // The category follows the result badge (HSR, IC, NT, EXP, T, METRO, BUS, FERRY).
+    const category = trainTripCategory(leg) || modeCategory?.[1]
       || String(leg.transport?.type || '').trim() || String(leg.trainType || '').trim() || 'Train';
     const matchesCategory = value => String(value || '').trim().toLocaleLowerCase() === category.toLocaleLowerCase();
     const matchedMain = types.find(type => type.subtypes.some(subtype => matchesCategory(subtype.name)

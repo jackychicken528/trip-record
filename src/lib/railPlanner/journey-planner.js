@@ -1764,9 +1764,9 @@ const TRAIN_CATEGORIES = {
     'high-speed': { badge: 'HSR', tripCategory: 'HSR' },
     intercity: { badge: 'IC', tripCategory: 'Intercity' },
     night: { badge: 'NT', tripCategory: 'Night Train' },
-    'regional-express': { badge: 'EXP', tripCategory: 'Express Train' },
+    'regional-express': { badge: 'EXP', tripCategory: 'Express' },
     regional: { badge: 'T', tripCategory: 'Train' },
-    'city-transit': { badge: 'METRO' },
+    'city-transit': { badge: 'METRO', tripCategory: 'Train' },
     bus: { badge: 'BUS', tripCategory: 'Bus' },
     ferry: { badge: 'FERRY', tripCategory: 'Ferry' },
 };

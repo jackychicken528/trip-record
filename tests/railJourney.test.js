@@ -58,14 +58,14 @@ test('conversion ignores transfer/check-in rows, handles missing IDs and resolve
 
 test('conversion saves each train under its badge category instead of selecting the first configured subtype', () => {
   const settings = { transport_types: [{ id: 'rail', name: '鐵路', icon: 'train', subtypes: [
-    { id: 'special', name: '特別快速' }, { id: 'express', name: 'Express Train' },
+    { id: 'special', name: '特別快速' }, { id: 'express', name: 'Express' },
   ] }] };
-  for (const [type, code, category] of [['Intercity', 'IC 1', 'Intercity'], ['Regional Express', 'RE 1', 'Express Train'],
+  for (const [type, code, category] of [['Intercity', 'IC 1', 'Intercity'], ['Regional Express', 'RE 1', 'Express'],
     ['Nightjet', 'NJ 1', 'Night Train'], ['Regionalbahn', 'RB 1', 'Train'], ['ICE', 'ICE 1', 'HSR']]) {
     const leg = train(); leg.transport = { ...leg.transport, type, code };
     const [{ trip }] = convertRailJourney(journey([leg]), settings);
     assert.equal(trip.category, category);
-    assert.equal(trip.category_id, category === 'Express Train' ? 'express' : null);
+    assert.equal(trip.category_id, category === 'Express' ? 'express' : null);
   }
   const leg = train(); leg.transport = { ...leg.transport, type: ' ', code: '' }; leg.trainType = 'HIGH_SPEED';
   const [{ trip }] = convertRailJourney(journey([leg]));

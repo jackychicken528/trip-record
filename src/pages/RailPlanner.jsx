@@ -579,7 +579,7 @@ export default function RailPlanner() {
     }
 
     return (<div className="app-page rail-planner-page site-shell" id="rail-top">
-      <div className="rail-page-header"><PageHeader title={t("列車搜尋")} subtitle={t("搜尋歐洲列車、收藏常用路線，並直接加入你的行程。")} backTo="/" /></div>
+      <div className="rail-page-header"><PageHeader title={t("交通搜尋")} subtitle={t("搜尋列車、巴士等交通班次，收藏常用路線，並直接加入你的行程。")} backTo="/" /></div>
       <section className="rail-favorites" aria-label={t("常用路線")}>
         <div className="rail-favorites-heading"><h2>{t("常用路線")}</h2><button type="button" onClick={saveFavorite} disabled={!origin || !destination || favoriteBusy || storageLoading}>{t("☆ 儲存目前路線")}</button></div>
         {favorites.length ? <div className="rail-favorite-list">{favorites.map(favorite => <div className="rail-favorite" key={favorite.id}>
@@ -587,7 +587,7 @@ export default function RailPlanner() {
             {stationName(favorite.origin.station)} → {stationName(favorite.destination.station)}
             {favorite.vias.length > 0 && <small>{t("經")} {viaRouteLabel(favorite.vias)}</small>}
           </button><button type="button" onClick={() => removeFavorite(favorite)} disabled={favoriteBusy} aria-label={t("移除常用路線 {0} 至 {1}", { 0: favorite.origin.station, 1: favorite.destination.station })}>×</button>
-        </div>)}</div> : <p>{t("選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會立即搜尋列車。")}</p>}
+        </div>)}</div> : <p>{t("選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會立即搜尋。")}</p>}
       </section>
       <section className="rail-favorites rail-history" aria-label={t("最近搜尋")}>
         <div className="rail-favorites-heading"><h2>{t("最近搜尋")}</h2></div>
@@ -627,14 +627,14 @@ export default function RailPlanner() {
               <button className={arrivalMode ? 'active' : ''} type="button" onClick={() => chooseArrivalMode(true)}>{t("此時間前到達")}</button>
             </div>
           </div>
-          <button className="search-button" type="submit" disabled={loading || storageLoading}>{loading ? 'Searching…' : <>{t("搜尋列車")} <span aria-hidden="true">→</span></>}</button>
+          <button className="search-button" type="submit" disabled={loading || storageLoading}>{loading ? 'Searching…' : <>{t("搜尋交通")} <span aria-hidden="true">→</span></>}</button>
         </div>
         {loading && (<div className="search-progress" role="status" aria-live="polite">
             <div className="search-progress-meta">
               <span>{t(searchProgressLabel)}</span>
               <strong>{searchProgress}%</strong>
             </div>
-            <div className="search-progress-track" role="progressbar" aria-label={t("列車搜尋進度")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={searchProgress}>
+            <div className="search-progress-track" role="progressbar" aria-label={t("交通搜尋進度")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={searchProgress}>
               <span style={{ width: `${searchProgress}%` }}/>
             </div>
           </div>)}
@@ -723,7 +723,7 @@ export default function RailPlanner() {
                     </div>))}
                   <div className="routing-controls motis-options">
                     <label className="number-setting"><span><strong>{t("額外轉乘時間")}</strong><small>{t("每次轉乘另加預留")}</small></span><span className="number-input"><input type="number" min="0" max="60" value={routingOptions.additionalTransferTime} onChange={(event) => updateRoutingOption('additionalTransferTime', Number(event.target.value))}/><em>{t("分鐘")}</em></span></label>
-                    <div className="number-setting"><span><strong>{t("轉乘速度")}</strong><small>{t("按車站轉乘時間放大")}</small></span><span className="transit-mode-presets" role="group" aria-label={t("轉乘速度")}>{TRANSFER_PACE_OPTIONS.map((option) => (<button type="button" key={option.id} onClick={() => updateRoutingOption('transferTimeFactor', option.factor)} aria-pressed={routingOptions.transferTimeFactor === option.factor}>{t(option.label)} {option.factor}×</button>))}</span></div>
+                    <div className="number-setting"><span><strong>{t("轉乘速度")}</strong><small>{t("按車站轉乘時間放大")}</small></span><span className="transit-mode-presets" role="group" aria-label={t("轉乘速度")}>{TRANSFER_PACE_OPTIONS.map((option) => (<button type="button" key={option.id} onClick={() => updateRoutingOption('transferTimeFactor', option.factor)} aria-pressed={routingOptions.transferTimeFactor === option.factor}>{t(option.label)}</button>))}</span></div>
                     <label className="switch-setting"><span><strong>{t("避開強制訂位列車")}</strong><small>{t("只使用無需訂位的班次")}</small></span><input type="checkbox" checked={routingOptions.noCompulsoryReservation} onChange={(event) => updateRoutingOption('noCompulsoryReservation', event.target.checked)}/><i aria-hidden="true"/></label>
                     <label className="switch-setting"><span><strong>{t("無障礙路線")}</strong><small>{t("轉乘步行路線適合輪椅")}</small></span><input type="checkbox" checked={routingOptions.wheelchair} onChange={(event) => updateRoutingOption('wheelchair', event.target.checked)}/><i aria-hidden="true"/></label>
                     <label className="switch-setting"><span><strong>{t("攜帶單車")}</strong><small>{t("只使用可攜帶單車的班次")}</small></span><input type="checkbox" checked={routingOptions.requireBikeTransport} onChange={(event) => updateRoutingOption('requireBikeTransport', event.target.checked)}/><i aria-hidden="true"/></label>
@@ -794,7 +794,7 @@ export default function RailPlanner() {
           </div>) : !error && (<div className="empty-results">
             <span className="empty-route" aria-hidden="true"><i /><i /><i /></span>
             <strong>{t("下一段鐵路旅程，從這裡開始。")}</strong>
-            <p>{t("選擇車站、日期與時間，即可搜尋列車。")}</p>
+            <p>{t("選擇車站、日期與時間，即可搜尋交通班次。")}</p>
           </div>)}
       </section>
 

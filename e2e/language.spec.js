@@ -61,7 +61,7 @@ for (const width of [1440, 390]) {
     await page.locator('button[form="trip-editor"]').click();
     await expect(page.getByText('Enter a date', { exact: true })).toBeVisible();
     await page.goto('/rail');
-    await expect(page.getByRole('heading', { name: 'Train search', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Transport search', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Departure station', exact: true })).toBeVisible();
     await page.goto('/dashboard');
     await expect(page.getByRole('heading', { name: 'Travel passport', exact: true })).toBeVisible();
@@ -94,7 +94,7 @@ test('saved account language loads on a new device and storage events update the
 test('English interface covers empty pages, dialogs and offline page', async ({ page }) => {
   await register(page, { language: 'en' });
   const chineseText = () => page.locator('body').innerText().then(text => text.match(/[\p{Script=Han}]+/gu) || []);
-  for (const [route, heading] of [['/settings', 'Settings'], ['/', 'My trips'], ['/rail', 'Train search'], ['/dashboard', 'Travel passport'], ['/missing-page', 'Page not found']]) {
+  for (const [route, heading] of [['/settings', 'Settings'], ['/', 'My trips'], ['/rail', 'Transport search'], ['/dashboard', 'Travel passport'], ['/missing-page', 'Page not found']]) {
     await page.goto(route);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();

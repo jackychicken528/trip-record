@@ -6,6 +6,7 @@ import ResponsiveTaskSurface from '../design/ResponsiveTaskSurface';
 import { Button as LegacyButton } from '../ui/button';
 import { convertRailJourney, tripScheduleKey } from '../../lib/railJourney.js';
 import { findDuplicateTrips } from '../../lib/importDuplicate.js';
+import { generateRailRouteFiles } from '../../lib/railTripRoutes.js';
 import { eurailOnlyOption } from '../../lib/railPlanner/workflow.js';
 import { JourneyCard } from './JourneyCard';
 
@@ -17,6 +18,7 @@ export default function RailSaveDialog({ payload, context, trips, settings, onCl
   const [overrides, setOverrides] = useState({});
   const [allowDuplicates, setAllowDuplicates] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [routing, setRouting] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -29,22 +31,28 @@ export default function RailSaveDialog({ payload, context, trips, settings, onCl
   const originals = context?.originalTrips || [];
   const originalIds = new Set(originals.map(trip => trip.id));
   const duplicateCount = findDuplicateTrips(preview.entries.map(entry => entry.trip), trips.filter(trip => !trip.trashed_at && !originalIds.has(trip.id))).duplicates.length;
-  const retained = preview.entries.filter(entry => context?.record?.entries.some(previous => previous.leg_key === entry.legKey && previous.schedule_key === tripScheduleKey(entry.trip))).length;
+  const isRetained = entry => context?.record?.entries.some(previous => previous.leg_key === entry.legKey && previous.schedule_key === tripScheduleKey(entry.trip));
+  const retained = preview.entries.filter(isRetained).length;
   const issues = preview.entries.flatMap(entry => entry.issues);
   const groupNames = [...new Set(trips.filter(trip => !trip.trashed_at && !trip._shared).map(trip => trip.trip_name).filter(Boolean))];
 
   const save = async () => {
+    setLocked(true);
+    setSaving(true);
+    setError('');
     if (!requestRef.current) {
+      // New trips are saved with a road or rail route; retained trips keep their own route file.
+      setRouting(true);
+      const routeFiles = await generateRailRouteFiles(payload.journey, preview.entries.filter(entry => !isRetained(entry)).map(entry => entry.legKey), {
+        uploadFile: file => db.integrations.Core.UploadFile({ file }),
+      }).finally(() => setRouting(false));
       requestRef.current = {
-        operationId: crypto.randomUUID(), payload, tripName: title, timezoneOverrides: overrides, allowDuplicates,
+        operationId: crypto.randomUUID(), payload, tripName: title, timezoneOverrides: overrides, allowDuplicates, routeFiles,
         ...(context?.record ? { journeyId: context.record.id, expectedJourneyVersion: context.record.updated_date } : {}),
         ...(context?.replaceTripId ? { replaceTripId: context.replaceTripId } : {}),
         expectedTrips: originals.map(trip => ({ id: trip.id, version: trip.updated_date || trip.created_date })),
       };
     }
-    setLocked(true);
-    setSaving(true);
-    setError('');
     try {
       const result = await db.railJourneys.save(requestRef.current);
       onSaved(result);
@@ -64,7 +72,7 @@ export default function RailSaveDialog({ payload, context, trips, settings, onCl
         <Button variant="outline" onClick={onClose} disabled={saving}>{t("取消")}</Button>
         {conflict ? <Button onClick={onReload}>{t("重新載入行程")}</Button> : <Button onClick={save}
           disabled={saving || !preview.entries.length || Boolean(preview.error) || issues.length > 0 || (duplicateCount > 0 && !allowDuplicates)}>
-          {saving ? t("儲存中…") : locked ? t("重試相同儲存操作") : context ? t("套用變更") : t("加入行程")}
+          {routing ? t("產生路線中…") : saving ? t("儲存中…") : locked ? t("重試相同儲存操作") : context ? t("套用變更") : t("加入行程")}
         </Button>}
       </div>}
     >
