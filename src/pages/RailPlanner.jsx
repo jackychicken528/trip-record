@@ -17,7 +17,7 @@ import { JourneyCard, JourneyOverview } from '../components/rail/JourneyCard';
 import { TrainPickerModal } from '../components/rail/JourneyRows';
 import { StationField } from '../components/rail/StationField';
 import { historySearchDate, searchHistoryEntry, validSearchHistory, withSearchHistoryEntry, withoutSearchHistoryEntry } from '../lib/railPlanner/searchHistory.js';
-import { DEFAULT_ROUTING_OPTIONS, DEFAULT_TRANSIT_MODE_IDS, TRANSIT_MODE_OPTIONS, TRANSIT_MODE_PRESETS, TRANSITOUS_SOURCES_URL, normalizedRoutingOptions, normalizedTransitModeIds } from '../lib/railPlanner/transitous.js';
+import { DEFAULT_ROUTING_OPTIONS, DEFAULT_TRANSIT_MODE_IDS, TRANSFER_PACE_OPTIONS, TRANSIT_MODE_OPTIONS, TRANSIT_MODE_PRESETS, TRANSITOUS_SOURCES_URL, normalizedRoutingOptions, normalizedTransitModeIds } from '../lib/railPlanner/transitous.js';
 import { enrichJourneysWithEurail, journeyNeedsEurailCheck } from '../lib/railPlanner/eurailEnrichment.js';
 const MODE_GROUPS = [
     { id: 'rail', label: '鐵路' },
@@ -723,7 +723,7 @@ export default function RailPlanner() {
                     </div>))}
                   <div className="routing-controls motis-options">
                     <label className="number-setting"><span><strong>{t("額外轉乘時間")}</strong><small>{t("每次轉乘另加預留")}</small></span><span className="number-input"><input type="number" min="0" max="60" value={routingOptions.additionalTransferTime} onChange={(event) => updateRoutingOption('additionalTransferTime', Number(event.target.value))}/><em>{t("分鐘")}</em></span></label>
-                    <label className="number-setting"><span><strong>{t("轉乘時間倍數")}</strong><small>{t("按車站轉乘時間放大")}</small></span><span className="number-input"><input type="number" min="1" max="3" step="0.25" value={routingOptions.transferTimeFactor} onChange={(event) => updateRoutingOption('transferTimeFactor', Number(event.target.value))}/><em>×</em></span></label>
+                    <div className="number-setting"><span><strong>{t("轉乘速度")}</strong><small>{t("按車站轉乘時間放大")}</small></span><span className="transit-mode-presets" role="group" aria-label={t("轉乘速度")}>{TRANSFER_PACE_OPTIONS.map((option) => (<button type="button" key={option.id} onClick={() => updateRoutingOption('transferTimeFactor', option.factor)} aria-pressed={routingOptions.transferTimeFactor === option.factor}>{t(option.label)} {option.factor}×</button>))}</span></div>
                     <label className="switch-setting"><span><strong>{t("避開強制訂位列車")}</strong><small>{t("只使用無需訂位的班次")}</small></span><input type="checkbox" checked={routingOptions.noCompulsoryReservation} onChange={(event) => updateRoutingOption('noCompulsoryReservation', event.target.checked)}/><i aria-hidden="true"/></label>
                     <label className="switch-setting"><span><strong>{t("無障礙路線")}</strong><small>{t("轉乘步行路線適合輪椅")}</small></span><input type="checkbox" checked={routingOptions.wheelchair} onChange={(event) => updateRoutingOption('wheelchair', event.target.checked)}/><i aria-hidden="true"/></label>
                     <label className="switch-setting"><span><strong>{t("攜帶單車")}</strong><small>{t("只使用可攜帶單車的班次")}</small></span><input type="checkbox" checked={routingOptions.requireBikeTransport} onChange={(event) => updateRoutingOption('requireBikeTransport', event.target.checked)}/><i aria-hidden="true"/></label>

@@ -33,12 +33,19 @@ export const TRANSIT_MODE_PRESETS = [
     { id: 'rail-city', label: '鐵路＋市內交通', modes: [...RAIL_MODE_IDS, 'subway', 'tram', 'bus'] },
     { id: 'all', label: '全部', modes: TRANSIT_MODE_OPTIONS.map((option) => option.id) },
 ];
+// Transitous gives most stations a 2–3 min transfer; 4× lands near real changes at large London stations.
+export const TRANSFER_PACE_OPTIONS = [
+    { id: 'fast', label: '快', factor: 2 },
+    { id: 'normal', label: '標準', factor: 4 },
+    { id: 'slow', label: '慢', factor: 6 },
+];
+export const DEFAULT_TRANSFER_TIME_FACTOR = 4;
 export const DEFAULT_ROUTING_OPTIONS = {
     wheelchair: false,
     requireBikeTransport: false,
     noCompulsoryReservation: false,
     additionalTransferTime: 0,
-    transferTimeFactor: 1,
+    transferTimeFactor: DEFAULT_TRANSFER_TIME_FACTOR,
 };
 
 export function normalizedTransitModeIds(ids) {
@@ -61,7 +68,7 @@ export function normalizedRoutingOptions(options) {
         noCompulsoryReservation: Boolean(options?.noCompulsoryReservation),
         additionalTransferTime: Number.isFinite(additional) ? Math.min(60, Math.max(0, Math.round(additional))) : 0,
         // MOTIS multiplies each station's own transfer time by this factor.
-        transferTimeFactor: Number.isFinite(factor) ? Math.min(3, Math.max(1, Math.round(factor * 100) / 100)) : 1,
+        transferTimeFactor: TRANSFER_PACE_OPTIONS.some((option) => option.factor === factor) ? factor : DEFAULT_TRANSFER_TIME_FACTOR,
     };
 }
 
@@ -579,8 +586,7 @@ export function transitousPlanParams({ from, to, time, arrival, tripCount, minCh
         params.maxTransfers = String(Math.max(0, Math.round(maxChange)));
     if (options.additionalTransferTime > 0)
         params.additionalTransferTime = String(options.additionalTransferTime);
-    if (options.transferTimeFactor > 1)
-        params.transferTimeFactor = String(options.transferTimeFactor);
+    params.transferTimeFactor = String(options.transferTimeFactor);
     if (options.wheelchair)
         params.pedestrianProfile = 'WHEELCHAIR';
     if (options.requireBikeTransport)

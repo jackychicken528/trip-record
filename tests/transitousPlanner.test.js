@@ -120,7 +120,7 @@ test('mode choices map to MOTIS transit modes and geocoder duplicates merge', ()
   assert.deepEqual(normalizedTransitModeIds(['bus', 'unknown', 'regional']), ['regional', 'bus']);
   assert.equal(transitModesParam(['highspeed', 'cable']), 'HIGHSPEED_RAIL,FUNICULAR,AERIAL_LIFT');
   assert.equal(transitModesParam(undefined), 'HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN,SUBWAY,TRAM');
-  assert.deepEqual([0.5, 1.234, 9, 'x', undefined].map(factor => normalizedRoutingOptions({ transferTimeFactor: factor }).transferTimeFactor), [1, 1.23, 3, 1, 1]);
+  assert.deepEqual([2, 4, 6, 1, 1.5, 'x', undefined].map(factor => normalizedRoutingOptions({ transferTimeFactor: factor }).transferTimeFactor), [2, 4, 6, 4, 4, 4, 4]);
   const stations = transitousStationsFromMatches([
     { type: 'STOP', id: 'gb_pad', name: 'London Paddington', lat: 51.5154, lon: -0.1755, country: 'GB', tz: 'Europe/London', modes: ['LONG_DISTANCE'] },
     { type: 'STOP', id: 'gb_pad2', name: 'London Paddington', lat: 51.5160, lon: -0.1760, country: 'GB', modes: ['SUBWAY'] },
@@ -147,7 +147,7 @@ test('Transitous is the default timetable source and receives local times, modes
   ] }));
   const results = await fetchNativeTimetable({ origin: A, destination: paris, vias: [], timestamp: `${DAY}T09:00`, arrival: false,
     minChangeTime: 4, maxChange: 1, tripsNumber: 1, transitModes: ['highspeed', 'bus'],
-    routingOptions: { wheelchair: true, noCompulsoryReservation: true, additionalTransferTime: 5, transferTimeFactor: 1.5 } });
+    routingOptions: { wheelchair: true, noCompulsoryReservation: true, additionalTransferTime: 5, transferTimeFactor: 6 } });
   const params = calls[0].url.searchParams;
   assert.equal(calls[0].url.origin + calls[0].url.pathname, 'https://api.transitous.org/api/v5/plan');
   assert.equal(params.get('fromPlace'), '52.525,13.369');
@@ -155,11 +155,12 @@ test('Transitous is the default timetable source and receives local times, modes
   assert.equal(params.get('time'), '2026-11-02T08:00:00.000Z');
   assert.equal(params.get('arriveBy'), 'false');
   assert.equal(params.get('transitModes'), 'HIGHSPEED_RAIL,BUS');
-  assert.deepEqual([params.get('minTransferTime'), params.get('maxTransfers'), params.get('additionalTransferTime'), params.get('transferTimeFactor')], ['4', '1', '5', '1.5']);
+  assert.deepEqual([params.get('minTransferTime'), params.get('maxTransfers'), params.get('additionalTransferTime'), params.get('transferTimeFactor')], ['4', '1', '5', '6']);
   assert.deepEqual([params.get('pedestrianProfile'), params.get('noCompulsoryReservation'), params.has('requireBikeTransport')], ['WHEELCHAIR', 'true', false]);
   assert.deepEqual(results.map(result => result.departure), ['2026-11-02T09:30:00.000Z']);
   const earlier = await fetchNativeTimetable({ origin: A, destination: paris, vias: [], timestamp: `${DAY}T12:30`, arrival: true, minChangeTime: 0, tripsNumber: 2 });
   assert.equal(calls[1].url.searchParams.get('time'), '2026-11-02T11:30:00.000Z');
+  assert.equal(calls[1].url.searchParams.get('transferTimeFactor'), '4');
   assert.deepEqual(earlier.map(result => result.arrival), ['2026-11-02T11:00:00.000Z', '2026-11-02T12:00:00.000Z']);
 });
 

@@ -4924,9 +4924,21 @@ export default {
     "en": "Added to every transfer",
     "ja": "乗り換えごとに追加"
   },
-  "轉乘時間倍數": {
-    "en": "Transfer time multiplier",
-    "ja": "乗り換え時間の倍率"
+  "轉乘速度": {
+    "en": "Transfer pace",
+    "ja": "乗り換えの速さ"
+  },
+  "快": {
+    "en": "Fast",
+    "ja": "速い"
+  },
+  "標準": {
+    "en": "Normal",
+    "ja": "標準"
+  },
+  "慢": {
+    "en": "Slow",
+    "ja": "ゆっくり"
   },
   "按車站轉乘時間放大": {
     "en": "Scales each station's own transfer time",
