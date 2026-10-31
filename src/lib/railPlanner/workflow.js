@@ -1,11 +1,39 @@
 import { t } from '../i18n.js';
 import { FARRINGDON, MAX_TIMETABLE_BACKFILL_PAGES, } from './constants.js';
-import { adjacentPublicTransport, alternativeReadyDeadline, anchorContextStart, approachTransferBefore, approachTransferMinutes, closeTransferEstimate, compactRouteVias, composeJourneys, deduplicateIdenticalJourneys, fetchJourneySet, findMatchingJourney, findMatchingJourneys, initialEurostarNeedsFarringdonFeeder, insertAutomaticLondonHub, isEurostar, journeyDebugSources, journeyFromLegs, journeyHasRailEdgeAtStation, journeyHasOutOfPassService, journeyScheduleKey, journeyVisitsStationsInOrder, journeysWithoutDebugLineage, londonOptimizationForJourney, londonPublicTransfers, nextJourneySearchBoundary, normalizedSeedTripCount, prepareCloseStationJourneySet, prepareEurostarJourneySet, rebuildInitialEurostarViaFarringdon, retimePublicTransportBlock, routeViasBetween, sameStationLocation, shiftWallClock, stPancrasEurostarIndex, stationFromPoint, stationName, timedApproachTransfer, timeOnly, toApiTimestamp, trainLegs, trainName, wallClockMinutes, withConfiguredEurostarCheckIn, } from './journey-planner.js';
+import { adjacentPublicTransport, alternativeReadyDeadline, anchorContextStart, approachTransferBefore, approachTransferMinutes, closeTransferEstimate, compactRouteVias, composeJourneys, deduplicateIdenticalJourneys, fetchJourneySet, findMatchingJourney, findMatchingJourneys, initialEurostarNeedsFarringdonFeeder, insertAutomaticLondonHub, isEurostar, journeyDebugSources, journeyFromLegs, journeyHasRailEdgeAtStation, journeyHasOutOfPassService, journeyScheduleKey, journeyVisitsStationsInOrder, journeysWithoutDebugLineage, londonOptimizationForJourney, londonPublicTransfers, nextJourneySearchBoundary, normalizedSeedTripCount, prepareCloseStationJourneySet, prepareEurostarJourneySet, rebuildInitialEurostarViaFarringdon, retimePublicTransportBlock, retimeSelfTransfers, routeViasBetween, sameStationLocation, selfTransferSections, shiftWallClock, stPancrasEurostarIndex, stationFromPoint, stationName, timedApproachTransfer, timeOnly, toApiTimestamp, trainLegs, trainName, wallClockMinutes, withConfiguredEurostarCheckIn, } from './journey-planner.js';
 
+// Timetable source and Transitous mode/routing preferences travel with every
+// query built from a search, including later train adjustments.
+export function routeSearchOptions(search) {
+    return {
+        source: search?.source === 'eurail' ? 'eurail' : 'transitous',
+        transitModes: search?.transitModes,
+        routingOptions: search?.routingOptions,
+    };
+}
+
+// Transitous routes London transfers and station walks itself and has no
+// pass data, so the London, close-station and pass options apply to Eurail only.
+export function eurailOnlyOption(search, enabled) {
+    return routeSearchOptions(search).source === 'eurail' && Boolean(enabled);
+}
+
+// Journeys saved before Transitous have no source setting and came from Eurail.
+export function savedJourneySource(settings, journey) {
+    if (settings?.source === 'eurail' || settings?.source === 'transitous')
+        return settings.source;
+    return journey?._source === 'transitous' ? 'transitous' : 'eurail';
+}
+
+// The bar runs 8–SEED_STAGE_START% for the seed search, then across seeds to 98%.
+const SEED_STAGE_START = 20;
 
 export async function executeRailSearch(snapshot, options, context) {
     let controller;
-    const { abortRef, debugMode, debugRequestIdRef, londonOptimization, closeStations, eurostarMinutes } = context;
+    const { abortRef, debugMode, debugRequestIdRef, eurostarMinutes } = context;
+    const londonOptimization = eurailOnlyOption(snapshot, context.londonOptimization);
+    const closeStations = eurailOnlyOption(snapshot, context.closeStations);
+    const excludeOutOfPass = eurailOnlyOption(snapshot, snapshot.excludeOutOfPass);
     const setEditingJourney = (...args) => { if (!controller || (!controller.signal.aborted && abortRef.current === controller))
         context.setEditingJourney?.(...args); };
     const setOriginalEditingJourney = (...args) => { if (!controller || (!controller.signal.aborted && abortRef.current === controller))
@@ -150,6 +178,7 @@ export async function executeRailSearch(snapshot, options, context) {
             ? `Load the ${searchArrival ? 'earlier' : 'later'} timetable page requested by the user.`
             : 'Run the initial timetable search for the requested route.';
         const baseQuery = {
+            ...routeSearchOptions(snapshot),
             origin: snapshot.origin,
             destination: snapshot.destination,
             vias: baseVias,
@@ -183,8 +212,11 @@ export async function executeRailSearch(snapshot, options, context) {
         };
         setSearchProgress(9);
         setSearchProgressLabel(t("正在搜尋最多 {0} 條初始路線…", { 0: requestedSeedCount }));
+        // Via routes are searched segment by segment; move the bar with them.
+        const seedFetchProgress = (done, total) => setSearchProgress(Math.round(9 + ((done / total) * (SEED_STAGE_START - 9))));
         const seedCandidates = await fetchJourneySet({
             ...baseQuery,
+            onSegment: seedFetchProgress,
             tripsNumber: requestedSeedCount,
             reason: `${baseReason} Fetch up to ${requestedSeedCount} seed trips in one timetable request.`,
         });
@@ -208,7 +240,7 @@ export async function executeRailSearch(snapshot, options, context) {
                 const progressIndex = Math.min(seedNumber - 1, requestedSeedCount - 1);
                 const progressForStage = (stage) => seedPageNumber > 0
                     ? 98
-                    : Math.min(98, Math.round(8 + (((progressIndex + stage) / requestedSeedCount) * 90)));
+                    : Math.min(98, Math.round(SEED_STAGE_START + (((progressIndex + stage) / requestedSeedCount) * (98 - SEED_STAGE_START))));
                 const seedJourney = seedJourneys[seedIndex];
                 const seedEdge = searchArrival ? seedJourney.arrival : seedJourney.departure;
                 const seedFallsOutsideBoundary = searchArrival
@@ -222,6 +254,12 @@ export async function executeRailSearch(snapshot, options, context) {
                     tripsNumber: 1,
                     reason: `${baseReason} Optimize ${seedDescription}.`,
                 };
+                // Transitous seeds reach a Eurostar just in time, so its check-in
+                // feeder may leave before the raw seed; it only has to leave
+                // after the requested time.
+                const eurostarQuery = baseQuery.source === 'eurail' || searchArrival
+                    ? seedQuery
+                    : { ...seedQuery, timestamp: initialTimestamp };
                 debug?.assess([seedJourney], 'needs-optimization', seedPageNumber > 0
                     ? `Selected as backfill seed trip ${seedIndex + 1} of ${seedJourneys.length} from follow-up enquiry ${seedPageNumber}.`
                     : `Selected as batched seed trip ${seedIndex + 1} of ${seedJourneys.length}.`);
@@ -241,7 +279,7 @@ export async function executeRailSearch(snapshot, options, context) {
                     const outboundStPancrasEurostar = seedJourney.legs[stPancrasEurostarIndex(seedJourney)];
                     const initialEurostarNeedsFeeder = initialEurostarNeedsFarringdonFeeder(seedJourney, snapshot.origin);
                     let eurostarPrepared = false;
-                    const includeJourney = (journey) => (!snapshot.excludeOutOfPass || !journeyHasOutOfPassService(journey));
+                    const includeJourney = (journey) => (!excludeOutOfPass || !journeyHasOutOfPassService(journey));
                     const selectedLondonOptimization = !outboundStPancrasEurostar && londonOptimization
                         ? londonOptimizationForJourney(seedJourney)
                         : null;
@@ -258,7 +296,7 @@ export async function executeRailSearch(snapshot, options, context) {
                         try {
                             lockedResult = await rebuildInitialEurostarViaFarringdon({
                                 journey: seedJourney,
-                                query: seedQuery,
+                                query: eurostarQuery,
                                 requestedVias: baseVias,
                                 eurostarMinutes,
                                 addFarringdon: !routeAlreadyUsesFarringdon,
@@ -340,7 +378,7 @@ export async function executeRailSearch(snapshot, options, context) {
                                 : `Retained the original one-trip Eurail seed because no feasible ${londonHubName} chain was returned.`);
                         }
                     }
-                    if (snapshot.excludeOutOfPass) {
+                    if (excludeOutOfPass) {
                         const eligibleJourneys = nextJourneys.filter(includeJourney);
                         debug?.assess(nextJourneys.filter((journey) => !eligibleJourneys.includes(journey)), 'rejected', 'Rejected because this seed trip contains a service outside the Eurail Pass network.');
                         nextJourneys = eligibleJourneys;
@@ -351,7 +389,7 @@ export async function executeRailSearch(snapshot, options, context) {
                         const journeysBeforeEurostarPreparation = nextJourneys;
                         nextJourneys = await prepareEurostarJourneySet({
                             query: {
-                                ...seedQuery,
+                                ...eurostarQuery,
                                 vias: activeVias,
                                 reason: `Lock the initial Eurostar timing for ${seedDescription}.`,
                             },
@@ -391,7 +429,7 @@ export async function executeRailSearch(snapshot, options, context) {
                         const journeysBeforeEurostarPreparation = nextJourneys;
                         nextJourneys = await prepareEurostarJourneySet({
                             query: {
-                                ...seedQuery,
+                                ...eurostarQuery,
                                 vias: activeVias,
                                 reason: `Validate Eurostar timing for ${seedDescription}.`,
                             },
@@ -457,7 +495,9 @@ export async function executeRailSearch(snapshot, options, context) {
             seedJourneys = selectSeedJourneys(additionalSeedCandidates, nextSeedPageTimestamp);
             seedPageTimestamp = nextSeedPageTimestamp;
         }
-        const orderedCompleted = [...completedJourneys]
+        const orderedCompleted = completedJourneys
+            .map((journey) => retimeSelfTransfers(journey, snapshot.minChangeTime))
+            .filter(Boolean)
             .sort((a, b) => (searchArrival ? a.arrival.localeCompare(b.arrival) : a.departure.localeCompare(b.departure)));
         const finalDeduplication = deduplicateIdenticalJourneys(orderedCompleted);
         debug?.assess(finalDeduplication.duplicates, 'rejected', 'Rejected before display because every itinerary detail matches an earlier final trip.');
@@ -469,6 +509,7 @@ export async function executeRailSearch(snapshot, options, context) {
         setSortMode(searchArrival ? 'arrival' : 'departure');
         setLastSearch({
             ...snapshot,
+            excludeOutOfPass,
             seedTripCount: requestedSeedCount,
             vias: snapshotActiveVias,
             requestedVias: baseVias,
@@ -537,10 +578,11 @@ export async function loadRailAlternatives(journey, trainIndex, context) {
         error: '',
     });
     const minConnection = Math.max(0, lastSearch.minChangeTime);
-    const passEligible = (candidate) => (!lastSearch.excludeOutOfPass || !journeyHasOutOfPassService(candidate));
+    const passEligible = (candidate) => (!eurailOnlyOption(lastSearch, lastSearch.excludeOutOfPass) || !journeyHasOutOfPassService(candidate));
     try {
         const anchorVias = routeViasBetween(journey, journey._activeVias ?? lastSearch.vias, trainIndex - 0.01, trainIndex + 0.5, anchorOrigin.id, anchorDestination.id);
         const findAlternatives = (direction) => findMatchingJourneys({
+            ...routeSearchOptions(lastSearch),
             origin: anchorOrigin,
             destination: anchorDestination,
             vias: [],
@@ -596,7 +638,8 @@ export async function loadRailAlternatives(journey, trainIndex, context) {
 
 export async function adjustRailTrain(journey, trainIndex, alternative, direction, editedTime, context) {
     let controller;
-    const { eurostarMinutes, closeStations, lastSearch, abortRef } = context;
+    const { eurostarMinutes, lastSearch, abortRef } = context;
+    const closeStations = eurailOnlyOption(lastSearch, context.closeStations);
     const setTrainPicker = (...args) => { if (!controller || (!controller.signal.aborted && abortRef.current === controller))
         context.setTrainPicker?.(...args); };
     const setError = (...args) => { if (!controller || (!controller.signal.aborted && abortRef.current === controller))
@@ -618,8 +661,13 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
         return false;
     const anchorOrigin = stationFromPoint(selectedTrain.start);
     const anchorDestination = stationFromPoint(selectedTrain.end);
-    const tripOrigin = stationFromPoint(journey.legs[0]?.start);
-    const tripDestination = stationFromPoint(journey.legs.at(-1)?.end);
+    // Rebuild only the rail section holding this train; self-arranged gaps
+    // and the sections beyond them stay fixed.
+    const section = selfTransferSections(journey).find((candidate) => trainIndex >= candidate.start && trainIndex < candidate.end);
+    const tripOrigin = stationFromPoint(journey.legs[section.start]?.start);
+    const tripDestination = stationFromPoint(journey.legs[section.end - 1]?.end);
+    const sectionAfterPosition = section.start > 0 ? section.start - 0.01 : -1;
+    const sectionBeforePosition = section.end < journey.legs.length ? section.end - 0.01 : Number.POSITIVE_INFINITY;
     if (!anchorOrigin || !anchorDestination || !tripOrigin || !tripDestination) {
         setTrainPicker(null);
         setError(t("此結果缺少車站編號，請重新確認車站後搜尋。"));
@@ -636,7 +684,7 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
     setActiveTrainAdjustment({ legIndex: trainIndex, direction });
     setError('');
     const minConnection = Math.max(0, lastSearch.minChangeTime);
-    const passEligible = (candidate) => (!lastSearch.excludeOutOfPass || !journeyHasOutOfPassService(candidate));
+    const passEligible = (candidate) => (!eurailOnlyOption(lastSearch, lastSearch.excludeOutOfPass) || !journeyHasOutOfPassService(candidate));
     const connectionEligible = passEligible;
     try {
         const contextStart = anchorContextStart(journey, trainIndex);
@@ -653,7 +701,7 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
         const transferTemplate = publicApproachLegs
             ? null
             : approachTransferBefore(journey, contextStart, anchorOrigin.id);
-        const prefixVias = routeViasBetween(journey, journey._activeVias ?? lastSearch.vias, -1, publicApproachLegs && approachPublic ? approachPublic.startIndex : contextStart, tripOrigin.id, approachStation.id);
+        const prefixVias = routeViasBetween(journey, journey._activeVias ?? lastSearch.vias, sectionAfterPosition, publicApproachLegs && approachPublic ? approachPublic.startIndex : contextStart, tripOrigin.id, approachStation.id);
         const needsApproach = Boolean(publicApproachLegs)
             || tripOrigin.id !== approachStation.id
             || prefixVias.length > 0;
@@ -661,6 +709,7 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
             ? approachTransferMinutes(transferTemplate, closeStations)
             : 0;
         const fetchApproach = (deadline) => findMatchingJourney({
+            ...routeSearchOptions(lastSearch),
             origin: tripOrigin,
             destination: approachStation,
             vias: prefixVias,
@@ -705,6 +754,9 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
         };
         const parts = [];
         if (direction === 'earlier') {
+            const earlierSections = journeyFromLegs(journey.legs.slice(0, section.start), `fixed-sections-${journey.id}-${trainIndex}`);
+            if (earlierSections)
+                parts.push(earlierSections);
             if (needsApproach) {
                 const approach = await findApproach();
                 if (!approach) {
@@ -773,8 +825,9 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
                 const suffixThreshold = onwardPublicLegs
                     ? shiftWallClock(suffixTimestamp, minConnection)
                     : suffixTimestamp;
-                const suffixVias = routeViasBetween(journey, journey._activeVias ?? lastSearch.vias, suffixStartIndex, Number.POSITIVE_INFINITY, suffixOrigin.id, tripDestination.id);
+                const suffixVias = routeViasBetween(journey, journey._activeVias ?? lastSearch.vias, suffixStartIndex, sectionBeforePosition, suffixOrigin.id, tripDestination.id);
                 const suffix = await findMatchingJourney({
+                    ...routeSearchOptions(lastSearch),
                     origin: suffixOrigin,
                     destination: tripDestination,
                     vias: suffixVias,
@@ -797,8 +850,14 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
                     throw new Error(t("已找到較晚列車，但找不到可行的後續連接。"));
                 parts.push(suffix);
             }
+            const laterSections = journeyFromLegs(journey.legs.slice(section.end), `fixed-later-sections-${journey.id}-${trainIndex}`);
+            if (laterSections)
+                parts.push(laterSections);
         }
-        const edited = withConfiguredEurostarCheckIn(composeJourneys(parts), eurostarMinutes, closeStations);
+        const retimed = retimeSelfTransfers(composeJourneys(parts), minConnection);
+        if (!retimed)
+            throw new Error(t("此變更與自行安排交通的時間衝突，請先調整前後路段的列車。"));
+        const edited = withConfiguredEurostarCheckIn(retimed, eurostarMinutes, closeStations);
         edited.id = `edited-${direction}-${parts.map((part) => part.id).join('-')}`;
         edited._appliedLondonOptimization = journey._appliedLondonOptimization;
         edited._activeVias = journey._activeVias;

@@ -1,4 +1,6 @@
 import { t, getLocale } from '../i18n.js';
+import { fetchTransitousItineraries, isCityTransitLeg } from './transitous.js';
+import { isEurailStation, resolveEurailStation } from './eurailStations.js';
 import { API_BASE, FACILITY_LABELS, FARRINGDON, FARRINGDON_MIN_CONNECTION_MINUTES, KINGS_CROSS, LIVERPOOL_STREET, LIVERPOOL_STREET_MIN_CONNECTION_MINUTES, MAX_SEED_TRIP_COUNT, MAX_TIMETABLE_BACKFILL_PAGES, RESERVATION_PROVIDER_URLS, SEAT_AVAILABILITY_API, STATUS_ORDER, ST_PANCRAS, } from './constants.js';
 export function normalizedSeedTripCount(value) {
     if (!Number.isFinite(value))
@@ -86,7 +88,8 @@ async function fetchSeatAvailability(leg, signal) {
         const response = await fetch(SEAT_AVAILABILITY_API, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ leg, currency: 'EUR', noOfTravellers: 1 }),
+            // Transitous legs carry the matching Eurail leg after enrichment.
+            body: JSON.stringify({ leg: leg._eurailLeg ?? leg, currency: 'EUR', noOfTravellers: 1 }),
             signal,
         });
         if (!response.ok)
@@ -192,19 +195,94 @@ export function sameStationLocation(first, second) {
     const distance = haversineDistance(first.geocoordinates, second.geocoordinates);
     return distance === null || distance <= 0.25;
 }
+export const SELF_TRANSFER = 'SELF_TRANSFER';
+// A via with a resume station ends one rail section there; the traveller makes
+// their own way to the resume station, where the next rail section starts.
+export function viaResumeStation(via) {
+    return via?.resumeStation?.id && !sameStationLocation(via, via.resumeStation) ? via.resumeStation : null;
+}
+export function onwardStationAfterVia(via) {
+    return viaResumeStation(via) ?? via;
+}
 export function compactRouteVias(origin, destination, vias) {
     const compacted = [];
     let previous = origin;
     for (const via of vias) {
-        if (sameStationLocation(previous, via))
+        if (sameStationLocation(previous, via) && !viaResumeStation(via))
             continue;
         compacted.push(via);
-        previous = via;
+        previous = onwardStationAfterVia(via);
     }
-    while (compacted.length && sameStationLocation(compacted.at(-1), destination)) {
+    while (compacted.length && sameStationLocation(compacted.at(-1), destination) && !viaResumeStation(compacted.at(-1))) {
         compacted.pop();
     }
     return compacted;
+}
+export function selfTransferLeg(previousPart, nextPart, via) {
+    const start = previousPart.legs.at(-1).end;
+    const end = nextPart.legs[0].start;
+    const minutes = Math.max(0, wallClockMinutes(end.dateTimeInISO) - wallClockMinutes(start.dateTimeInISO));
+    return {
+        id: `self-transfer-${start.id}-${end.id}-${start.dateTimeInISO}`,
+        type: SELF_TRANSFER,
+        start: { ...start },
+        end: { ...end },
+        duration: durationFromMinutes(minutes),
+        _selfTransfer: validDepartureTime(via.departureTime)
+            ? { departureTime: via.departureTime }
+            : { minutes: normalizedStopoverMinutes(via.stopoverMinutes ?? 0) },
+    };
+}
+function partsWithSelfTransfers(parts, vias) {
+    const result = [parts[0]];
+    for (let index = 1; index < parts.length; index += 1) {
+        const via = vias[index - 1];
+        if (viaResumeStation(via)) {
+            const gap = journeyFromLegs([selfTransferLeg(parts[index - 1], parts[index], via)], `self-transfer-part-${index}`);
+            if (gap)
+                result.push(gap);
+        }
+        result.push(parts[index]);
+    }
+    return result;
+}
+// Re-times each self-arranged gap to its neighbouring legs and rejects a
+// journey whose rebuilt sections no longer leave the requested gap time.
+export function retimeSelfTransfers(journey, minChangeTime = 0) {
+    const legs = journey.legs.map((leg) => leg);
+    for (let index = 0; index < legs.length; index += 1) {
+        const leg = legs[index];
+        if (leg.type !== SELF_TRANSFER)
+            continue;
+        const previous = legs[index - 1];
+        const next = legs[index + 1];
+        if (!previous || !next)
+            return null;
+        const plan = leg._selfTransfer ?? {};
+        const ready = onwardTimestampAtVia(previous.end.dateTimeInISO, { departureTime: plan.departureTime, stopoverMinutes: plan.minutes }, minChangeTime);
+        if (wallClockMinutes(next.start.dateTimeInISO) < wallClockMinutes(ready))
+            return null;
+        legs[index] = {
+            ...leg,
+            start: { ...leg.start, dateTimeInISO: previous.end.dateTimeInISO, time: previous.end.time },
+            end: { ...leg.end, dateTimeInISO: next.start.dateTimeInISO, time: next.start.time },
+            duration: durationFromMinutes(wallClockMinutes(next.start.dateTimeInISO) - wallClockMinutes(previous.end.dateTimeInISO)),
+        };
+    }
+    return { ...journey, legs };
+}
+// Index ranges of the rail sections separated by self-arranged gaps.
+export function selfTransferSections(journey) {
+    const sections = [];
+    let start = 0;
+    journey.legs.forEach((leg, index) => {
+        if (leg.type !== SELF_TRANSFER)
+            return;
+        sections.push({ start, end: index });
+        start = index + 1;
+    });
+    sections.push({ start, end: journey.legs.length });
+    return sections;
 }
 export function cleanDirection(value) {
     return stationName(value ?? '').replace(/^To\s+/i, '');
@@ -447,6 +525,8 @@ export function stationFromPoint(point) {
         id: point.id,
         geocoordinates: point.geocoordinates,
         trainStation: true,
+        ...(point.provider ? { provider: point.provider } : {}),
+        ...(point.timeZone ? { timeZone: point.timeZone } : {}),
     };
 }
 export function journeyFromLegs(legs, id) {
@@ -482,9 +562,70 @@ export function journeyFromLegs(legs, id) {
         _debugSources: debugSources,
     };
 }
-export async function fetchNativeTimetable({ origin, destination, timestamp, arrival, minChangeTime, maxChange, tripsNumber = 1, reason, signal, debug, }) {
+// Every timetable request in the planner goes through here. Transitous (MOTIS)
+// is the default source; `source: 'eurail'` keeps the Eurail timetable.
+export async function fetchNativeTimetable(query) {
+    return query.source === 'eurail' ? fetchEurailTimetable(query) : fetchTransitousTimetable(query);
+}
+function boundaryJourneys(journeys, requestTimestamp, arrival, requestedTripCount) {
+    const boundaryMinutes = wallClockMinutes(requestTimestamp);
+    const eligible = journeys.filter((journey) => (arrival
+        ? wallClockMinutes(journey.arrival) <= boundaryMinutes
+        : wallClockMinutes(journey.departure) >= boundaryMinutes));
+    const ordered = [...eligible].sort((first, second) => (arrival
+        ? first.arrival.localeCompare(second.arrival)
+        : first.departure.localeCompare(second.departure)));
+    return arrival ? ordered.slice(-requestedTripCount) : ordered.slice(0, requestedTripCount);
+}
+export async function fetchTransitousTimetable({ origin, destination, timestamp, arrival, minChangeTime, maxChange, tripsNumber = 1, transitModes, routingOptions, reason, signal, debug, }) {
     const requestedTripCount = normalizedSeedTripCount(tripsNumber);
     const requestTimestamp = normalizeApiTimestamp(timestamp);
+    const requestId = debug?.start({
+        origin: origin.station,
+        destination: destination.station,
+        timestamp: requestTimestamp,
+        arrival,
+        reason: reason ?? 'Search Transitous for route options.',
+    });
+    try {
+        const { journeys } = await fetchTransitousItineraries({
+            origin, destination, timestamp: requestTimestamp, arrival, tripCount: requestedTripCount,
+            minChangeTime, maxChange, transitModes, routingOptions, signal,
+        });
+        const selected = boundaryJourneys(journeys, requestTimestamp, arrival, requestedTripCount);
+        const traced = requestId === undefined
+            ? selected
+            : selected.map((journey, tripIndex) => withDebugSource(journey, { requestId, tripIndex }));
+        if (requestId !== undefined) {
+            debug.finish(requestId, 'complete', 200, {
+                journeys: traced,
+                tripAssessments: traced.map(() => ({
+                    decision: 'needs-optimization',
+                    reasons: ['Returned by Transitous and waiting for route checks.'],
+                    finalTripNumbers: [],
+                })),
+            });
+        }
+        return traced;
+    }
+    catch (error) {
+        if (requestId !== undefined)
+            debug.finish(requestId, error.name === 'AbortError' ? 'aborted' : 'error', error.status, { errorMessage: error.message });
+        throw error;
+    }
+}
+export async function fetchEurailTimetable({ origin: requestedOrigin, destination: requestedDestination, timestamp, arrival, minChangeTime, maxChange, tripsNumber = 1, reason, signal, debug, }) {
+    const requestedTripCount = normalizedSeedTripCount(tripsNumber);
+    const requestTimestamp = normalizeApiTimestamp(timestamp);
+    // Only Transitous stations need a lookup; Eurail stations go straight out.
+    const [origin, destination] = isEurailStation(requestedOrigin) && isEurailStation(requestedDestination)
+        ? [requestedOrigin, requestedDestination]
+        : await Promise.all([
+            resolveEurailStation(requestedOrigin, { signal }),
+            resolveEurailStation(requestedDestination, { signal }),
+        ]);
+    if (!origin || !destination)
+        throw new Error(t("Eurail 時刻表找不到所選車站，請改用 Transitous 或重新選擇車站。"));
     const params = new URLSearchParams({
         origin: origin.id,
         destination: destination.id,
@@ -523,16 +664,7 @@ export async function fetchNativeTimetable({ origin, destination, timestamp, arr
             finishRequest('http-error', response.status, { errorMessage: message });
             throw new Error(message || t("時刻表服務未能完成搜尋，請稍後重試。"));
         }
-        const boundaryMinutes = wallClockMinutes(requestTimestamp);
-        const eligiblePayload = payload.filter((journey) => (arrival
-            ? wallClockMinutes(journey.arrival) <= boundaryMinutes
-            : wallClockMinutes(journey.departure) >= boundaryMinutes));
-        const orderedPayload = [...eligiblePayload].sort((first, second) => (arrival
-            ? first.arrival.localeCompare(second.arrival)
-            : first.departure.localeCompare(second.departure)));
-        const selectedPayload = arrival
-            ? orderedPayload.slice(-requestedTripCount)
-            : orderedPayload.slice(0, requestedTripCount);
+        const selectedPayload = boundaryJourneys(payload, requestTimestamp, arrival, requestedTripCount);
         const tracedPayload = requestId === undefined
             ? selectedPayload
             : selectedPayload.map((journey, tripIndex) => withDebugSource(journey, { requestId, tripIndex }));
@@ -555,6 +687,17 @@ export async function fetchChainedTimetable(query) {
     const points = [query.origin, ...query.vias, query.destination];
     const segmentCount = points.length - 1;
     const segmentReason = (segmentIndex) => `${query.reason ?? 'Build the ordered-via route'} Segment ${segmentIndex + 1} of ${segmentCount}.`;
+    // Each branch after the first request continues through every via.
+    let segmentsDone = 0;
+    let segmentsTotal = 1;
+    const segmentFinished = () => {
+        segmentsDone += 1;
+        query.onSegment?.(segmentsDone, segmentsTotal);
+    };
+    const startBranches = (branchCount) => {
+        segmentsTotal = 1 + (branchCount * (segmentCount - 1));
+        segmentFinished();
+    };
     if (!query.arrival) {
         const firstParts = await fetchNativeTimetable({
             ...query,
@@ -562,6 +705,7 @@ export async function fetchChainedTimetable(query) {
             vias: [],
             reason: segmentReason(0),
         });
+        startBranches(firstParts.length);
         const combinations = await Promise.all(firstParts.map(async (firstPart) => {
             const parts = [firstPart];
             for (let index = 1; index < points.length - 1; index += 1) {
@@ -569,7 +713,7 @@ export async function fetchChainedTimetable(query) {
                 const threshold = onwardTimestampAtVia(parts[parts.length - 1].arrival, via, query.minChangeTime);
                 const candidates = await fetchNativeTimetable({
                     ...query,
-                    origin: points[index],
+                    origin: onwardStationAfterVia(points[index]),
                     destination: points[index + 1],
                     vias: [],
                     timestamp: threshold,
@@ -577,6 +721,7 @@ export async function fetchChainedTimetable(query) {
                     tripsNumber: 1,
                     reason: segmentReason(index),
                 });
+                segmentFinished();
                 const next = [...candidates].sort((a, b) => a.departure.localeCompare(b.departure))[0];
                 query.debug?.assess(candidates.filter((candidate) => candidate !== next), 'rejected', 'Rejected by chained routing because an earlier feasible onward departure was selected for this branch.');
                 if (next) {
@@ -586,18 +731,19 @@ export async function fetchChainedTimetable(query) {
                     return null;
                 parts.push(next);
             }
-            return composeJourneys(parts);
+            return composeJourneys(partsWithSelfTransfers(parts, query.vias));
         }));
         return combinations.filter((journey) => Boolean(journey));
     }
     const lastIndex = points.length - 1;
     const finalParts = await fetchNativeTimetable({
         ...query,
-        origin: points[lastIndex - 1],
+        origin: lastIndex - 1 === 0 ? points[0] : onwardStationAfterVia(points[lastIndex - 1]),
         destination: points[lastIndex],
         vias: [],
         reason: segmentReason(lastIndex - 1),
     });
+    startBranches(finalParts.length);
     const combinations = await Promise.all(finalParts.map(async (finalPart) => {
         const parts = [finalPart];
         for (let index = lastIndex - 2; index >= 0; index -= 1) {
@@ -605,7 +751,7 @@ export async function fetchChainedTimetable(query) {
             const threshold = previousArrivalTimestampAtVia(parts[0].departure, via, query.minChangeTime);
             const candidates = await fetchNativeTimetable({
                 ...query,
-                origin: points[index],
+                origin: index === 0 ? points[0] : onwardStationAfterVia(points[index]),
                 destination: points[index + 1],
                 vias: [],
                 timestamp: threshold,
@@ -613,6 +759,7 @@ export async function fetchChainedTimetable(query) {
                 tripsNumber: 1,
                 reason: segmentReason(index),
             });
+            segmentFinished();
             const previous = [...candidates].sort((a, b) => a.arrival.localeCompare(b.arrival)).at(-1);
             query.debug?.assess(candidates.filter((candidate) => candidate !== previous), 'rejected', 'Rejected by chained routing because a later feasible previous arrival was selected for this branch.');
             if (previous) {
@@ -622,7 +769,7 @@ export async function fetchChainedTimetable(query) {
                 return null;
             parts.unshift(previous);
         }
-        return composeJourneys(parts);
+        return composeJourneys(partsWithSelfTransfers(parts, query.vias));
     }));
     return combinations.filter((journey) => Boolean(journey));
 }
@@ -662,7 +809,9 @@ export function isLondonStation(value) {
     ].some((terminal) => name.includes(terminal));
 }
 export function needsPublicTransport(leg) {
-    if (!leg.type.includes('PUBLIC_TRANSPORT'))
+    // Eurail marks local transport as PUBLIC_TRANSPORT transfers; Transitous
+    // returns the metro, tram or bus itself.
+    if (!leg.type.includes('PUBLIC_TRANSPORT') && !isCityTransitLeg(leg))
         return false;
     const distance = haversineDistance(leg.start.geocoordinates, leg.end.geocoordinates);
     return distance === null || distance >= 1;
@@ -775,6 +924,10 @@ export async function backfillJourneys(query, initialJourneys, includeJourney, t
         query.debug?.assess(eligible, 'needs-optimization', 'Accepted by the backfill eligibility filter and retained for final route checks.');
         included.push(...eligible);
         page = unseen;
+        // Earlier arrive-by pages only depart earlier still.
+        if (query.arrival && query.earliestDeparture
+            && unseen.every((journey) => wallClockMinutes(journey.departure) < wallClockMinutes(query.earliestDeparture)))
+            break;
     }
     return {
         journeys: included,
@@ -939,12 +1092,15 @@ export function isEurostar(leg) {
         .filter(Boolean)
         .join(' ')
         .toLocaleLowerCase('en-GB');
-    return leg.type === 'TRAIN_TRAVEL' && (label.includes('eurostar') || /(^|\s)es(\s|\d|$)/i.test(label));
+    return leg.type === 'TRAIN_TRAVEL' && !label.includes('european sleeper')
+        && (label.includes('eurostar') || /(^|\s)es(\s|\d|$)/i.test(label));
 }
 export function stPancrasEurostarIndex(journey) {
     const eurostarIndex = journey.legs.findIndex(isEurostar);
+    const start = journey.legs[eurostarIndex]?.start;
+    // Transitous names the Eurostar platforms "St-Pancras-International".
     return eurostarIndex >= 0
-        && sameStationLocation(journey.legs[eurostarIndex].start, ST_PANCRAS)
+        && (sameStationLocation(start, ST_PANCRAS) || (haversineDistance(start.geocoordinates, ST_PANCRAS.geocoordinates) ?? Infinity) <= 0.5)
         ? eurostarIndex
         : -1;
 }
@@ -1348,6 +1504,9 @@ export async function rebuildInitialEurostarViaFarringdon({ journey, query, requ
         return null;
     const checkInStart = shiftWallClock(eurostar.start.dateTimeInISO, -eurostarMinutes);
     const feederDeadline = shiftWallClock(checkInStart, -approach.transferMinutes);
+    const earliestDeparture = query.arrival ? undefined : query.timestamp;
+    if (earliestDeparture && wallClockMinutes(feederDeadline) <= wallClockMinutes(earliestDeparture))
+        return null;
     const requestedPrefixVias = routeViasBetween(normalized, requestedVias, -1, approach.contextStart, query.origin.id, approach.feederStation.id);
     const prefixVias = addFarringdon
         ? insertAutomaticLondonHub(requestedPrefixVias, FARRINGDON, normalized)
@@ -1365,7 +1524,6 @@ export async function rebuildInitialEurostarViaFarringdon({ journey, query, requ
         tripsNumber: 1,
         reason: t("Reach {0} through Farringdon before the locked {1} Eurostar 報到.", { 0: approach.feederStation.station, 1: timeOnly(eurostar.start.dateTimeInISO) }),
     });
-    const earliestDeparture = query.arrival ? undefined : query.timestamp;
     const eligible = candidates.filter((candidate) => (includeConnection(candidate)
         && wallClockMinutes(candidate.arrival) <= wallClockMinutes(feederDeadline)
         && (!earliestDeparture
@@ -1445,8 +1603,17 @@ export async function rebuildEurostarApproach({ journey, query, activeVias, euro
         rebuiltLegs = [...(transfer ? [transfer] : []), ...tail];
     }
     else {
+        // A check-in deadline before the requested departure cannot be met;
+        // paging earlier timetables would only find earlier departures.
+        if (earliestDeparture && wallClockMinutes(feederDeadline) <= wallClockMinutes(earliestDeparture)) {
+            return { journey: null, eurostarDeparture, departedBeforeRequestedTime: true };
+        }
         const prefixVias = routeViasBetween(normalized, activeVias, -1, transferTemplate ? contextStart - 0.5 : contextStart, query.origin.id, feederStation.id);
         const prefix = await findMatchingJourney({
+            source: query.source,
+            transitModes: query.transitModes,
+            routingOptions: query.routingOptions,
+            earliestDeparture,
             origin: query.origin,
             destination: feederStation,
             vias: prefixVias,
@@ -1586,17 +1753,46 @@ export function eurostarBufferIssue(journey, reserveMinutes, closeStations) {
     }
     return 0;
 }
-export function trainTypeLabel(leg) {
+function rawTrainTypeLabel(leg) {
     const source = leg.trainType || leg.transport?.code || leg.transport?.type || 'T';
     const letters = source.replace(/[\d\s-]/g, '').match(/[A-Za-z]+/)?.[0];
     return (letters || 'T').toUpperCase();
 }
+// One badge per category, whichever source or operator runs the train.
+// `tripCategory` is the category a train is saved under in Trip Record.
+const TRAIN_CATEGORIES = {
+    'high-speed': { badge: 'HSR', tripCategory: 'HSR' },
+    intercity: { badge: 'IC', tripCategory: 'Intercity' },
+    night: { badge: 'NT', tripCategory: 'Night Train' },
+    'regional-express': { badge: 'EXP', tripCategory: 'Express Train' },
+    regional: { badge: 'T', tripCategory: 'Train' },
+    'city-transit': { badge: 'METRO' },
+    bus: { badge: 'BUS', tripCategory: 'Bus' },
+    ferry: { badge: 'FERRY', tripCategory: 'Ferry' },
+};
+export function trainTypeLabel(leg) {
+    return TRAIN_CATEGORIES[trainBadgeClass(leg)]?.badge ?? rawTrainTypeLabel(leg);
+}
+export function trainTripCategory(leg) {
+    return TRAIN_CATEGORIES[trainBadgeClass(leg)]?.tripCategory ?? null;
+}
+const MODE_BADGE_CLASSES = {
+    HIGHSPEED_RAIL: 'high-speed', NIGHT_RAIL: 'night', LONG_DISTANCE: 'intercity', SUBWAY: 'city-transit', METRO: 'city-transit',
+    TRAM: 'city-transit', FUNICULAR: 'city-transit', AERIAL_LIFT: 'city-transit', BUS: 'bus', COACH: 'bus', FERRY: 'ferry',
+    AIRPLANE: 'other-transit', OTHER: 'other-transit',
+};
 export function trainBadgeClass(leg) {
-    const label = [trainTypeLabel(leg), leg.trainType, leg.transport?.code, leg.transport?.type]
+    const modeClass = MODE_BADGE_CLASSES[leg.transport?.mode];
+    if (modeClass)
+        return isEurostar(leg) ? 'high-speed' : modeClass;
+    const label = [rawTrainTypeLabel(leg), leg.trainType, leg.transport?.code, leg.transport?.type]
         .filter(Boolean)
         .join(' ')
         .toUpperCase();
-    if (isEurostar(leg) || /(^|\s)(ES|TGV|ICE|AVE|THA|THALYS|EIP|RJX|OGV|FR)(\s|\d|$)/.test(label))
+    // European Sleeper's badge is also "ES".
+    if (label.includes('EUROPEAN SLEEPER'))
+        return 'night';
+    if (isEurostar(leg) || /HIGH[_ ]?SPEED|FRECCIAROSSA|ITALO|(^|\s)(ES|TGV|ICE|AVE|THA|THALYS|EIP|RJX|OGV|FR)(\s|\d|$)/.test(label))
         return 'high-speed';
     if (/NIGHT|SLEEPER|(^|\s)(NT|NJ|EN)(\s|\d|$)/.test(label))
         return 'night';
@@ -1607,6 +1803,11 @@ export function trainBadgeClass(leg) {
     return 'regional';
 }
 export function trainName(leg) {
+    if (isCityTransitLeg(leg)) {
+        const line = leg.transport?.line || leg.transport?.trainNumber;
+        const destination = cleanDirection(leg.transport?.direction || leg.end.station);
+        return `${leg.transport.type}${line ? ` ${line}` : ''}${destination ? ` (To ${destination})` : ''}`;
+    }
     const uk = leg.start.country === 'United Kingdom';
     const serviceType = leg.transport?.type;
     const genericType = !serviceType || /^(train|express)$/i.test(serviceType);

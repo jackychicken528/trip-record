@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import db from '@/api/localDb';
 import { linkedJourneyIsCurrent, standaloneJourney } from '../../lib/railJourney.js';
 import { resolveRailStation } from '../../lib/railStations.js';
-import { adjustRailTrain, loadRailAlternatives } from '../../lib/railPlanner/workflow.js';
+import { adjustRailTrain, loadRailAlternatives, savedJourneySource } from '../../lib/railPlanner/workflow.js';
 import { useUnsavedChanges } from '../../lib/UnsavedChangesContext';
 import ResponsiveTaskSurface from '../design/ResponsiveTaskSurface';
 import { Button as LegacyButton } from '../ui/button';
@@ -75,7 +75,7 @@ export default function RailTripAlternatives({ tripId, onClose, onSaved }) {
       const entry = record?.entries?.find(item => item.trip_id === tripId);
       const leg = record?.journey?.legs?.[entry?.leg_index];
       if (record && linkedJourneyIsCurrent(record, trips) && leg?.start?.id && leg?.end?.id) {
-        const prefs = { ...DEFAULT_SETTINGS, ...record.settings };
+        const prefs = { ...DEFAULT_SETTINGS, ...record.settings, source: savedJourneySource(record.settings, record.journey) };
         showAlternatives({ payload: { ...record, settings: prefs }, index: entry.leg_index, trips, settings,
           context: { record, originalTrips: record.entries.map(item => trips.find(trip => trip.id === item.trip_id)) },
           lastSearch: { origin: record.origin, destination: record.destination, vias: record.vias || [],

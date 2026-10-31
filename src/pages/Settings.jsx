@@ -93,6 +93,8 @@ export default function Settings() {
   const [railRefreshProfile, setRailRefreshProfile] = useState(() => normalizeRailRefreshProfile(null));
   const [railDefaultOrigin, setRailDefaultOrigin] = useState(null);
   const [railDefaultDestination, setRailDefaultDestination] = useState(null);
+  const [railSearchSource, setRailSearchSource] = useState('transitous');
+  const [railDebugMode, setRailDebugMode] = useState(false);
   const [lineWidth, setLineWidth] = useState(3);
   const [pointSize, setPointSize] = useState(5);
   const [transportTypes, setTransportTypes] = useState(() => getTransportTypes({ transport_types: DEFAULT_TRANSPORT_TYPES }));
@@ -121,6 +123,8 @@ export default function Settings() {
           setRailRefreshProfile(normalizeRailRefreshProfile(saved.rtt_refresh_profile));
           setRailDefaultOrigin(saved.rail_default_origin || null);
           setRailDefaultDestination(saved.rail_default_destination || null);
+          setRailSearchSource(saved.rail_search_source === 'eurail' ? 'eurail' : 'transitous');
+          setRailDebugMode(Boolean(saved.rail_debug_mode));
           setLineWidth(saved.line_width || 3);
           setPointSize(saved.point_size || 5);
           setTransportTypes(getTransportTypes(saved));
@@ -167,6 +171,8 @@ export default function Settings() {
           rtt_refresh_profile: railRefreshProfile,
           rail_default_origin: railDefaultOrigin,
           rail_default_destination: railDefaultDestination,
+          rail_search_source: railSearchSource,
+          rail_debug_mode: railDebugMode,
           line_width: lineWidth,
           line_edge_width: lineEdgeWidth,
           point_size: pointSize,
@@ -191,7 +197,7 @@ export default function Settings() {
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [hydrated, language, theme, defaultMapStyle, railRefreshProfile, railDefaultOrigin, railDefaultDestination, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, transportTypes, baseCurrency, advanceMode, settings?.id]);
+  }, [hydrated, language, theme, defaultMapStyle, railRefreshProfile, railDefaultOrigin, railDefaultDestination, railSearchSource, railDebugMode, lineWidth, lineEdgeWidth, pointSize, specialIconSize, stationClusterDistance, transportTypes, baseCurrency, advanceMode, settings?.id]);
 
   const updateMain = (mainId, updates) => {
     setTransportTypes(previous => previous.map(main => main.id === mainId ? { ...main, ...updates } : main));
@@ -442,6 +448,29 @@ export default function Settings() {
               <div className="rail-planner-page rail-settings-stations">
                 <StationField label="預設出發站" inputId="settings-rail-origin" selected={railDefaultOrigin} onSelect={setRailDefaultOrigin} />
                 <StationField label="預設到達站" inputId="settings-rail-destination" selected={railDefaultDestination} onSelect={setRailDefaultDestination} />
+              </div>
+            </FormSection>
+
+            <FormSection title={t("列車搜尋")} description={t("列車搜尋使用的時刻表來源及除錯選項。")}>
+              <div className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="rail-search-source">{t("時刻表來源")}</Label>
+                  <p className="text-[12px] text-app-secondary">{t("Transitous（MOTIS）涵蓋列車、地鐵、電車及巴士；Eurail 只有列車，並提供倫敦轉乘、鄰近車站及通行證篩選選項。")}</p>
+                  <Select value={railSearchSource} onValueChange={setRailSearchSource}>
+                    <SelectTrigger id="rail-search-source"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="transitous">Transitous</SelectItem>
+                      <SelectItem value="eurail">Eurail</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-t border-app-separator/25 pt-4">
+                  <div>
+                    <Label htmlFor="rail-debug-mode" className="text-[14px] text-app-fg">{t("除錯模式")}</Label>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-app-secondary">{t("在列車搜尋顯示時刻表請求。")}</p>
+                  </div>
+                  <Switch id="rail-debug-mode" checked={railDebugMode} onCheckedChange={setRailDebugMode} aria-label={t("切換列車搜尋除錯模式")} />
+                </div>
               </div>
             </FormSection>
 

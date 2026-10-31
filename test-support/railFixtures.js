@@ -21,7 +21,7 @@ export function request(result = journey()) {
 }
 export function searchSnapshot(extra = {}) {
   return { origin: A, destination: B, vias: [], requestedVias: [], date: DAY, time: '09:00',
-    arrivalMode: false, seedTripCount: 5, minChangeTime: 1, excludeOutOfPass: false, ...extra };
+    arrivalMode: false, seedTripCount: 5, minChangeTime: 1, excludeOutOfPass: false, source: 'eurail', ...extra };
 }
 export function workflowContext(extra = {}) {
   const state = {};

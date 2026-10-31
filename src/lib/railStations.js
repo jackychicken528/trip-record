@@ -32,7 +32,8 @@ export async function resolveRailStation(trip, side, { signal, fetchImpl = fetch
   if (id) {
     const lat = trip[`${side}_lat`];
     const lon = trip[`${side}_lng`];
-    return { id, station: name, trainStation: true,
+    // Eurail station IDs are numeric; anything else came from Transitous.
+    return { id, station: name, trainStation: true, ...(/^\d+$/.test(id) ? {} : { provider: 'transitous' }),
       ...(typeof lat === 'number' && typeof lon === 'number' ? { geocoordinates: { lat, lon } } : {}) };
   }
   if (!name.trim()) return null;

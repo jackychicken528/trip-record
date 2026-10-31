@@ -54,6 +54,17 @@
       "type": "object",
       "title": "列車搜尋預設到達站"
     },
+    "rail_search_source": {
+      "type": "string",
+      "title": "列車搜尋時刻表來源",
+      "enum": ["transitous", "eurail"],
+      "default": "transitous"
+    },
+    "rail_debug_mode": {
+      "type": "boolean",
+      "title": "列車搜尋除錯模式",
+      "default": false
+    },
     "line_width": {
       "type": "number",
       "title": "\u8def\u7dda\u5bec\u5ea6",

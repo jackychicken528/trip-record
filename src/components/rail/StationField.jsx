@@ -1,9 +1,21 @@
 import { t } from '@/lib/i18n.js';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useEffect, useState } from 'react';
-import { API_BASE } from '../../lib/railPlanner/constants.js';
 import { stationCountry, stationName } from '../../lib/railPlanner/journey-planner.js';
-export function StationField({ label, selected, onSelect, inputId, placeholder = t("搜尋車站"), initialQuery = '', }) {
+import { searchTransitousStations } from '../../lib/railPlanner/transitous.js';
+const MODE_CHIPS = [
+    { label: '鐵路', modes: ['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'NIGHT_RAIL', 'REGIONAL_RAIL', 'REGIONAL_FAST_RAIL', 'SUBURBAN', 'RAIL'] },
+    { label: '地鐵', modes: ['SUBWAY', 'METRO'] },
+    { label: '電車', modes: ['TRAM'] },
+    { label: '巴士', modes: ['BUS', 'COACH'] },
+    { label: '渡輪', modes: ['FERRY'] },
+    { label: '纜車', modes: ['FUNICULAR', 'AERIAL_LIFT'] },
+];
+function stationModeChips(station) {
+    const modes = station.modes ?? [];
+    return MODE_CHIPS.filter((chip) => chip.modes.some((mode) => modes.includes(mode))).map((chip) => chip.label);
+}
+export function StationField({ label, selected, onSelect, inputId, placeholder = t("搜尋車站或站點"), initialQuery = '', }) {
   useLanguage();
     const [query, setQuery] = useState(selected ? stationName(selected.station) : initialQuery);
     const [options, setOptions] = useState([]);
@@ -25,14 +37,8 @@ export function StationField({ label, selected, onSelect, inputId, placeholder =
         const timer = window.setTimeout(async () => {
             setLoading(true);
             try {
-                const params = new URLSearchParams({ input: trimmed, results: '10' });
-                const response = await fetch(`${API_BASE}/locations?${params.toString()}`, { signal: controller.signal });
-                if (!response.ok)
-                    throw new Error(t("車站搜尋失敗，請稍後重試"));
-                const payload = (await response.json());
-                if (!Array.isArray(payload)) throw new Error(t("無效的車站資料"));
+                const stations = await searchTransitousStations(trimmed, { signal: controller.signal });
                 if (controller.signal.aborted) return;
-                const stations = payload.filter((station) => station.trainStation !== false).slice(0, 8);
                 setOptions(stations);
                 setActiveIndex(stations.length ? 0 : -1);
                 setOpen(true);
@@ -90,13 +96,13 @@ export function StationField({ label, selected, onSelect, inputId, placeholder =
         }} onFocus={() => options.length && setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 140)} onKeyDown={handleKeyDown}/>
         {loading && <span className="input-loader" aria-label={t("正在搜尋車站")}/>}
       </span>
-      <small id={`${inputId}-help`}>{selected ? stationCountry(selected.station) || t("鐵路車站") : t("請選取車站搜尋結果")}</small>
+      <small id={`${inputId}-help`}>{selected ? stationCountry(selected.station) || t("車站或站點") : t("請選取車站搜尋結果")}</small>
       {open && (<ul className="station-options" id={`${inputId}-options`} role="listbox">
           {options.length ? options.map((station, index) => (<li key={`${station.id}-${index}`} id={`${inputId}-option-${index}`} role="option" aria-selected={activeIndex === index} className={activeIndex === index ? 'active' : ''} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(station)}>
               <span className="station-dot" aria-hidden="true"/>
               <span><strong>{stationName(station.station)}</strong><small>{stationCountry(station.station)}</small></span>
-              <span className="station-code">{station.id}</span>
-            </li>)) : <li className="no-options">{searchError || t("找不到鐵路車站")}</li>}
+              <span className="station-modes">{stationModeChips(station).map((label) => <span key={label}>{t(label)}</span>)}</span>
+            </li>)) : <li className="no-options">{searchError || t("找不到車站或站點")}</li>}
         </ul>)}
     </label>);
 }

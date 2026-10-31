@@ -116,7 +116,7 @@
 .rail-planner-page .settings-summary { margin-left: auto; color: rgb(var(--app-fg) / .58); font-weight: 400; }
 .rail-planner-page .settings-chevron { margin-left: 3px; transition: transform .2s; }
 .rail-planner-page .settings-chevron.open { transform: rotate(180deg); }
-.rail-planner-page .settings-panel { display: grid; grid-template-columns: 1.2fr .8fr; gap: 28px; margin: 0 -18px; padding: 24px 24px 26px; border-top: 1px solid rgb(var(--app-fg) / .12); border-radius: 0 0 22px 22px; background: #102937; color: var(--ink); }
+.rail-planner-page .settings-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 28px; margin: 0 -18px; padding: 24px 24px 26px; border-top: 1px solid rgb(var(--app-fg) / .12); border-radius: 0 0 22px 22px; background: #102937; color: var(--ink); }
 .rail-planner-page .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .rail-planner-page .settings-heading strong, .rail-planner-page .settings-heading small, .rail-planner-page .number-setting strong, .rail-planner-page .number-setting small, .rail-planner-page .switch-setting strong, .rail-planner-page .switch-setting small { display: block; }
 .rail-planner-page .settings-heading strong, .rail-planner-page .number-setting strong, .rail-planner-page .switch-setting strong { font-size: 14px; }
@@ -149,7 +149,7 @@
 .rail-planner-page .routing-controls { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 8px; }
 .rail-planner-page .number-setting, .rail-planner-page .switch-setting { min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 13px; border: 1px solid rgb(var(--app-fg) / .11); border-radius: 9px; background: rgb(var(--app-fg) / .035); }
 .rail-planner-page .number-input { display: flex; align-items: center; gap: 4px; }
-.rail-planner-page .number-input input { width: 48px; padding: 5px 4px; border: 0; border-bottom: 1px solid rgb(var(--app-fg) / .35); outline: none; background: transparent; color: var(--ink); text-align: right; font-size: 15px; font-weight: 700; }
+.rail-planner-page .number-input input { width: 56px; padding: 5px 4px; border: 0; border-bottom: 1px solid rgb(var(--app-fg) / .35); outline: none; background: transparent; color: var(--ink); text-align: right; font-size: 15px; font-weight: 700; }
 .rail-planner-page .number-input em { color: rgb(var(--app-fg) / .56); font-size: 11px; font-style: normal; }
 .rail-planner-page .switch-setting { position: relative; cursor: pointer; }
 .rail-planner-page .switch-setting input { position: absolute; opacity: 0; pointer-events: none; }
@@ -237,7 +237,7 @@
 .rail-planner-page .journey-warning strong { margin-right: 4px; }
 .rail-planner-page .itinerary-head, .rail-planner-page .leg-summary-grid {
   display: grid;
-  grid-template-columns: 42px minmax(190px, 1.5fr) minmax(108px, .8fr) 72px 32px minmax(108px, .8fr) 72px 68px 104px 24px;
+  grid-template-columns: 54px minmax(190px, 1.5fr) minmax(108px, .8fr) 72px 32px minmax(108px, .8fr) 72px 68px 104px 24px;
   align-items: center;
   gap: 10px;
 }
@@ -256,7 +256,7 @@
 .rail-planner-page .train-leg + .train-leg, .rail-planner-page .train-leg + .station-change-row, .rail-planner-page .station-change-row + .train-leg, .rail-planner-page .station-change-row + .station-change-row { border-top: 1px solid var(--line); }
 .rail-planner-page .leg-summary-grid { min-height: 82px; padding: 14px 9px; cursor: pointer; }
 .rail-planner-page .train-leg[open] > .leg-summary-grid { background: rgb(var(--app-fg) / .035); }
-.rail-planner-page .train-badge { min-width: 36px; padding: 7px 4px; border-radius: 6px; background: var(--ink); color: var(--ink); text-align: center; font-size: 10px; font-weight: 800; letter-spacing: .04em; }
+.rail-planner-page .train-badge { min-width: 36px; padding: 7px 3px; border-radius: 6px; background: var(--ink); color: var(--ink); text-align: center; font-size: 10px; font-weight: 800; letter-spacing: .04em; }
 .rail-planner-page .train-badge.regional { background: #3979ad; }
 .rail-planner-page .train-badge.regional-express { background: #c96c29; }
 .rail-planner-page .train-badge.intercity { background: #b84b43; }
@@ -508,7 +508,7 @@
   .rail-planner-page .time-field { grid-column: 1 / span 2; }
   .rail-planner-page .search-button { grid-column: 3 / span 2; min-height: 64px; }
   .rail-planner-page .journey-summary { grid-template-columns: 38px 120px 1fr 150px 145px 36px; gap: 12px; padding-inline: 18px; }
-  .rail-planner-page .itinerary-head, .rail-planner-page .leg-summary-grid { grid-template-columns: 39px minmax(155px, 1.35fr) minmax(90px, .7fr) 72px 24px minmax(90px, .7fr) 72px 58px 88px 20px; gap: 7px; }
+  .rail-planner-page .itinerary-head, .rail-planner-page .leg-summary-grid { grid-template-columns: 54px minmax(155px, 1.35fr) minmax(90px, .7fr) 72px 24px minmax(90px, .7fr) 72px 58px 88px 20px; gap: 7px; }
   .rail-planner-page .settings-panel { grid-template-columns: 1fr; }
 }
 
@@ -536,7 +536,7 @@
   .rail-planner-page .expand-button { grid-column: 4; grid-row: 1; }
   .rail-planner-page .itinerary-head { display: none; }
   .rail-planner-page .itinerary-list { margin-top: 14px; }
-  .rail-planner-page .leg-summary-grid { grid-template-columns: 38px minmax(0, 1fr) 56px 22px; grid-template-areas: 'badge name status chevron' 'badge route route route' 'badge duration duration duration'; gap: 6px 9px; min-height: 94px; }
+  .rail-planner-page .leg-summary-grid { grid-template-columns: 54px minmax(0, 1fr) 56px 22px; grid-template-areas: 'badge name status chevron' 'badge route route route' 'badge duration duration duration'; gap: 6px 9px; min-height: 94px; }
   .rail-planner-page .train-badge { grid-area: badge; align-self: start; }
   .rail-planner-page .train-name { grid-area: name; }
   .rail-planner-page .leg-summary-grid .reservation-status, .rail-planner-page .transfer-kind { grid-area: status; justify-self: end; font-size: 0; width: 10px; height: 10px; padding: 0; }
@@ -695,19 +695,63 @@
 .rail-planner-page .train-choice-kind { color: rgb(var(--app-accent)); }
 .rail-planner-page .reservation-status.not-needed, .rail-planner-page .seat-class-card.available,
 .rail-planner-page .seat-availability { color: rgb(var(--app-success)); }
-.rail-planner-page .train-badge { width: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-planner-page .train-badge { width: 100%; max-width: 100%; white-space: nowrap; }
 .rail-planner-page.rail-settings-stations { display: grid; gap: 12px; padding-bottom: 0; background: transparent; }
 .rail-planner-page.rail-settings-stations .station-options { width: 100%; }
-/* Status colours: red = reservation required, yellow = optional/recommended, green = not needed, blue = check-in/transfers. */
-.rail-planner-page { --rail-red: rgb(var(--app-danger)); --rail-yellow: #eab308; --rail-green: rgb(var(--app-success)); --rail-blue: #3b82f6; --rail-yellow-text: #facc15; --rail-blue-text: #60a5fa; }
-.theme-light .rail-planner-page, :root[data-theme="light"] .rail-planner-page { --rail-yellow-text: #a16207; --rail-blue-text: #1d4ed8; }
+/* Status colours: red = reservation required, yellow = optional/recommended, green = not needed, blue = transfers, brown = walks/check-in, grey = self-arranged transport. */
+.rail-planner-page { --rail-red: rgb(var(--app-danger)); --rail-yellow: #eab308; --rail-green: rgb(var(--app-success)); --rail-blue: #3b82f6; --rail-brown: #a16b3c; --rail-grey: #6b7280; --rail-yellow-text: #facc15; --rail-blue-text: #60a5fa; --rail-brown-text: #d9a674; }
+.theme-light .rail-planner-page, :root[data-theme="light"] .rail-planner-page { --rail-yellow-text: #a16207; --rail-blue-text: #1d4ed8; --rail-brown-text: #7c4a1e; }
 .rail-planner-page .reservation-status.required, .rail-planner-page .reservation-status.outside-pass { background: color-mix(in srgb, var(--rail-red) 14%, transparent); color: var(--rail-red); }
 .rail-planner-page .reservation-status.recommended, .rail-planner-page .reservation-status.optional { background: color-mix(in srgb, var(--rail-yellow) 18%, transparent); color: var(--rail-yellow-text); }
 .rail-planner-page .reservation-status.not-needed { background: color-mix(in srgb, var(--rail-green) 14%, transparent); color: var(--rail-green); }
-.rail-planner-page .transfer-kind, .rail-planner-page .transfer-kind.public, .rail-planner-page .transfer-kind.checkin { background: color-mix(in srgb, var(--rail-blue) 16%, transparent); color: var(--rail-blue-text); }
-.rail-planner-page .transfer-badge, .rail-planner-page .checkin-badge, .rail-planner-page .public-transfer .transfer-badge { background: var(--rail-blue); }
+.rail-planner-page .transfer-kind, .rail-planner-page .transfer-kind.public { background: color-mix(in srgb, var(--rail-blue) 16%, transparent); color: var(--rail-blue-text); }
+.rail-planner-page .transfer-badge, .rail-planner-page .public-transfer .transfer-badge { background: var(--rail-blue); }
+.rail-planner-page .transfer-kind.walk, .rail-planner-page .transfer-kind.checkin { background: color-mix(in srgb, var(--rail-brown) 18%, transparent); color: var(--rail-brown-text); }
+.rail-planner-page .walk-badge, .rail-planner-page .checkin-badge { background: var(--rail-brown); }
+.rail-planner-page .transfer-kind.self-transfer { background: color-mix(in srgb, var(--rail-grey) 18%, transparent); color: var(--muted); }
+.rail-planner-page .self-transfer-badge { background: var(--rail-grey); }
+.rail-planner-page .self-transfer-row { border-style: dashed; }
+.rail-planner-page .via-stations { grid-column: 2; grid-row: 1; display: grid; gap: 6px; min-width: 0; }
+.rail-planner-page .via-stations .field { grid-column: auto; grid-row: auto; }
+.rail-planner-page .via-self-transfer { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.rail-planner-page .via-self-transfer input { width: 14px; height: 14px; accent-color: rgb(var(--app-accent)); }
+.rail-planner-page .rail-history { margin-top: 0; }
 @media (max-width: 767px) {
   .rail-planner-page .leg-summary-grid .reservation-status, .rail-planner-page .leg-summary-grid .transfer-kind { background: currentColor; }
   .rail-planner-page .leg-summary-grid .reservation-status.recommended, .rail-planner-page .leg-summary-grid .reservation-status.optional { background: var(--rail-yellow); }
   .rail-planner-page .leg-summary-grid .transfer-kind { background: var(--rail-blue); }
+  .rail-planner-page .leg-summary-grid .transfer-kind.walk, .rail-planner-page .leg-summary-grid .transfer-kind.checkin { background: var(--rail-brown); }
+  .rail-planner-page .leg-summary-grid .transfer-kind.self-transfer { background: var(--rail-grey); }
+}
+/* Transitous modes: city transport is teal, buses amber, ferries blue, other services grey. */
+.rail-planner-page .train-badge.city-transit { background: #3979ad; }
+.rail-planner-page .train-badge.bus { background: #b7791f; }
+.rail-planner-page .train-badge.ferry { background: #2563eb; }
+.rail-planner-page .train-badge.other-transit { background: var(--rail-grey); }
+.rail-planner-page .reservation-status.separate-ticket { background: color-mix(in srgb, var(--rail-grey) 18%, transparent); color: var(--muted); }
+.rail-planner-page .reservation-detail .pass-check-note { color: var(--muted); }
+.rail-planner-page .station-modes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; max-width: 120px; }
+.rail-planner-page .station-modes span { padding: 1px 5px; border-radius: 99px; background: var(--blue-soft); color: var(--muted); font-size: 10px; line-height: 16px; white-space: nowrap; }
+.rail-planner-page .settings-side { min-width: 0; display: grid; align-content: start; gap: 18px; }
+.rail-planner-page .transit-settings { min-width: 0; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.rail-planner-page .transit-mode-settings { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
+.rail-planner-page .transit-mode-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.rail-planner-page .transit-mode-presets button { min-height: 32px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 650; cursor: pointer; }
+.rail-planner-page .transit-mode-presets button[aria-pressed="true"] { border-color: var(--ink); background: var(--blue-soft); }
+.rail-planner-page .transit-mode-group { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: start; gap: 8px; }
+.rail-planner-page .transit-mode-group-label { padding-top: 7px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.rail-planner-page .transit-mode-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.rail-planner-page .transit-mode-chip { position: relative; display: inline-flex; cursor: pointer; }
+.rail-planner-page .transit-mode-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.rail-planner-page .transit-mode-chip span { min-height: 32px; display: inline-flex; align-items: center; padding: 5px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.rail-planner-page .transit-mode-chip input:checked + span { border-color: var(--green); background: var(--green-soft); color: var(--ink); }
+.rail-planner-page .transit-mode-chip input:checked + span::before { content: '✓'; margin-right: 5px; color: var(--green); }
+.rail-planner-page .transit-mode-chip input:focus-visible + span { outline: 2px solid rgb(var(--app-accent)); outline-offset: 2px; }
+.rail-planner-page .motis-options { margin-top: 4px; }
+.rail-planner-page .site-footer a { color: inherit; text-decoration: underline; }
+@media (max-width: 767px) {
+  .rail-planner-page .transit-mode-group { grid-template-columns: 1fr; gap: 4px; }
+  .rail-planner-page .transit-mode-group-label { padding-top: 0; }
+  .rail-planner-page .motis-options { grid-template-columns: 1fr; }
+  .rail-planner-page .station-modes { max-width: 88px; }
 }

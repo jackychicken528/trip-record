@@ -1,6 +1,32 @@
 import { test, expect } from '@playwright/test';
 import { A, B, DAY, train, journey } from '../test-support/railFixtures.js';
 
+// Route searches use Transitous (MOTIS); requests go through the server relay,
+// or straight to the public API when the relay is unavailable.
+const TRANSITOUS_ROUTES = ['**/api/trip-record/routing/transit/**', 'https://api.transitous.org/**'];
+const motisStop = station => ({ type: 'STOP', id: station.id, name: station.station.replace(/ \(.*\)$/, ''),
+  lat: station.geocoordinates.lat, lon: station.geocoordinates.lon, country: 'DE', tz: 'Europe/Berlin', modes: ['LONG_DISTANCE'] });
+const isPlan = url => /\/plan$/.test(new URL(url).pathname);
+function motisItinerary(hour, name) {
+  // Berlin is UTC+1 on the fixture day.
+  const time = value => `${DAY}T${String(value - 1).padStart(2, '0')}:00:00Z`;
+  const place = (station, value) => ({ ...motisStop(station), stopId: station.id, vertexType: 'TRANSIT',
+    scheduledDeparture: time(value), departure: time(value), scheduledArrival: time(value), arrival: time(value) });
+  return { legs: [{ mode: 'LONG_DISTANCE', from: place(A, hour), to: place(B, hour + 1), startTime: time(hour), endTime: time(hour + 1),
+    scheduledStartTime: time(hour), scheduledEndTime: time(hour + 1), tripId: name, displayName: name,
+    agencyName: 'DB', headsign: 'Hamburg', intermediateStops: [] }] };
+}
+async function mockTransitous(page, plan) {
+  for (const pattern of TRANSITOUS_ROUTES) {
+    await page.route(pattern, async route => {
+      const url = new URL(route.request().url());
+      if (isPlan(url)) { await plan(route, url); return; }
+      const text = (url.searchParams.get('text') || '').toLowerCase();
+      await route.fulfill({ json: text.includes('ber') ? [motisStop(A)] : text.includes('ham') ? [motisStop(B)] : [] });
+    });
+  }
+}
+
 async function setup(page) {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const response = await page.request.post('/api/trip-record/auth/register', { data: { email: `${crypto.randomUUID()}@rail-ui.test`, password: 'test-password' } });
@@ -9,13 +35,24 @@ async function setup(page) {
     { id: 'main-rail', name: '鐵路', icon: 'train', subtypes: [{ id: 'special-rapid', name: '特別快速', color: '#123456' }] },
   ] } });
   let timetableCalls = 0;
+  await mockTransitous(page, async (route, url) => {
+    timetableCalls++;
+    const picker = url.searchParams.get('maxTransfers') === '0';
+    const earlier = url.searchParams.get('arriveBy') === 'true';
+    await route.fulfill({ json: { itineraries: Array.from({ length: 5 }, (_, index) => {
+      const hour = picker && earlier ? 4 + index : picker ? 11 + index : 10 + index;
+      const service = `${index % 2 ? 'Regional Express' : 'Intercity'} ${picker ? earlier ? 200 + index : 300 + index : 100 + index}`;
+      return motisItinerary(hour, service);
+    }) } });
+  });
+  // Eurail stays the source for station names of legacy trips and for the
+  // reservation check of each Transitous train.
   await page.route('https://api.timetable.eurail.com/v2/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/locations')) {
       const query = url.searchParams.get('input').toLowerCase();
       await route.fulfill({ json: query.includes('ber') ? [A] : query.includes('ham') ? [B] : [] }); return;
     }
-    timetableCalls++;
     const picker = url.searchParams.get('maxChange') === '0';
     const earlier = url.searchParams.get('arrival') === 'true';
     await route.fulfill({ json: Array.from({ length: 5 }, (_, index) => {
@@ -124,7 +161,10 @@ test('legacy trains require station resolution and unavailable timetable request
   await page.getByRole('button', { name: '搜尋此列車的較早／較晚班次' }).click();
   await expect(page.getByRole('dialog', { name: '較早／較晚列車', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '關閉', exact: true }).click();
-  await page.route('https://api.timetable.eurail.com/v2/timetable*', route => route.fulfill({ status: 503, json: { resultMessage: '時刻表暫時無法使用' } }));
+  for (const pattern of TRANSITOUS_ROUTES) {
+    await page.route(pattern, route => (isPlan(route.request().url())
+      ? route.fulfill({ status: 503, json: { error: '時刻表暫時無法使用' } }) : route.fallback()));
+  }
   await page.getByRole('button', { name: /搜尋列車/ }).click();
   await expect(page.getByText('時刻表暫時無法使用')).toBeVisible();
   const saved = await (await page.request.get('/api/trip-record/Trip')).json();
@@ -138,7 +178,7 @@ test('legacy train exact station names open alternatives in place', async ({ pag
     departure_time: '10:00', arrival_time: '11:00', duration_minutes: 60 } });
   const trip = await created.json();
   const requests = [];
-  page.on('request', request => { if (request.url().includes('/v2/timetable')) requests.push(new URL(request.url())); });
+  page.on('request', request => { if (isPlan(request.url())) requests.push(new URL(request.url())); });
   await page.goto('/');
   await page.getByRole('button', { name: /Berlin.*Hamburg/ }).first().click();
   await page.getByRole('button', { name: '較早／較晚列車', exact: true }).click();
@@ -148,8 +188,10 @@ test('legacy train exact station names open alternatives in place', async ({ pag
   await expect(dialog.getByRole('combobox')).toHaveCount(0);
   expect(requests.length).toBeGreaterThanOrEqual(2);
   for (const url of requests) {
-    expect(url.searchParams.get('origin')).toBe(A.id);
-    expect(url.searchParams.get('destination')).toBe(B.id);
+    // Stations resolved from Eurail are routed by their coordinates.
+    expect(url.searchParams.get('fromPlace')).toBe(`${A.geocoordinates.lat},${A.geocoordinates.lon}`);
+    expect(url.searchParams.get('toPlace')).toBe(`${B.geocoordinates.lat},${B.geocoordinates.lon}`);
+    expect(url.searchParams.get('maxTransfers')).toBe('0');
   }
   await dialog.getByRole('button', { name: '關閉', exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -186,12 +228,15 @@ test('closing the popup aborts pending timetable searches and preserves the orig
   const pending = new Promise(resolve => { release = resolve; });
   let started = 0;
   let aborted = 0;
-  page.on('requestfailed', request => { if (request.url().includes('/v2/timetable')) aborted++; });
-  await page.route('https://api.timetable.eurail.com/v2/timetable*', async route => {
-    started++;
-    await pending;
-    await route.fulfill({ json: [] }).catch(() => {});
-  });
+  page.on('requestfailed', request => { if (isPlan(request.url())) aborted++; });
+  for (const pattern of TRANSITOUS_ROUTES) {
+    await page.route(pattern, async route => {
+      if (!isPlan(route.request().url())) { await route.fallback(); return; }
+      started++;
+      await pending;
+      await route.fulfill({ json: { itineraries: [] } }).catch(() => {});
+    });
+  }
   await page.goto('/');
   await page.getByRole('button', { name: /Berlin.*Hamburg/ }).first().click();
   await page.getByRole('button', { name: '較早／較晚列車', exact: true }).click();
@@ -210,7 +255,7 @@ test('closing the popup aborts pending timetable searches and preserves the orig
 test('default stations from settings prefill the train search', async ({ page }) => {
   const response = await page.request.post('/api/trip-record/auth/register', { data: { email: `${crypto.randomUUID()}@rail-ui.test`, password: 'test-password' } });
   expect(response.ok()).toBeTruthy();
-  await page.route('https://api.timetable.eurail.com/v2/**', route => route.fulfill({ json: new URL(route.request().url()).searchParams.get('input')?.toLowerCase().includes('ham') ? [B] : [] }));
+  await mockTransitous(page, route => route.fulfill({ json: { itineraries: [] } }));
   await page.request.post('/api/trip-record/TripSettings', { data: { rail_default_origin: A } });
   await page.goto('/settings');
   await expect(page.getByRole('combobox', { name: '預設出發站', exact: true })).toHaveValue(/Berlin/);
@@ -220,4 +265,32 @@ test('default stations from settings prefill the train search', async ({ page })
   await page.goto('/rail');
   await expect(page.getByRole('combobox', { name: '出發站', exact: true })).toHaveValue(/Berlin/);
   await expect(page.getByRole('combobox', { name: '到達站', exact: true })).toHaveValue(/Hamburg/);
+});
+
+test('timetable source and debug mode are chosen in settings and shape the route settings', async ({ page }) => {
+  const response = await page.request.post('/api/trip-record/auth/register', { data: { email: `${crypto.randomUUID()}@rail-ui.test`, password: 'test-password' } });
+  expect(response.ok()).toBeTruthy();
+  await page.goto('/rail');
+  await page.getByRole('button', { name: /路線設定/ }).click();
+  const panel = page.locator('#route-settings');
+  // Transitous routes London transfers, station walks and passes itself.
+  await expect(panel.getByText('Transitous 交通工具與路線')).toBeVisible();
+  await expect(panel.getByText('倫敦轉乘最佳化')).toHaveCount(0);
+  await expect(panel.getByText('鄰近車站步行時間')).toHaveCount(0);
+  await expect(panel.getByText('排除通行證不適用路線')).toHaveCount(0);
+  await expect(panel.getByText('除錯模式')).toHaveCount(0);
+  await page.goto('/settings');
+  await page.locator('#rail-search-source').click();
+  await page.getByRole('option', { name: 'Eurail', exact: true }).click();
+  await page.locator('#rail-debug-mode').click();
+  await expect.poll(async () => {
+    const saved = (await (await page.request.get('/api/trip-record/TripSettings')).json())[0] || {};
+    return [saved.rail_search_source, saved.rail_debug_mode];
+  }).toEqual(['eurail', true]);
+  await page.goto('/rail');
+  await page.getByRole('button', { name: /路線設定/ }).click();
+  await expect(panel.getByText('Transitous 交通工具與路線')).toHaveCount(0);
+  await expect(panel.getByText('倫敦轉乘最佳化')).toBeVisible();
+  await expect(panel.getByText('排除通行證不適用路線')).toBeVisible();
+  await expect(page.getByRole('button', { name: /路線設定/ })).toContainText('除錯已開啟');
 });

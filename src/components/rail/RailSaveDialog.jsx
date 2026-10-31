@@ -6,6 +6,7 @@ import ResponsiveTaskSurface from '../design/ResponsiveTaskSurface';
 import { Button as LegacyButton } from '../ui/button';
 import { convertRailJourney, tripScheduleKey } from '../../lib/railJourney.js';
 import { findDuplicateTrips } from '../../lib/importDuplicate.js';
+import { eurailOnlyOption } from '../../lib/railPlanner/workflow.js';
 import { JourneyCard } from './JourneyCard';
 
 const Button = /** @type {import('react').ComponentType<any>} */ (LegacyButton);
@@ -89,7 +90,7 @@ export default function RailSaveDialog({ payload, context, trips, settings, onCl
         </div>)}
         {duplicateCount > 0 && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowDuplicates} disabled={locked} onChange={event => setAllowDuplicates(event.target.checked)} />{t("已有")} {duplicateCount} {t("筆相同列車，仍然加入完整路線")}</label>}
         {(error || preview.error) && <p role="alert" className="text-sm text-app-danger">{error || preview.error}</p>}
-        <JourneyCard journey={payload.journey} index={0} closeStations={payload.settings.closeStations}
+        <JourneyCard journey={payload.journey} index={0} closeStations={eurailOnlyOption(payload.settings, payload.settings.closeStations)}
           eurostarMinutes={payload.settings.eurostarMinutes} searchDate={payload.searchDate} expandedByDefault />
       </div>
     </ResponsiveTaskSurface>

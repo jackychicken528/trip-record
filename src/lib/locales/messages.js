@@ -4771,5 +4771,321 @@ export default {
   "即時列車資料暫時無法更新。": {
     "en": "Live train data cannot be updated right now.",
     "ja": "列車のリアルタイム情報を現在更新できません。"
+  },
+  "最近搜尋": {
+    "en": "Recent searches",
+    "ja": "最近の検索"
+  },
+  "移除最近搜尋 {0} 至 {1}": {
+    "en": "Remove recent search {0} to {1}",
+    "ja": "最近の検索 {0} → {1} を削除"
+  },
+  "最近 10 次搜尋的路線會顯示在這裡，點擊即可再次搜尋。": {
+    "en": "Your last 10 searched routes appear here. Click one to search again.",
+    "ja": "最近検索した 10 件のルートがここに表示されます。クリックすると再検索します。"
+  },
+  "請選擇第 {0} 個途經站自行安排交通後的出發站。": {
+    "en": "Choose the station where you continue after your own transport at via stop {0}.",
+    "ja": "経由駅 {0} で各自移動した後に乗車する駅を選択してください。"
+  },
+  "途經 {0}：列車到達": {
+    "en": "Via {0}: arrive by train",
+    "ja": "経由 {0}：列車で到着"
+  },
+  "自行安排交通至另一車站": {
+    "en": "Make my own way to another station",
+    "ja": "別の駅まで各自で移動"
+  },
+  "途經 {0}：繼續出發": {
+    "en": "Via {0}: continue from",
+    "ja": "経由 {0}：乗車再開駅"
+  },
+  "自行前往，{0} 起接續列車": {
+    "en": "Own transport; trains from {0}",
+    "ja": "各自移動、{0} 以降の列車に接続"
+  },
+  "自行前往，預留 {0} 分鐘": {
+    "en": "Own transport; {0} min allowed",
+    "ja": "各自移動、{0} 分を確保"
+  },
+  "自行安排交通": {
+    "en": "Own transport",
+    "ja": "各自で移動"
+  },
+  "自行安排": {
+    "en": "Own",
+    "ja": "各自手配"
+  },
+  "此變更與自行安排交通的時間衝突，請先調整前後路段的列車。": {
+    "en": "This change conflicts with the time set for your own transport. Adjust a train in the neighbouring section first.",
+    "ja": "この変更は各自移動の時間と重なります。前後の区間の列車を先に調整してください。"
+  },
+  "Eurail 時刻表找不到所選車站，請改用 Transitous 或重新選擇車站。": {
+    "en": "The Eurail timetable cannot find the selected station. Use Transitous or choose the station again.",
+    "ja": "Eurail 時刻表に選択した駅がありません。Transitous を使うか、駅を選び直してください。"
+  },
+  "Transitous 找不到車站，請重新選擇車站。": {
+    "en": "Transitous cannot find this station. Choose the station again.",
+    "ja": "Transitous で駅が見つかりません。駅を選び直してください。"
+  },
+  "高速列車": {
+    "en": "High-speed trains",
+    "ja": "高速列車"
+  },
+  "長途列車": {
+    "en": "Long-distance trains",
+    "ja": "長距離列車"
+  },
+  "夜車": {
+    "en": "Night trains",
+    "ja": "夜行列車"
+  },
+  "區域列車": {
+    "en": "Regional trains",
+    "ja": "地域列車"
+  },
+  "市郊列車": {
+    "en": "Suburban trains",
+    "ja": "近郊列車"
+  },
+  "電車／輕軌": {
+    "en": "Tram / light rail",
+    "ja": "路面電車／LRT"
+  },
+  "長途巴士": {
+    "en": "Coach",
+    "ja": "長距離バス"
+  },
+  "纜車／登山鐵路": {
+    "en": "Funicular / cable car",
+    "ja": "ケーブルカー／ロープウェイ"
+  },
+  "航班": {
+    "en": "Flights",
+    "ja": "航空便"
+  },
+  "僅鐵路": {
+    "en": "Rail only",
+    "ja": "鉄道のみ"
+  },
+  "鐵路＋市內交通": {
+    "en": "Rail + city transport",
+    "ja": "鉄道＋市内交通"
+  },
+  "市內交通": {
+    "en": "City transport",
+    "ja": "市内交通"
+  },
+  "其他交通": {
+    "en": "Other transport",
+    "ja": "その他の交通"
+  },
+  "電車": {
+    "en": "Tram",
+    "ja": "路面電車"
+  },
+  "纜車": {
+    "en": "Cable car",
+    "ja": "ケーブルカー"
+  },
+  "車站或站點": {
+    "en": "Station or stop",
+    "ja": "駅または停留所"
+  },
+  "找不到車站或站點": {
+    "en": "No stations or stops found",
+    "ja": "駅または停留所が見つかりません"
+  },
+  "搜尋車站或站點": {
+    "en": "Search stations or stops",
+    "ja": "駅または停留所を検索"
+  },
+  "Transitous · {0} 種交通工具": {
+    "en": "Transitous · {0} transport modes",
+    "ja": "Transitous・{0} 種類の交通手段"
+  },
+  "顯示時刻表請求": {
+    "en": "Show timetable requests",
+    "ja": "時刻表リクエストを表示"
+  },
+  "時刻表來源": {
+    "en": "Timetable source",
+    "ja": "時刻表の提供元"
+  },
+  "交通工具": {
+    "en": "Transport modes",
+    "ja": "交通手段"
+  },
+  "額外轉乘時間": {
+    "en": "Extra transfer time",
+    "ja": "追加の乗り換え時間"
+  },
+  "每次轉乘另加預留": {
+    "en": "Added to every transfer",
+    "ja": "乗り換えごとに追加"
+  },
+  "避開強制訂位列車": {
+    "en": "Avoid compulsory reservations",
+    "ja": "座席指定必須の列車を避ける"
+  },
+  "只使用無需訂位的班次": {
+    "en": "Only use services without compulsory reservation",
+    "ja": "予約不要の便のみ利用"
+  },
+  "無障礙路線": {
+    "en": "Step-free routing",
+    "ja": "バリアフリー経路"
+  },
+  "轉乘步行路線適合輪椅": {
+    "en": "Transfer walks suitable for wheelchairs",
+    "ja": "乗り換えの徒歩経路を車椅子対応にする"
+  },
+  "攜帶單車": {
+    "en": "Bring a bicycle",
+    "ja": "自転車を持ち込む"
+  },
+  "只使用可攜帶單車的班次": {
+    "en": "Only use services that carry bicycles",
+    "ja": "自転車を持ち込める便のみ利用"
+  },
+  "路線資料來自": {
+    "en": "Routes from",
+    "ja": "経路データ："
+  },
+  "Transitous 及其資料來源": {
+    "en": "Transitous and its data sources",
+    "ja": "Transitous とそのデータ提供元"
+  },
+  "；訂位及通行證資料來自 Eurail · 所有時間均為車站當地時間": {
+    "en": "; reservation and pass data from Eurail · All times are local station times",
+    "ja": "／予約・パス情報は Eurail・時刻はすべて駅の現地時間"
+  },
+  "已與 Eurail 時刻表核對訂位及通行證資料。": {
+    "en": "Reservation and pass details checked against the Eurail timetable.",
+    "ja": "予約とパスの情報を Eurail 時刻表で確認しました。"
+  },
+  "Eurail 時刻表找不到此班次，訂位及通行證資料按營運商及國家推斷。": {
+    "en": "This service is not on the Eurail timetable, so reservation and pass details are estimated from the operator and country.",
+    "ja": "この便は Eurail 時刻表にないため、予約とパスの情報は運行会社と国から推定しています。"
+  },
+  "正在向 Eurail 時刻表核對訂位及通行證資料…": {
+    "en": "Checking reservation and pass details on the Eurail timetable…",
+    "ja": "Eurail 時刻表で予約とパスの情報を確認中…"
+  },
+  "需另購車票": {
+    "en": "Separate ticket",
+    "ja": "別途乗車券"
+  },
+  "步行 {0} 分鐘": {
+    "en": "{0} min walk",
+    "ja": "徒歩 {0} 分"
+  },
+  "Eurail 時刻表確認此列車不適用通行證。": {
+    "en": "The Eurail timetable confirms that the pass is not valid on this train.",
+    "ja": "Eurail 時刻表により、この列車ではパスが使えないことを確認しました。"
+  },
+  "此列車駛出 Eurail 通行證國家範圍：{0}。": {
+    "en": "This train runs outside the Eurail Pass countries: {0}.",
+    "ja": "この列車は Eurail パス対象国外を走ります：{0}。"
+  },
+  "渡輪一般需另購船票，部分航線為通行證持有人提供折扣。": {
+    "en": "Ferries usually need a separate ticket; some routes give pass holders a discount.",
+    "ja": "フェリーは通常別途乗船券が必要です。一部航路ではパス所持者向けの割引があります。"
+  },
+  "市內交通、巴士及航班一般不包括在 Eurail 通行證內，需另購車票。": {
+    "en": "City transport, buses and flights are usually not included in the Eurail Pass and need a separate ticket.",
+    "ja": "市内交通、バス、航空便は通常 Eurail パスに含まれず、別途乗車券が必要です。"
+  },
+  "OUIGO España 不接受 Eurail 通行證。": {
+    "en": "OUIGO España does not accept the Eurail Pass.",
+    "ja": "OUIGO España では Eurail パスを使えません。"
+  },
+  "Eurail 時刻表列出同一路段的其他班次，但沒有此班次，通行證可能不適用。": {
+    "en": "The Eurail timetable lists other trains on this section but not this one, so the pass may not be valid.",
+    "ja": "Eurail 時刻表には同じ区間の他の列車がありますが、この列車はないため、パスが使えない可能性があります。"
+  },
+  "Italo 私營高鐵不接受 Eurail 通行證。": {
+    "en": "Italo, a private high-speed operator, does not accept the Eurail Pass.",
+    "ja": "民間高速鉄道の Italo では Eurail パスを使えません。"
+  },
+  "FlixTrain 不接受 Eurail 通行證。": {
+    "en": "FlixTrain does not accept the Eurail Pass.",
+    "ja": "FlixTrain では Eurail パスを使えません。"
+  },
+  "Arenaways 不接受 Eurail 通行證。": {
+    "en": "Arenaways does not accept the Eurail Pass.",
+    "ja": "Arenaways では Eurail パスを使えません。"
+  },
+  "Flytoget 機場快線不接受 Eurail 通行證。": {
+    "en": "The Flytoget airport express does not accept the Eurail Pass.",
+    "ja": "空港特急 Flytoget では Eurail パスを使えません。"
+  },
+  "Fertagus 不接受 Eurail 通行證。": {
+    "en": "Fertagus does not accept the Eurail Pass.",
+    "ja": "Fertagus では Eurail パスを使えません。"
+  },
+  "Euskotren 地區鐵路不接受 Eurail 通行證。": {
+    "en": "Euskotren regional trains do not accept the Eurail Pass.",
+    "ja": "地域鉄道 Euskotren では Eurail パスを使えません。"
+  },
+  "FGC 地區鐵路不接受 Eurail 通行證。": {
+    "en": "FGC regional trains do not accept the Eurail Pass.",
+    "ja": "地域鉄道 FGC では Eurail パスを使えません。"
+  },
+  "FGV 地區鐵路不接受 Eurail 通行證。": {
+    "en": "FGV regional trains do not accept the Eurail Pass.",
+    "ja": "地域鉄道 FGV では Eurail パスを使えません。"
+  },
+  "SFM 地區鐵路不接受 Eurail 通行證。": {
+    "en": "SFM regional trains do not accept the Eurail Pass.",
+    "ja": "地域鉄道 SFM では Eurail パスを使えません。"
+  },
+  "EAV／Circumvesuviana 不接受 Eurail 通行證。": {
+    "en": "EAV / Circumvesuviana does not accept the Eurail Pass.",
+    "ja": "EAV／Circumvesuviana では Eurail パスを使えません。"
+  },
+  "登山鐵路一般只為通行證持有人提供折扣，需另購車票。": {
+    "en": "Mountain railways usually give pass holders a discount only; a separate ticket is needed.",
+    "ja": "登山鉄道は通常パス所持者向けの割引のみで、別途乗車券が必要です。"
+  },
+  "荷蘭私營區域列車不接受 Eurail 通行證。": {
+    "en": "Private regional trains in the Netherlands do not accept the Eurail Pass.",
+    "ja": "オランダの民間地域列車では Eurail パスを使えません。"
+  },
+  "Arriva 捷克／斯洛伐克列車不接受 Eurail 通行證。": {
+    "en": "Arriva trains in Czechia and Slovakia do not accept the Eurail Pass.",
+    "ja": "チェコ／スロバキアの Arriva 列車では Eurail パスを使えません。"
+  },
+  "Transitous 交通工具與路線": {
+    "en": "Transitous modes and routing",
+    "ja": "Transitous の交通手段と経路"
+  },
+  "Transitous（MOTIS）涵蓋列車、地鐵、電車及巴士，並自行計算轉乘步行。時刻表來源可在設定頁更改。": {
+    "en": "Transitous (MOTIS) covers trains, metro, trams and buses, and routes transfer walks itself. Change the timetable source on the Settings page.",
+    "ja": "Transitous（MOTIS）は列車・地下鉄・路面電車・バスに対応し、乗り換えの徒歩経路も自動で計算します。時刻表ソースは設定ページで変更できます。"
+  },
+  "列車搜尋使用的時刻表來源及除錯選項。": {
+    "en": "Timetable source and debug options for train search.",
+    "ja": "列車検索で使う時刻表ソースとデバッグ設定。"
+  },
+  "Transitous（MOTIS）涵蓋列車、地鐵、電車及巴士；Eurail 只有列車，並提供倫敦轉乘、鄰近車站及通行證篩選選項。": {
+    "en": "Transitous (MOTIS) covers trains, metro, trams and buses. Eurail covers trains only and adds London transfer, nearby-station and pass filter options.",
+    "ja": "Transitous（MOTIS）は列車・地下鉄・路面電車・バスに対応します。Eurail は列車のみで、ロンドン乗り換え・近隣駅・パス対象の絞り込み設定があります。"
+  },
+  "在列車搜尋顯示時刻表請求。": {
+    "en": "Show timetable requests in train search.",
+    "ja": "列車検索で時刻表リクエストを表示します。"
+  },
+  "切換列車搜尋除錯模式": {
+    "en": "Toggle train search debug mode",
+    "ja": "列車検索のデバッグモードを切り替え"
+  },
+  "暫時無法連接 Transitous，請稍後再試。": {
+    "en": "Cannot reach Transitous right now. Please try again later.",
+    "ja": "Transitous に接続できません。しばらくしてから再試行してください。"
+  },
+  "Transitous 查詢次數已達上限，請稍後再試。": {
+    "en": "Transitous request limit reached. Please try again later.",
+    "ja": "Transitous の問い合わせ上限に達しました。しばらくしてから再試行してください。"
   }
 };

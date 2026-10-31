@@ -4,7 +4,7 @@ export { RAIL_TRIP_FIELDS, tripScheduleKey, railLegKey, linkedJourneyIsCurrent, 
 import tzlookup from '@photostructure/tz-lookup';
 import { parseEurailTripJson } from './textImport.js';
 import { getTransportTypes } from './tripHelpers.js';
-import { trainBadgeClass } from './railPlanner/journey-planner.js';
+import { trainBadgeClass, trainTripCategory } from './railPlanner/journey-planner.js';
 
 
 
@@ -48,13 +48,23 @@ export function stationOffsetOptions(point) {
   } catch { return []; }
 }
 
+// Non-rail Transitous legs are saved under the built-in city/bus/water types.
+const MODE_CATEGORIES = {
+  SUBWAY: ['main-city-rail', '地鐵'], METRO: ['main-city-rail', '地鐵'], TRAM: ['main-city-rail', '路面電車'],
+  FUNICULAR: ['main-city-rail', '其他'], AERIAL_LIFT: ['main-other', '其他'], BUS: ['main-bus', '巴士'],
+  COACH: ['main-bus', '巴士'], FERRY: ['main-water', '渡輪'], AIRPLANE: ['main-air', '航空'], OTHER: ['main-other', '其他'],
+};
+
 export function convertRailJourney(journey, settings, overrides = {}) {
   const types = getTransportTypes(settings);
   return (journey?.legs || []).flatMap((leg, legIndex) => {
     if (leg.type !== 'TRAIN_TRAVEL') return [];
     const trip = parseEurailTripJson({ ...journey, legs: [leg] })[0];
     if (!trip) throw new Error(t("列車資料缺少有效的車站或日期時間。"));
-    const category = String(leg.transport?.type || '').trim() || String(leg.trainType || '').trim() || 'Train';
+    const modeCategory = MODE_CATEGORIES[leg.transport?.mode];
+    // Metro and tram keep the built-in city-rail types; other trains use their badge category.
+    const category = (modeCategory?.[0] === 'main-city-rail' ? modeCategory[1] : trainTripCategory(leg)) || modeCategory?.[1]
+      || String(leg.transport?.type || '').trim() || String(leg.trainType || '').trim() || 'Train';
     const matchesCategory = value => String(value || '').trim().toLocaleLowerCase() === category.toLocaleLowerCase();
     const matchedMain = types.find(type => type.subtypes.some(subtype => matchesCategory(subtype.name)
       || subtype.legacy_names?.some(matchesCategory)));
@@ -62,7 +72,8 @@ export function convertRailJourney(journey, settings, overrides = {}) {
       || subtype.legacy_names?.some(matchesCategory));
     const highSpeed = trainBadgeClass(leg) === 'high-speed'
       || /HIGH[_ ]SPEED|Frecciarossa|Italo/i.test(`${leg.trainType || ''} ${leg.transport?.type || ''} ${leg.transport?.code || ''}`);
-    const main = matchedMain || types.find(type => type.id === (highSpeed ? 'main-high-speed-rail' : 'main-rail'))
+    const main = matchedMain || (modeCategory && types.find(type => type.id === modeCategory[0]))
+      || types.find(type => type.id === (highSpeed ? 'main-high-speed-rail' : 'main-rail'))
       || types.find(type => type.icon === (highSpeed ? 'train-fast' : 'train'));
     Object.assign(trip, { category, category_id: subtype?.id || null, main_category_id: main?.id || 'main-rail',
       departure_station_id: leg.start.id || null, arrival_station_id: leg.end.id || null });

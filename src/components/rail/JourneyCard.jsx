@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { eurostarBufferIssue, canCheckSeatAvailability, formatDuration, isOutsidePassNetwork, journeyChangeCount, journeyReservationFees, stationName, statusLabel, } from '../../lib/railPlanner/journey-planner.js';
 import { ReservationFeePair } from './ReservationFees';
 import { TimeWithDateChange } from './TimeWithDateChange';
-import { CheckInRow, StationChangeRow, TrainLegRow } from './JourneyRows';
+import { CheckInRow, SelfTransferRow, StationChangeRow, TrainLegRow } from './JourneyRows';
 async function copyText(text) {
     if (navigator.clipboard?.writeText) {
         try {
@@ -125,6 +125,8 @@ export function JourneyCard({ journey, index, closeStations, eurostarMinutes, se
         <div className="itinerary-list">
           {itineraryLegs.map(({ leg, legIndex }) => (leg.type === 'CHKI'
             ? <CheckInRow leg={leg} searchDate={searchDate} key={leg.id || legIndex}/>
+            : leg.type === 'SELF_TRANSFER'
+              ? <SelfTransferRow leg={leg} searchDate={searchDate} key={leg.id || legIndex}/>
             : leg.type === 'TRAIN_TRAVEL'
                 ? (<TrainLegRow leg={leg} searchDate={searchDate} key={leg.id || legIndex} onAdjust={onAdjustTrain ? () => onAdjustTrain(legIndex) : undefined} onEditTime={onEditTrainTime ? (endpoint, value) => onEditTrainTime(legIndex, endpoint, value) : undefined} onCheckSeatAvailability={onCheckSeatAvailability && canCheckSeatAvailability(leg)
                         ? () => onCheckSeatAvailability(legIndex)

@@ -52,24 +52,24 @@ test('conversion ignores transfer/check-in rows, handles missing IDs and resolve
   const entries = convertRailJourney(journey([walk, leg]), custom);
   assert.equal(entries.length, 1); assert.equal(entries[0].legIndex, 1);
   assert.equal(entries[0].trip.departure_station_id, null); assert.equal(entries[0].trip.category_id, null);
-  assert.equal(entries[0].trip.category, 'Train'); assert.equal(entries[0].trip.main_category_id, 'custom-rail');
+  assert.equal(entries[0].trip.category, 'Intercity'); assert.equal(entries[0].trip.main_category_id, 'custom-rail');
   assert.throws(() => convertRailJourney(journey([{ ...leg, start: {} }])), /缺少/);
 });
 
-test('conversion preserves each result train type instead of selecting the first configured subtype', () => {
+test('conversion saves each train under its badge category instead of selecting the first configured subtype', () => {
   const settings = { transport_types: [{ id: 'rail', name: '鐵路', icon: 'train', subtypes: [
-    { id: 'special', name: '特別快速' }, { id: 'regional', name: 'Regional Express' },
+    { id: 'special', name: '特別快速' }, { id: 'express', name: 'Express Train' },
   ] }] };
-  for (const type of ['Intercity', 'Regional Express', 'Nightjet', 'ICE']) {
-    const leg = train(); leg.transport.type = type;
+  for (const [type, code, category] of [['Intercity', 'IC 1', 'Intercity'], ['Regional Express', 'RE 1', 'Express Train'],
+    ['Nightjet', 'NJ 1', 'Night Train'], ['Regionalbahn', 'RB 1', 'Train'], ['ICE', 'ICE 1', 'HSR']]) {
+    const leg = train(); leg.transport = { ...leg.transport, type, code };
     const [{ trip }] = convertRailJourney(journey([leg]), settings);
-    assert.equal(trip.category, type);
-    assert.equal(trip.category_id, type === 'Regional Express' ? 'regional' : null);
-    assert.notEqual(trip.category_id, 'special');
+    assert.equal(trip.category, category);
+    assert.equal(trip.category_id, category === 'Express Train' ? 'express' : null);
   }
-  const leg = train(); leg.transport.type = ' '; leg.trainType = 'HIGH_SPEED';
+  const leg = train(); leg.transport = { ...leg.transport, type: ' ', code: '' }; leg.trainType = 'HIGH_SPEED';
   const [{ trip }] = convertRailJourney(journey([leg]));
-  assert.equal(trip.category, 'HIGH_SPEED'); assert.equal(trip.main_category_id, 'main-high-speed-rail');
+  assert.equal(trip.category, 'HSR'); assert.equal(trip.main_category_id, 'main-high-speed-rail');
 });
 
 test('exact station resolution ignores partial matches and refuses ambiguous names or wrong countries', () => {

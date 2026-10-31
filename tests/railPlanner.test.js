@@ -11,7 +11,7 @@ function mockFetch(t, handler) {
   globalThis.fetch = async (url, options = {}) => { const parsed = new URL(url); calls.push({ url: parsed, options }); return Response.json(await handler(parsed, options)); };
   t.after(() => { globalThis.fetch = original; }); return calls;
 }
-function query(extra = {}) { return { origin: A, destination: B, vias: [], timestamp: `${DAY}T09:00`, arrival: false, minChangeTime: 3, ...extra }; }
+function query(extra = {}) { return { source: 'eurail', origin: A, destination: B, vias: [], timestamp: `${DAY}T09:00`, arrival: false, minChangeTime: 3, ...extra }; }
 
 test('native timetable contract keeps station-local timestamps and explicit currency, stops, changes and cancellation', async t => {
   const result = journey(); const calls = mockFetch(t, () => [result]); const controller = new AbortController();

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createUkRailRealtime } from './ukRailRealtime.js';
 import { createTransitousRailRealtime } from './transitousRailRealtime.js';
+import { createTransitousRouting, TRANSITOUS_ROUTING_PREFIX } from './transitousRouting.js';
 import { railRealtimeProvider } from '../src/lib/ukRailRealtime.js';
 import { createWebPushService } from './webPush.js';
 import { prepareRailSave, applyRailSave } from '../src/lib/railSave.js';
@@ -232,6 +233,9 @@ export function tripRecordStoragePlugin({
   const ukRailRealtime = createUkRailRealtime({ refreshToken: rttRefreshToken, dataDir, fetchImpl: rttFetch });
   const transitousRailRealtime = createTransitousRailRealtime({
     dataDir, apiUrl: transitousApiUrl, contact: transitousContact || pushSubject, fetchImpl: transitousFetch,
+  });
+  const transitousRouting = createTransitousRouting({
+    apiUrl: transitousApiUrl, contact: transitousContact || pushSubject, fetchImpl: transitousFetch,
   });
   // Domestic GB trains go to RTT, other European trains to Transitous.
   async function railLookup(trips, profile) {
@@ -603,6 +607,27 @@ export function tripRecordStoragePlugin({
         sendJson(res, 200, await railLookup(body.trips, normalizeRailRefreshProfile(body.refresh_profile)));
         // Fresh live data may change a train another device is waiting for.
         if (!rttWithoutLocalAuth) notifications.tick().catch(error => console.warn('Train update check failed:', error.code || error.name));
+        return;
+      }
+
+      // Route planning relay: the planner falls back to the public API when
+      // this answers 401/404, e.g. in Supabase mode without a server session.
+      if (requestUrl.pathname.startsWith(TRANSITOUS_ROUTING_PREFIX)) {
+        if (!rttWithoutLocalAuth && !await requireUser(req, res, data)) return;
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return;
+        }
+        const result = await transitousRouting.handle(requestUrl);
+        res.setHeader('Cache-Control', 'no-store');
+        if (result.retryAfter) res.setHeader('Retry-After', String(result.retryAfter));
+        if (result.body) {
+          sendJson(res, result.status, result.body);
+        } else {
+          res.statusCode = result.status;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(result.text);
+        }
         return;
       }
 
