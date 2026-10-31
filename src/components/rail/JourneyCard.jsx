@@ -4,7 +4,9 @@ import { useState } from 'react';
 import { eurostarBufferIssue, canCheckSeatAvailability, formatDuration, isOutsidePassNetwork, journeyChangeCount, journeyReservationFees, stationName, statusLabel, } from '../../lib/railPlanner/journey-planner.js';
 import { ReservationFeePair } from './ReservationFees';
 import { TimeWithDateChange } from './TimeWithDateChange';
-import { CheckInRow, SelfTransferRow, StationChangeRow, TrainLegRow } from './JourneyRows';
+import { SelfTransferSegment, TimelineStation, TrainLegRow } from './JourneyRows';
+import { TransportModeList } from './TransportModeIcon';
+import { buildJourneyTimeline } from '../../lib/railPlanner/journeyTimeline.js';
 async function copyText(text) {
     if (navigator.clipboard?.writeText) {
         try {
@@ -45,14 +47,12 @@ export function JourneyOverview({ journeys, searchDate, }) {
       {journeys.map((journey, index) => {
             const changes = journeyChangeCount(journey);
             const reservationFees = journeyReservationFees(journey);
-            return (<button className="journey-overview-card" type="button" key={journey.id} aria-controls={`journey-card-${index}`} onClick={() => openJourney(index)}>
-            <span className="journey-overview-number">{String(index + 1).padStart(2, '0')}</span>
+            return (<button className="journey-overview-row" type="button" key={journey.id} aria-controls={`journey-card-${index}`} onClick={() => openJourney(index)}>
+            <span className="journey-overview-number">{t("路線 {0}", { 0: index + 1 })}</span>
             <span className="journey-overview-times"><strong><TimeWithDateChange value={journey.departure} searchDate={searchDate}/></strong><i aria-hidden="true">→</i><strong><TimeWithDateChange value={journey.arrival} searchDate={searchDate}/></strong></span>
-            <span className="journey-overview-meta"><span>{formatDuration(journey.duration)}</span><span>{changes} {changes === 1 ? t("次轉乘") : t("次轉乘")}</span></span>
-            <span className="journey-overview-fee">
-              <small>{t("訂位費用")}</small>
-              <ReservationFeePair second={reservationFees.second} first={reservationFees.first} compact unavailable={isOutsidePassNetwork(journey.journeyReservationStatus)}/>
-            </span>
+            <span className="journey-overview-meta"><span>{formatDuration(journey.duration)}</span><span>{t("{0} 次轉乘", { 0: changes })}</span></span>
+            <span className="journey-overview-fee"><ReservationFeePair second={reservationFees.second} first={reservationFees.first} compact unavailable={isOutsidePassNetwork(journey.journeyReservationStatus)}/></span>
+            <TransportModeList legs={journey.legs}/>
           </button>);
         })}
     </nav>);
@@ -78,9 +78,7 @@ export function JourneyCard({ journey, index, closeStations, eurostarMinutes, se
                 : checkedAvailability.length
                     ? t("即時：兩種艙等均有位")
                     : '';
-    const itineraryLegs = journey.legs
-        .map((leg, legIndex) => ({ leg, legIndex }))
-        .filter(({ leg }) => leg.type !== 'PLATFORM_CHANGE');
+    const timeline = buildJourneyTimeline(journey);
     async function copyForTripRecord() {
         setCopyStatus('copying');
         try {
@@ -106,10 +104,14 @@ export function JourneyCard({ journey, index, closeStations, eurostarMinutes, se
     const openByDefault = focused || expandedByDefault || (expandedByDefault === undefined && index === 0);
     return (<details className={`journey-card ${focused ? 'focused-journey' : ''}`} id={`${idPrefix}-${index}`} open={openByDefault ? true : undefined}>
       <summary className="journey-summary">
-        <span className="journey-number">{String(index + 1).padStart(2, '0')}</span>
-        <span className="time-block"><strong><TimeWithDateChange value={journey.departure} searchDate={searchDate}/></strong><span>{stationName(first?.station ?? '')}</span></span>
-        <span className="journey-line"><span>{formatDuration(journey.duration)}</span><i /><small>{changes} {changes === 1 ? t("次轉乘") : t("次轉乘")}</small></span>
-        <span className="time-block align-right"><strong><TimeWithDateChange value={journey.arrival} searchDate={searchDate}/></strong><span>{stationName(last?.station ?? '')}</span></span>
+        <span className="journey-number">{t("路線 {0}", { 0: index + 1 })}</span>
+        <span className="journey-summary-times"><strong><TimeWithDateChange value={journey.departure} searchDate={searchDate}/></strong><i aria-hidden="true">→</i><strong><TimeWithDateChange value={journey.arrival} searchDate={searchDate}/></strong></span>
+        <span className="journey-summary-stations">{stationName(first?.station ?? '')} <i aria-hidden="true">→</i> {stationName(last?.station ?? '')}</span>
+        <span className="journey-summary-meta">
+          <span>{t("所需時間")} <strong>{formatDuration(journey.duration)}</strong></span>
+          <span>{t("{0} 次轉乘", { 0: changes })}</span>
+          <TransportModeList legs={journey.legs}/>
+        </span>
         <span className="reservation-total">
           <span>{t("訂位費用")}</span>
           <ReservationFeePair second={reservationFees.second} first={reservationFees.first} compact unavailable={isOutsidePassNetwork(journey.journeyReservationStatus)}/>
@@ -119,19 +121,14 @@ export function JourneyCard({ journey, index, closeStations, eurostarMinutes, se
       </summary>
       <div className="journey-detail">
         {issue > 0 && <div className="journey-warning"><strong>{t("Eurostar 轉乘緩衝不足")} {issue} {t("分鐘。")}</strong> {t("請選擇更早的接駁列車。")}</div>}
-        <div className="itinerary-head" aria-hidden="true">
-          <span>{t("類型")}</span><span>{t("列車")}</span><span>{t("出發")}</span><span>{t("時間")}</span><span /><span>{t("到達")}</span><span>{t("時間")}</span><span>{t("所需時間")}</span><span>{t("訂位")}</span><span />
-        </div>
-        <div className="itinerary-list">
-          {itineraryLegs.map(({ leg, legIndex }) => (leg.type === 'CHKI'
-            ? <CheckInRow leg={leg} searchDate={searchDate} key={leg.id || legIndex}/>
-            : leg.type === 'SELF_TRANSFER'
-              ? <SelfTransferRow leg={leg} searchDate={searchDate} key={leg.id || legIndex}/>
-            : leg.type === 'TRAIN_TRAVEL'
-                ? (<TrainLegRow leg={leg} searchDate={searchDate} key={leg.id || legIndex} onAdjust={onAdjustTrain ? () => onAdjustTrain(legIndex) : undefined} onEditTime={onEditTrainTime ? (endpoint, value) => onEditTrainTime(legIndex, endpoint, value) : undefined} onCheckSeatAvailability={onCheckSeatAvailability && canCheckSeatAvailability(leg)
-                        ? () => onCheckSeatAvailability(legIndex)
-                        : undefined} adjusting={adjusting} activeAdjustment={activeTrainAdjustment?.legIndex === legIndex ? activeTrainAdjustment.direction : null}/>)
-                : <StationChangeRow leg={leg} closeStations={closeStations} searchDate={searchDate} key={leg.id || legIndex}/>))}
+        <div className="journey-timeline">
+          {timeline.map((item, itemIndex) => (item.kind === 'station'
+            ? <TimelineStation node={item} closeStations={closeStations} searchDate={searchDate} key={`station-${itemIndex}`}/>
+            : item.kind === 'self-transfer'
+              ? <SelfTransferSegment leg={item.leg} searchDate={searchDate} key={item.leg.id || `self-${item.legIndex}`}/>
+              : (<TrainLegRow leg={item.leg} searchDate={searchDate} key={item.leg.id || item.legIndex} onAdjust={onAdjustTrain ? () => onAdjustTrain(item.legIndex) : undefined} onEditTime={onEditTrainTime ? (endpoint, value) => onEditTrainTime(item.legIndex, endpoint, value) : undefined} onCheckSeatAvailability={onCheckSeatAvailability && canCheckSeatAvailability(item.leg)
+                    ? () => onCheckSeatAvailability(item.legIndex)
+                    : undefined} adjusting={adjusting} activeAdjustment={activeTrainAdjustment?.legIndex === item.legIndex ? activeTrainAdjustment.direction : null}/>)))}
         </div>
         <div className="journey-card-actions">
           <span>

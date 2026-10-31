@@ -5087,5 +5087,33 @@ export default {
   "Transitous 查詢次數已達上限，請稍後再試。": {
     "en": "Transitous request limit reached. Please try again later.",
     "ja": "Transitous の問い合わせ上限に達しました。しばらくしてから再試行してください。"
+  },
+  "路線 {0}": {
+    "en": "Route {0}",
+    "ja": "経路 {0}"
+  },
+  "轉乘 {0} 分": {
+    "en": "Transfer {0} min",
+    "ja": "乗換 {0}分"
+  },
+  "等候 {0} 分": {
+    "en": "Wait {0} min",
+    "ja": "待ち {0}分"
+  },
+  "步行約 {0} 分 · {1} km": {
+    "en": "About {0} min walk · {1} km",
+    "ja": "徒歩約 {0}分 · {1} km"
+  },
+  "{0} 號月台到": {
+    "en": "Arr. platform {0}",
+    "ja": "{0}番線着"
+  },
+  "{0} 號月台發": {
+    "en": "Dep. platform {0}",
+    "ja": "{0}番線発"
+  },
+  "Eurostar 報到截止": {
+    "en": "Eurostar check-in closes",
+    "ja": "Eurostar チェックイン締切"
   }
 };

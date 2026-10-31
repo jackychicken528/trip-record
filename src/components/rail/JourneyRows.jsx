@@ -2,10 +2,27 @@ import { t } from '@/lib/i18n.js';
 import { useLanguage } from '@/lib/LanguageContext';
 import ResponsiveTaskSurface from '../design/ResponsiveTaskSurface';
 import { useId, useState } from 'react';
-import { closeTransferEstimate, durationInMinutes, formatDuration, isEurostar, isReservationActionable, isOutsidePassNetwork, journeyKey, legReservationFee, reservationSiteUrlForLeg, shiftWallClock, stationName, statusClass, statusLabel, stopTime, trainBadgeClass, trainLegs, trainName, trainTypeLabel, } from '../../lib/railPlanner/journey-planner.js';
+import { Footprints, Route as RouteIcon } from 'lucide-react';
+import { closeTransferEstimate, formatDuration, isEurostar, isReservationActionable, isOutsidePassNetwork, journeyKey, legReservationFee, reservationSiteUrlForLeg, shiftWallClock, stationName, statusClass, statusLabel, stopTime, trainBadgeClass, trainLegs, trainName, } from '../../lib/railPlanner/journey-planner.js';
 import { FACILITY_LABELS } from '../../lib/railPlanner/constants.js';
 import { ReservationFeePair } from './ReservationFees';
 import { TimeWithDateChange } from './TimeWithDateChange';
+import { TransportModeBadge } from './TransportModeIcon';
+/** @returns {import('react').CSSProperties} */
+function cssVariables(values) {
+    return values;
+}
+function segmentLineColor(segment) {
+    if (!segment)
+        return 'transparent';
+    return segment.kind === 'train' ? `var(--mode-${trainBadgeClass(segment.leg)})` : 'var(--rail-grey)';
+}
+function TimeRange({ leg, searchDate }) {
+    return (<span className="timeline-time">
+      <span className="timeline-time-range"><strong><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong><i aria-hidden="true">–</i><strong><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong></span>
+      <small>{formatDuration(leg.duration)}</small>
+    </span>);
+}
 function SeatClassAvailability({ label, available, }) {
   useLanguage();
     const state = available === true ? 'available' : available === false ? 'sold-out' : 'unknown';
@@ -88,18 +105,19 @@ export function TrainLegRow({ leg, searchDate, onAdjust, onEditTime, onCheckSeat
         if (await onEditTime(timeEditor, timeDraft))
             setTimeEditor(null);
     }
-    return (<details className="train-leg">
-      <summary className="leg-summary-grid">
-        <span className={`train-badge ${trainBadgeClass(leg)}`}>{trainTypeLabel(leg)}</span>
-        <span className="train-name"><strong>{trainName(leg)}</strong><small>{leg.transport?.operatorName ?? leg.transport?.type ?? t("列車服務")}{leg._manualTime ? t(" · 時間已手動修改") : ''}</small></span>
-        <span className="mobile-leg-route"><strong><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong> {stationName(leg.start.station)} <i aria-hidden="true">→</i> <strong><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong> {stationName(leg.end.station)}</span>
-        <span className="leg-station">{stationName(leg.start.station)}</span>
-        <strong className="leg-time"><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong>
-        <span className="leg-arrow" aria-hidden="true"><i /></span>
-        <span className="leg-station">{stationName(leg.end.station)}</span>
-        <strong className="leg-time"><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong>
-        <span className="leg-duration">{formatDuration(leg.duration)}</span>
-        <span className={`reservation-status ${separateTicket ? 'separate-ticket' : statusClass(reservationStatus)}`}>{separateTicket ? t("需另購車票") : statusLabel(reservationStatus)}</span>
+    const showFees = !separateTicket && reservationStatus !== 'NO_RESERVATION';
+    return (<details className="train-leg timeline-segment" style={cssVariables({ '--segment-color': `var(--mode-${trainBadgeClass(leg)})` })}>
+      <summary className="timeline-row timeline-leg-summary">
+        <TimeRange leg={leg} searchDate={searchDate}/>
+        <span className="timeline-track" aria-hidden="true"/>
+        <span className="timeline-service">
+          <TransportModeBadge leg={leg}/>
+          <span className="train-name"><strong>{trainName(leg)}</strong><small>{leg.transport?.operatorName ?? leg.transport?.type ?? t("列車服務")}{leg._manualTime ? t(" · 時間已手動修改") : ''}</small></span>
+        </span>
+        <span className="timeline-meta">
+          <span className={`reservation-status ${separateTicket ? 'separate-ticket' : statusClass(reservationStatus)}`}>{separateTicket ? t("需另購車票") : statusLabel(reservationStatus)}</span>
+          {showFees && <ReservationFeePair second={secondReservationFee} first={firstReservationFee} compact unavailable={outsidePassNetwork}/>}
+        </span>
         <span className="row-chevron" aria-hidden="true">⌄</span>
       </summary>
       <div className="leg-detail-grid">
@@ -211,69 +229,53 @@ export function TrainPickerModal({ picker, eurostarMinutes, searchDate, onClose,
         <footer className="train-picker-foot">{t("選擇班次後將重建受時間影響的連接，儲存前可預覽完整路線。")}</footer>
     </ResponsiveTaskSurface>);
 }
-export function StationChangeRow({ leg, closeStations, searchDate, }) {
+function TransferSummary({ node, closeStations }) {
   useLanguage();
-    // Transitous walks are routed footpaths, not Eurail transfer allowances.
-    const routedWalk = leg._source === 'transitous';
-    const close = routedWalk ? null : closeTransferEstimate(leg, closeStations);
-    const isPublic = leg.type.includes('PUBLIC_TRANSPORT') && !close;
-    const actualMinutes = durationInMinutes(leg.duration);
-    const label = routedWalk || close ? t("車站之間步行") : isPublic ? t("站內轉乘") : t("轉換車站");
-    const detail = routedWalk
-        ? `${t("步行 {0} 分鐘", { 0: actualMinutes })}${typeof leg.distanceMeters === 'number' ? ` · ${(leg.distanceMeters / 1000).toFixed(1)} km` : ''}`
-        : close
-        ? `${close.minutes} min walk estimate · ${actualMinutes} min allowed · ${close.distance.toFixed(1)} km`
-        : isPublic
-            ? `${formatDuration(leg.duration)} by local public transport${leg._transferRetimed ? t(" · 估算時間") : ''}`
-            : `${formatDuration(leg.duration)} transfer`;
-    const badge = routedWalk || close ? 'WALK' : isPublic ? 'LOCAL' : 'XFER';
-    return (<div className={`leg-summary-grid station-change-row ${isPublic ? 'public-transfer' : ''}`}>
-      <span className={`train-badge transfer-badge ${routedWalk || close ? 'walk-badge' : ''}`}>{badge}</span>
-      <span className="train-name"><strong>{t(label)}</strong><small>{detail}</small></span>
-      <span className="mobile-leg-route"><strong><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong> {stationName(leg.start.station)} <i aria-hidden="true">→</i> <strong><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong> {stationName(leg.end.station)}</span>
-      <span className="leg-station">{stationName(leg.start.station)}</span>
-      <strong className="leg-time"><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong>
-      <span className="leg-arrow" aria-hidden="true"><i /></span>
-      <span className="leg-station">{stationName(leg.end.station)}</span>
-      <strong className="leg-time"><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong>
-      <span className="leg-duration">{close ? `${close.minutes}m walk` : formatDuration(leg.duration)}</span>
-      <span className={`transfer-kind ${isPublic ? 'public' : routedWalk || close ? 'walk' : ''}`}>{isPublic ? t("市內公共交通") : routedWalk || close ? 'Walk' : 'Transfer'}</span>
-      <span className="row-spacer" aria-hidden="true"/>
+    if (node.waitMinutes === null && !node.transferMinutes)
+        return <span className="timeline-transfer" />;
+    // Eurail walks between close stations get a walking estimate next to the allowance.
+    const close = node.connectors.map((leg) => (leg._source === 'transitous' ? null : closeTransferEstimate(leg, closeStations))).find(Boolean);
+    const transferTitle = node.publicTransportTransfer ? t("市內公共交通") : node.walkingTransfer ? t("車站之間步行") : '';
+    return (<span className="timeline-transfer">
+      <span title={transferTitle || undefined}>
+        {node.walkingTransfer && node.transferMinutes > 0 && <Footprints aria-hidden="true" focusable="false"/>}
+        {t("轉乘 {0} 分", { 0: node.transferMinutes })}
+      </span>
+      {node.waitMinutes !== null && <span>{t("等候 {0} 分", { 0: node.waitMinutes })}</span>}
+      {close && <small>{t("步行約 {0} 分 · {1} km", { 0: close.minutes, 1: close.distance.toFixed(1) })}</small>}
+    </span>);
+}
+export function TimelineStation({ node, closeStations, searchDate }) {
+  useLanguage();
+    const platforms = [
+        node.arrivalPlatform && t("{0} 號月台到", { 0: node.arrivalPlatform }),
+        node.departurePlatform && t("{0} 號月台發", { 0: node.departurePlatform }),
+    ].filter(Boolean);
+    const position = node.isOrigin ? ' is-origin' : node.isDestination ? ' is-destination' : '';
+    return (<div className={`timeline-row timeline-station${position}`} style={cssVariables({ '--line-before': segmentLineColor(node.previousSegment), '--line-after': segmentLineColor(node.nextSegment) })}>
+      <TransferSummary node={node} closeStations={closeStations}/>
+      <span className="timeline-track" aria-hidden="true"><i className="timeline-node"/></span>
+      <strong className="timeline-station-name">{node.name}</strong>
+      <span className="timeline-station-notes">
+        {platforms.map((platform) => <span key={platform}>{platform}</span>)}
+        {node.checkIn && <span className="timeline-checkin">{t("Eurostar 報到截止")} <TimeWithDateChange value={node.checkIn.start.dateTimeInISO} searchDate={searchDate}/></span>}
+      </span>
     </div>);
 }
-export function CheckInRow({ leg, searchDate }) {
-  useLanguage();
-    return (<div className="leg-summary-grid station-change-row checkin-row">
-      <span className="train-badge checkin-badge">CHECK</span>
-      <span className="train-name"><strong>{t("Eurostar 報到")}</strong><small>{t("登車前的邊境及行李檢查")}</small></span>
-      <span className="mobile-leg-route"><strong><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong> {t("開始報到")} <i aria-hidden="true">→</i> <strong><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong> {t("列車出發")}</span>
-      <span className="leg-station">{t("報到截止")}</span>
-      <strong className="leg-time"><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong>
-      <span className="leg-arrow" aria-hidden="true"><i /></span>
-      <span className="leg-station">{t("列車出發")}</span>
-      <strong className="leg-time"><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong>
-      <span className="leg-duration">{formatDuration(leg.duration)}</span>
-      <span className="transfer-kind checkin">Check-in</span>
-      <span className="row-spacer" aria-hidden="true"/>
-    </div>);
-}
-export function SelfTransferRow({ leg, searchDate }) {
+export function SelfTransferSegment({ leg, searchDate }) {
   useLanguage();
     const plan = leg._selfTransfer ?? {};
     const detail = plan.departureTime
         ? t("自行前往，{0} 起接續列車", { 0: plan.departureTime })
         : t("自行前往，預留 {0} 分鐘", { 0: plan.minutes ?? 0 });
-    return (<div className="leg-summary-grid station-change-row self-transfer-row">
-      <span className="train-badge self-transfer-badge">OWN</span>
-      <span className="train-name"><strong>{t("自行安排交通")}</strong><small>{detail}</small></span>
-      <span className="mobile-leg-route"><strong><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong> {stationName(leg.start.station)} <i aria-hidden="true">→</i> <strong><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong> {stationName(leg.end.station)}</span>
-      <span className="leg-station">{stationName(leg.start.station)}</span>
-      <strong className="leg-time"><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></strong>
-      <span className="leg-arrow" aria-hidden="true"><i /></span>
-      <span className="leg-station">{stationName(leg.end.station)}</span>
-      <strong className="leg-time"><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></strong>
-      <span className="leg-duration">{formatDuration(leg.duration)}</span>
-      <span className="transfer-kind self-transfer">{t("自行安排")}</span>
+    return (<div className="timeline-row timeline-segment self-transfer-segment">
+      <TimeRange leg={leg} searchDate={searchDate}/>
+      <span className="timeline-track" aria-hidden="true"/>
+      <span className="timeline-service">
+        <span className="mode-badge mode-self-transfer"><RouteIcon aria-hidden="true" focusable="false"/><span>{t("自行安排")}</span></span>
+        <span className="train-name"><strong>{t("自行安排交通")}</strong><small>{detail}</small></span>
+      </span>
+      <span className="timeline-meta"/>
       <span className="row-spacer" aria-hidden="true"/>
     </div>);
 }
