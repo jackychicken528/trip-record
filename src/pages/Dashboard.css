@@ -657,7 +657,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 11px;
+  border-radius: 6px;
+  color: #fff;
 }
 .passport-rank-track {
   margin-top: 7px;

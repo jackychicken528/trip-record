@@ -30,6 +30,7 @@ import {
 import CountryFlag from '../components/dashboard/CountryFlag';
 import VisitedCountryMap from '../components/dashboard/VisitedCountryMap';
 import CategoryIcon from '../components/CategoryIcon';
+import { getTransportTypeColor } from '../lib/transportIcons';
 import LoadingState from '../components/design/LoadingState';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -61,17 +62,6 @@ const CONTINENT_LABELS = {
   Africa: '非洲',
   Oceania: '大洋洲',
 };
-const TYPE_COLORS = [
-  '#238eaa',
-  '#3c78dd',
-  '#8173da',
-  '#d99639',
-  '#4b9d81',
-  '#cc7090',
-  '#8a939f',
-  '#a89778',
-  '#899bca',
-];
 const number = (value) => Math.round(value || 0).toLocaleString(getLocale());
 const km = (value) => `${number(value)} km`;
 const money = (value, currency) =>
@@ -433,9 +423,9 @@ export default function Dashboard() {
     dateFrom || dateTo
       ? `${dateFrom || t("最早紀錄")} — ${dateTo || today}`
       : t("全部旅程");
-  const categories = stats.categoryData.map((row, index) => ({
+  const categories = stats.categoryData.map((row) => ({
     ...row,
-    color: TYPE_COLORS[index % TYPE_COLORS.length],
+    color: getTransportTypeColor(row),
   }));
   const timeData =
     timeScale === 'year'
@@ -998,10 +988,7 @@ export default function Dashboard() {
               renderIcon={(row) => (
                 <span
                   className="passport-category-icon"
-                  style={{
-                    color: row.color,
-                    backgroundColor: `${row.color}18`,
-                  }}
+                  style={{ backgroundColor: row.color }}
                 >
                   <CategoryIcon icon={row.icon} className="h-5 w-5" />
                 </span>

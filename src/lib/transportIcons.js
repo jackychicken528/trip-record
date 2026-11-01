@@ -57,6 +57,20 @@ export const TRANSPORT_ICON_GLYPHS = {
 
 export const TRANSPORT_ICON_STROKE = 2;
 
+// Badge colours of the train-search modes (RailPlanner.css `--mode-*`), keyed by
+// main-type icon. Accommodation and sightseeing have no search mode of their own.
+const TRANSPORT_ICON_COLORS = {
+  plane: '#9f1d2c', ferry: '#0ea5e9', 'train-fast': '#0f9f6e', train: '#3b82f6',
+  metro: '#b07433', bus: '#ec4899', hotel: '#8b5cf6', attraction: '#65a30d', circle: '#8b95a5',
+};
+
+// Rail main types share one icon, so known names pick the matching search mode:
+// 特快 = IC, 急行 = EXP, 普通 = regional; 快速 has no badge of its own.
+const TRANSPORT_TYPE_COLORS = {
+  鐵路: '#3b82f6', 普通鐵路: '#3b82f6', 高速鐵路: '#0f9f6e', 特快鐵路: '#e5484d',
+  快速鐵路: '#eab308', 急行鐵路: '#f97316', 城市軌道: '#b07433',
+};
+
 // Train-search services without a trip type of their own. They stay out of
 // the category picker, so saved icon keys such as 'tram' keep resolving to metro.
 const ROUTE_MODE_GLYPHS = {
@@ -98,6 +112,15 @@ export function normalizeTransportIcon(icon) {
 
 export function getTransportIcon(icon) {
   return iconByKey.get(normalizeTransportIcon(icon));
+}
+
+export function getTransportIconColor(icon) {
+  return TRANSPORT_ICON_COLORS[normalizeTransportIcon(icon)];
+}
+
+/** @param {{ name?: string, icon?: string }} type */
+export function getTransportTypeColor({ name, icon }) {
+  return TRANSPORT_TYPE_COLORS[name] || getTransportIconColor(icon);
 }
 
 export function getRouteModeIcon(key) {
