@@ -342,11 +342,11 @@
 }
 .passport-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 20px;
 }
 .passport-section {
-  grid-column: span 2;
+  grid-column: span 4;
   min-width: 0;
   padding: 25px 26px;
   background: rgb(var(--app-panel));
@@ -354,7 +354,10 @@
   border-radius: 19px;
 }
 .passport-wide {
-  grid-column: span 3;
+  grid-column: span 6;
+}
+.passport-half {
+  grid-column: span 5;
 }
 .passport-full {
   grid-column: 1 / -1;
@@ -841,7 +844,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .passport-section,
-  .passport-wide {
+  .passport-wide,
+  .passport-half {
     grid-column: span 1;
   }
   .passport-grid > .passport-section:first-child,

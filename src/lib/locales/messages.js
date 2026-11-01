@@ -3572,6 +3572,10 @@ export default {
     "en": "Metric",
     "ja": "統計指標"
   },
+  "行程類型統計指標": {
+    "en": "Trip type metric",
+    "ja": "旅程の種類の統計指標"
+  },
   "每星期": {
     "en": "Weekly",
     "ja": "週別"

@@ -284,6 +284,7 @@ export default function Dashboard() {
   const [customPeriod, setCustomPeriod] = useState(false);
   const [timeScale, setTimeScale] = useState('month');
   const [timeMetric, setTimeMetric] = useState('count');
+  const [categoryMetric, setCategoryMetric] = useState('count');
   const [routeMetric, setRouteMetric] = useState('count');
   const [placeType, setPlaceType] = useState('all');
   const [timeType, setTimeType] = useState('all');
@@ -423,10 +424,20 @@ export default function Dashboard() {
     dateFrom || dateTo
       ? `${dateFrom || t("最早紀錄")} — ${dateTo || today}`
       : t("全部旅程");
-  const categories = stats.categoryData.map((row) => ({
-    ...row,
-    color: getTransportTypeColor(row),
-  }));
+  const categoryValueKey = categoryMetric === 'hours' ? 'minutes' : categoryMetric;
+  const categories = stats.categoryData
+    .map((row) => ({
+      ...row,
+      color: getTransportTypeColor(row),
+    }))
+    .sort((a, b) => b[categoryValueKey] - a[categoryValueKey] || b.count - a.count);
+  const categoryTotal = categories.reduce((sum, row) => sum + row[categoryValueKey], 0);
+  const formatCategoryValue = (value) =>
+    categoryMetric === 'km'
+      ? km(value)
+      : categoryMetric === 'hours'
+        ? duration(value)
+        : t("{0} 筆", { 0: number(value) });
   const timeData =
     timeScale === 'year'
       ? stats.yearlyData
@@ -971,20 +982,33 @@ export default function Dashboard() {
               {categories.length}
               <span>{t("個主類別")}</span>
             </div>
-            <p className="passport-note mb-5">{t("按主類別合併計算旗下所有子類別")}</p>
+            <p className="passport-note mb-4">{t("按主類別合併計算旗下所有子類別")}</p>
+            <div className="mb-5">
+              <Segments
+                label={t("行程類型統計指標")}
+                value={categoryMetric}
+                onChange={setCategoryMetric}
+                options={DASHBOARD_TIME_METRICS.map((row) => ({
+                  value: row.key,
+                  label: row.shortLabel,
+                }))}
+              />
+            </div>
             <div className="passport-category-strip" aria-hidden="true">
               {categories.map((row) => (
                 <span
                   key={row.mainCategoryId}
-                  style={{ flex: row.count, background: row.color }}
+                  style={{ flex: row[categoryValueKey], background: row.color }}
                 />
               ))}
             </div>
             <Ranking
+              key={categoryMetric}
               rows={categories}
               label={t("行程主類別排行")}
+              valueKey={categoryValueKey}
               initialLimit={6}
-              formatValue={(value) => t("{0} 筆", { 0: number(value) })}
+              formatValue={formatCategoryValue}
               renderIcon={(row) => (
                 <span
                   className="passport-category-icon"
@@ -993,13 +1017,25 @@ export default function Dashboard() {
                   <CategoryIcon icon={row.icon} className="h-5 w-5" />
                 </span>
               )}
-              renderMeta={(row) =>
-                `${Math.round((row.count / stats.totalTrips) * 100)}% · ${km(row.km)}`
-              }
+              renderMeta={(row) => {
+                const share = categoryTotal
+                  ? Math.round((row[categoryValueKey] / categoryTotal) * 100)
+                  : 0;
+                return `${share}% · ${
+                  categoryMetric === 'count'
+                    ? km(row.km)
+                    : t("{0} 筆", { 0: number(row.count) })
+                }`;
+              }}
             />
           </Section>
 
-          <Section title={t("旅行時間")} eyebrow={t("把時間留給旅途")} icon={Clock3}>
+          <Section
+            title={t("旅行時間")}
+            eyebrow={t("把時間留給旅途")}
+            icon={Clock3}
+            className="passport-half"
+          >
             <TransportTypeSelect
               label={t("時間統計主類別")}
               value={timeType}
@@ -1059,7 +1095,7 @@ export default function Dashboard() {
             title={t("旅行距離")}
             eyebrow={t("每一段旅程的遠近")}
             icon={Route}
-            className="passport-wide"
+            className="passport-half"
           >
             <TransportTypeSelect
               label={t("距離統計主類別")}
