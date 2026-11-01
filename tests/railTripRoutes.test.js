@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { convertRailJourney } from '../src/lib/railJourney.js';
+import { cleanStationName, convertRailJourney } from '../src/lib/railJourney.js';
 import { railLegKey } from '../src/lib/railMetadata.js';
 import { tripScheduleKey } from '../src/lib/railMetadata.js';
 import { prepareRailSave } from '../src/lib/railSave.js';
@@ -14,12 +14,26 @@ const withMode = (mode, extra = {}, id = 'train-1') => { const leg = train(A, B,
 test('saved trips use the category of their result badge', () => {
   for (const [mode, code, category] of [['HIGHSPEED_RAIL', 'ICE 1', 'HSR'], ['LONG_DISTANCE', 'IC 1', 'Intercity'],
     ['NIGHT_RAIL', 'NJ 1', 'Night Train'], [undefined, 'RE 1', 'Express'], ['REGIONAL_RAIL', 'RB 1', 'Train'],
-    ['SUBWAY', 'U1', 'Train'], ['TRAM', '12', 'Train'], ['BUS', '91', 'Bus'], ['COACH', 'FLX', 'Bus'], ['FERRY', 'F1', 'Ferry']]) {
+    ['SUBWAY', 'U1', 'Metro'], ['TRAM', '12', 'Metro'], ['BUS', '91', 'Bus'], ['COACH', 'FLX', 'Bus'], ['FERRY', 'F1', 'Ferry']]) {
     const [{ trip }] = convertRailJourney(journey([withMode(mode, { code })]));
     assert.equal(trip.category, category, `${mode} ${code}`);
   }
   const [{ trip: tube }] = convertRailJourney(journey([withMode('SUBWAY', { code: 'U1' })]));
   assert.equal(tube.main_category_id, 'main-city-rail');
+});
+
+test('saved station names drop special characters and turn hyphens into spaces', () => {
+  assert.equal(cleanStationName('Frankfurt (Main) Hbf'), 'Frankfurt Main Hbf');
+  assert.equal(cleanStationName("London King's Cross"), 'London Kings Cross');
+  assert.equal(cleanStationName('St. Pancras – Int’l'), 'St Pancras Intl');
+  assert.equal(cleanStationName('Aix-en-Provence TGV'), 'Aix en Provence TGV');
+  assert.equal(cleanStationName('Zürich HB / 東京駅'), 'Zürich HB 東京駅');
+  const leg = withMode('REGIONAL_RAIL');
+  leg.start = { ...leg.start, station: 'Baden-Baden (Germany)' };
+  leg.end = { ...leg.end, station: 'St. Gallen' };
+  const [{ trip }] = convertRailJourney(journey([leg]));
+  assert.equal(trip.departure_station, 'Baden Baden Germany');
+  assert.equal(trip.arrival_station, 'St Gallen');
 });
 
 test('buses route on roads, trains and city rail on railways, and ferries are not routed', () => {

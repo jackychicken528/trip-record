@@ -1766,7 +1766,7 @@ const TRAIN_CATEGORIES = {
     night: { badge: 'NT', tripCategory: 'Night Train' },
     'regional-express': { badge: 'EXP', tripCategory: 'Express' },
     regional: { badge: 'T', tripCategory: 'Train' },
-    'city-transit': { badge: 'METRO', tripCategory: 'Train' },
+    'city-transit': { badge: 'METRO', tripCategory: 'Metro' },
     bus: { badge: 'BUS', tripCategory: 'Bus' },
     ferry: { badge: 'FERRY', tripCategory: 'Ferry' },
 };

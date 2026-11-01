@@ -55,6 +55,12 @@ const MODE_CATEGORIES = {
   COACH: ['main-bus', '巴士'], FERRY: ['main-water', '渡輪'], AIRPLANE: ['main-air', '航空'], OTHER: ['main-other', '其他'],
 };
 
+// Saved station names keep only letters, numbers and spaces; hyphens become spaces.
+export function cleanStationName(name) {
+  return String(name ?? '').replace(/[-‐-―−]/g, ' ').replace(/[^\p{L}\p{M}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ').trim();
+}
+
 export function convertRailJourney(journey, settings, overrides = {}) {
   const types = getTransportTypes(settings);
   return (journey?.legs || []).flatMap((leg, legIndex) => {
@@ -72,9 +78,12 @@ export function convertRailJourney(journey, settings, overrides = {}) {
       || subtype.legacy_names?.some(matchesCategory));
     const highSpeed = trainBadgeClass(leg) === 'high-speed'
       || /HIGH[_ ]SPEED|Frecciarossa|Italo/i.test(`${leg.trainType || ''} ${leg.transport?.type || ''} ${leg.transport?.code || ''}`);
+    const cityTransit = trainBadgeClass(leg) === 'city-transit';
     const main = matchedMain || (modeCategory && types.find(type => type.id === modeCategory[0]))
+      || (cityTransit && types.find(type => type.id === 'main-city-rail'))
       || types.find(type => type.id === (highSpeed ? 'main-high-speed-rail' : 'main-rail'))
       || types.find(type => type.icon === (highSpeed ? 'train-fast' : 'train'));
+    for (const field of ['departure_station', 'arrival_station']) trip[field] = cleanStationName(trip[field]) || trip[field];
     Object.assign(trip, { category, category_id: subtype?.id || null, main_category_id: main?.id || 'main-rail',
       departure_station_id: leg.start.id || null, arrival_station_id: leg.end.id || null });
     const issues = [];
