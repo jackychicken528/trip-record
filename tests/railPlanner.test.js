@@ -85,6 +85,17 @@ test('earlier replacements rebuild the approach while later replacements rebuild
   assert.deepEqual(original, before);
 });
 
+test('replacements keep neighbouring trains without searching unless their times clash', async t => {
+  const original = journey([train(A, B, '10:00', '11:00', 'first'), train(B, C, '12:00', '13:00', 'second')]);
+  const calls = mockFetch(t, () => { throw new Error('non-clashing neighbours must not be searched again'); });
+  const { state, context } = workflowContext({ lastSearch: searchSnapshot({ destination: C, minChangeTime: 15 }) });
+  assert.equal(await adjustRailTrain(original, 1, journey([train(B, C, '11:05', '12:05', 'earlier')]), 'earlier', undefined, context), true);
+  assert.deepEqual(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL').map(leg => leg.id), ['first', 'earlier']);
+  assert.equal(await adjustRailTrain(original, 0, journey([train(A, B, '10:55', '11:58', 'later')]), 'later', undefined, context), true);
+  assert.deepEqual(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL').map(leg => leg.id), ['later', 'second']);
+  assert.equal(calls.length, 0);
+});
+
 test('infeasible replacements and upstream failures retain the original journey', async t => {
   mockFetch(t, () => []);
   const original = journey([train(), train(B,C,'11:10','12:10','second')]);

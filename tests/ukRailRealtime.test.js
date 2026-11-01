@@ -173,6 +173,21 @@ test('station lookup accepts English names, CRS, TIPLOC, appended CRS and London
   assert.equal(resolveRailStation('London Euston', [...locations, { ...locations[0], shortCode: 'ZZZ' }]), null);
 });
 
+test('timetable station names with Intl and London prefixes resolve to the RTT station', () => {
+  const reference = [
+    { namespace: 'gb-nr', description: 'St Pancras International', longCode: 'STPADOM' },
+    { namespace: 'gb-nr', description: 'St Pancras International', shortCode: 'STP', longCode: 'STPX' },
+    { namespace: 'gb-nr', description: 'St Pancras Mntce Sdg', longCode: 'STPAMCS' },
+    { namespace: 'gb-nr', description: 'Ashford International', shortCode: 'AFK', longCode: 'ASHFKY' },
+    { namespace: 'gb-nr', description: 'London Bridge', shortCode: 'LBG', longCode: 'LNDNBDE' },
+    { namespace: 'gb-nr', description: 'Bridge', shortCode: 'BRG', longCode: 'BRIDGE' },
+  ];
+  for (const name of ['London St Pancras Intl', 'St Pancras', 'London St Pancras International']) assert.equal(resolveRailStation(name, reference), 'STP');
+  assert.equal(resolveRailStation('Ashford Intl', reference), 'AFK');
+  assert.equal(resolveRailStation('London Bridge', reference), 'LBG');
+  assert.equal(resolveRailStation('London', reference), null);
+});
+
 test('Reading and Paddington resolve to their public station despite auxiliary locations with identical names', () => {
   const reference = [
     { namespace: 'gb-nr', description: 'Reading', longCode: 'RDNG4AB' },
@@ -340,7 +355,7 @@ test('station matching upgrades discard old failed matches and preserve API quot
   const restarted = createUkRailRealtime(ctx.config);
   assert.equal((await restarted.lookup([trip]))[trip.id].status, 'matched');
   const saved = JSON.parse(await readFile(path.join(ctx.dataDir, 'rtt-cache.json'), 'utf8'));
-  assert.equal(saved.matchingVersion, 2);
+  assert.equal(saved.matchingVersion, 3);
   assert.equal(saved.requests[0], departure - 241 * MINUTE);
 });
 

@@ -197,22 +197,42 @@ export function normalizeRailStation(value) {
     .toLowerCase().replace(/\b(railway station|rail station|station)\b/g, '').replace(/[^a-z0-9]/g, '');
 }
 
+function expandRailAbbreviations(value) {
+  return String(value || '').replace(/\bintl\b\.?|\bint'l\b/gi, 'International').replace(/\bpkwy\b/gi, 'Parkway')
+    .replace(/\bjn\b|\bjct\b/gi, 'Junction').replace(/\brd\b/gi, 'Road').replace(/\bstn\b/gi, '');
+}
+
+// Station names from timetables (e.g. "London St Pancras Intl") often differ
+// from RTT's ("St Pancras International"). Each tier compares both sides in
+// the same looser form, used only when the stricter tiers find nothing.
+const railNameTiers = [
+  value => normalizeRailStation(value),
+  value => normalizeRailStation(expandRailAbbreviations(value)),
+  value => normalizeRailStation(expandRailAbbreviations(value)).replace(/^london(?=.)/, '').replace(/(?<=.)international$/, ''),
+];
+
 export function resolveRailStation(value, locations) {
   const input = String(value || '').trim();
   const code = input.match(/(?:^|[([])([A-Z0-9]{3,7})(?:$|[)\]])/i)?.[1]?.toUpperCase();
-  const name = normalizeRailStation(input.replace(/\s*[(\[][A-Z]{3}[)\]]\s*$/i, ''));
+  const station = input.replace(/\s*[(\[][A-Z]{3}[)\]]\s*$/i, '');
   const aliases = { londoneuston: 'EUS', londonpaddington: 'PAD', londonwaterloo: 'WAT', londonvictoria: 'VIC', londonkingscross: 'KGX', londonstpancras: 'STP', londonstpancrasinternational: 'STP', londonmarylebone: 'MYB', londonliverpoolstreet: 'LST', londonfenchurchstreet: 'FST', londoncharingcross: 'CHX', londoncannonstreet: 'CST', edinburghwaverley: 'EDB' };
-  const matches = locations.filter(location => location.namespace === 'gb-nr' && (
-    (code && [location.shortCode, location.longCode].includes(code))
-    || normalizeRailStation(location.description) === name
-    || (aliases[name] && location.shortCode === aliases[name])
-  ));
-  // Ungrouped RTT data also includes platform groups and bus/auxiliary TIPLOCs
-  // with the station's name. Prefer the public station CRS when available.
-  const publicStops = matches.filter(location => location.shortCode);
-  const codes = [...new Set((publicStops.length ? publicStops : matches)
-    .map(location => location.shortCode || location.longCode).filter(Boolean))];
-  return codes.length === 1 ? codes[0] : null;
+  const gbLocations = locations.filter(location => location.namespace === 'gb-nr');
+  for (const [tier, form] of railNameTiers.entries()) {
+    const name = form(station);
+    const matches = gbLocations.filter(location => (
+      (tier === 0 && code && [location.shortCode, location.longCode].includes(code))
+      || (name && form(location.description) === name)
+      || (aliases[name] && location.shortCode === aliases[name])
+    ));
+    if (!matches.length) continue;
+    // Ungrouped RTT data also includes platform groups and bus/auxiliary TIPLOCs
+    // with the station's name. Prefer the public station CRS when available.
+    const publicStops = matches.filter(location => location.shortCode);
+    const codes = [...new Set((publicStops.length ? publicStops : matches)
+      .map(location => location.shortCode || location.longCode).filter(Boolean))];
+    return codes.length === 1 ? codes[0] : null;
+  }
+  return null;
 }
 
 export function railServiceCandidates(services, trip) {

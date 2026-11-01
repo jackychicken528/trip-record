@@ -1118,6 +1118,57 @@ export function pointTime(value) {
     const match = value.match(/T(\d{2}):(\d{2})/);
     return match ? { hours: Number(match[1]), minutes: Number(match[2]) } : undefined;
 }
+// When an earlier or later train replaces journey.legs[trainIndex], the
+// neighbouring trains in its section stay unless their times clash with it;
+// minimum change times are ignored. Transfer legs between them follow the
+// replacement without overlapping the kept train. Each side is the legs to
+// keep (up to the journey's start or end), or null when it must be searched
+// again.
+export function keptNeighbourLegs(journey, trainIndex, section, replacement) {
+    const legs = journey.legs;
+    const departure = replacement.legs[0]?.start.dateTimeInISO ?? replacement.departure;
+    const arrival = replacement.legs.at(-1)?.end.dateTimeInISO ?? replacement.arrival;
+    const contextStart = anchorContextStart(journey, trainIndex);
+    let previous = contextStart - 1;
+    while (previous >= section.start && legs[previous].type !== 'TRAIN_TRAVEL')
+        previous -= 1;
+    let next = trainIndex + 1;
+    while (next < section.end && legs[next].type !== 'TRAIN_TRAVEL')
+        next += 1;
+    const hasPrevious = previous >= section.start;
+    const hasNext = next < section.end;
+    const beforeFrom = hasPrevious ? previous + 1 : section.start;
+    const afterTo = hasNext ? anchorContextStart(journey, next) : section.end;
+    const previousArrival = hasPrevious ? legs[previous].end.dateTimeInISO : null;
+    const nextDeparture = hasNext ? legs[afterTo].start.dateTimeInISO : null;
+    let before = null;
+    if (!previousArrival || wallClockMinutes(previousArrival) <= wallClockMinutes(departure)) {
+        let transfers = legs.slice(beforeFrom, contextStart);
+        if (transfers.length) {
+            const lastEnd = transfers.at(-1).end.dateTimeInISO;
+            const earliest = previousArrival
+                ? wallClockMinutes(previousArrival) - wallClockMinutes(transfers[0].start.dateTimeInISO)
+                : Number.NEGATIVE_INFINITY;
+            const shift = Math.min(0, Math.max(wallClockMinutes(departure) - wallClockMinutes(lastEnd), earliest));
+            transfers = retimePublicTransportBlock(transfers, shiftWallClock(lastEnd, shift), 'before');
+        }
+        before = [...legs.slice(0, beforeFrom), ...transfers];
+    }
+    let after = null;
+    if (!nextDeparture || wallClockMinutes(arrival) <= wallClockMinutes(nextDeparture)) {
+        let transfers = legs.slice(trainIndex + 1, afterTo);
+        if (transfers.length) {
+            const firstStart = transfers[0].start.dateTimeInISO;
+            const latest = nextDeparture
+                ? wallClockMinutes(nextDeparture) - wallClockMinutes(transfers.at(-1).end.dateTimeInISO)
+                : Number.POSITIVE_INFINITY;
+            const shift = Math.max(0, Math.min(wallClockMinutes(arrival) - wallClockMinutes(firstStart), latest));
+            transfers = retimePublicTransportBlock(transfers, shiftWallClock(firstStart, shift), 'after');
+        }
+        after = [...transfers, ...legs.slice(afterTo)];
+    }
+    return { before, after };
+}
 export function retimePublicTransportBlock(legs, anchorTime, side) {
     const edgeTime = side === 'before'
         ? legs.at(-1).end.dateTimeInISO

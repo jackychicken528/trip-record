@@ -6,7 +6,7 @@ import {
 } from '../src/lib/ukRailRealtime.js';
 
 const API = 'https://data.rtt.io';
-const MATCHING_VERSION = 2;
+const MATCHING_VERSION = 3;
 const MINUTE = 60_000;
 const LIMITS = [[MINUTE, 10], [60 * MINUTE, 100], [1440 * MINUTE, 1000], [10080 * MINUTE, 10000]];
 

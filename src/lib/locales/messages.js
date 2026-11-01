@@ -2940,6 +2940,10 @@ export default {
     "en": "Updated {0} {1} time and searched affected connections again.",
     "ja": "{0}の{1}時刻を更新し、影響する接続を再検索しました。"
   },
+  "已將 {0} 替換為 {1}。": {
+    "en": "Replaced {0} with {1}.",
+    "ja": "{0}を{1}に変更しました。"
+  },
   "已將 {0} 替換為 {1}，並重建{2}路線。": {
     "en": "Replaced {0} with {1} and rebuilt the {2} route.",
     "ja": "{0}を{1}に変更し、{2}ルートを再構築しました。"
