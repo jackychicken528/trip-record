@@ -1,6 +1,7 @@
 import { t, getLocale } from '../i18n.js';
 import { fetchTransitousItineraries, isCityTransitLeg } from './transitous.js';
 import { isEurailStation, resolveEurailStation } from './eurailStations.js';
+import { countryCodeAt } from './passCoverage.js';
 import { API_BASE, FACILITY_LABELS, FARRINGDON, FARRINGDON_MIN_CONNECTION_MINUTES, KINGS_CROSS, LIVERPOOL_STREET, LIVERPOOL_STREET_MIN_CONNECTION_MINUTES, MAX_SEED_TRIP_COUNT, MAX_TIMETABLE_BACKFILL_PAGES, RESERVATION_PROVIDER_URLS, SEAT_AVAILABILITY_API, STATUS_ORDER, ST_PANCRAS, } from './constants.js';
 export function normalizedSeedTripCount(value) {
     if (!Number.isFinite(value))
@@ -1095,6 +1096,18 @@ export function isEurostar(leg) {
     return leg.type === 'TRAIN_TRAVEL' && !label.includes('european sleeper')
         && (label.includes('eurostar') || /(^|\s)es(\s|\d|$)/i.test(label));
 }
+function isUnitedKingdomStation(point) {
+    if (!point)
+        return false;
+    if (point.country || stationCountry(point.station ?? ''))
+        return isUnitedKingdomPoint(point);
+    return countryCodeAt(point.geocoordinates) === 'GB';
+}
+// Only cross-Channel Eurostars (one end in the UK) have border controls and a
+// check-in deadline; Eurostars within continental Europe board like any train.
+export function isCrossChannelEurostar(leg) {
+    return isEurostar(leg) && (isUnitedKingdomStation(leg.start) || isUnitedKingdomStation(leg.end));
+}
 export function stPancrasEurostarIndex(journey) {
     const eurostarIndex = journey.legs.findIndex(isEurostar);
     const start = journey.legs[eurostarIndex]?.start;
@@ -1107,7 +1120,7 @@ export function stPancrasEurostarIndex(journey) {
 export function alternativeReadyDeadline(journey, minConnection, eurostarMinutes) {
     const train = trainLegs(journey)[0];
     const contextStart = journey.legs[0]?.start.dateTimeInISO ?? journey.departure;
-    if (!train || !isEurostar(train))
+    if (!train || !isCrossChannelEurostar(train))
         return shiftWallClock(contextStart, -minConnection);
     const configuredCheckIn = shiftWallClock(train.start.dateTimeInISO, -eurostarMinutes);
     return wallClockMinutes(configuredCheckIn) < wallClockMinutes(contextStart)
@@ -1189,34 +1202,6 @@ export function retimePublicTransportBlock(legs, anchorTime, side) {
         };
     });
 }
-export function withEditedTrainTime(train, endpoint, timestamp) {
-    const originalTime = endpoint === 'departure' ? train.start.dateTimeInISO : train.end.dateTimeInISO;
-    const changeMinutes = wallClockMinutes(timestamp) - wallClockMinutes(originalTime);
-    const originalDuration = train.duration
-        ? durationInMinutes(train.duration)
-        : wallClockMinutes(train.end.dateTimeInISO) - wallClockMinutes(train.start.dateTimeInISO);
-    const start = endpoint === 'departure'
-        ? { ...train.start, dateTimeInISO: timestamp, time: pointTime(timestamp) }
-        : train.start;
-    const end = endpoint === 'arrival'
-        ? { ...train.end, dateTimeInISO: timestamp, time: pointTime(timestamp) }
-        : train.end;
-    return {
-        ...train,
-        start,
-        end,
-        duration: durationFromMinutes(originalDuration + (endpoint === 'departure' ? -changeMinutes : changeMinutes)),
-        // Intermediate stop times came from the original timetable and no longer describe this edited service.
-        stops: train.stops ? { ...train.stops, stops: [] } : undefined,
-        // A prior live seat offer belongs to the old timetable time.
-        prices: train.prices?.filter((price) => !price.isRealPrice).map((price) => ({
-            ...price,
-            isAvailable: undefined,
-        })),
-        reservationAvailability: undefined,
-        _manualTime: { ...train._manualTime, [endpoint]: true },
-    };
-}
 export function stationPointForTime(station, timestamp) {
     return {
         station: stationName(station.station),
@@ -1229,7 +1214,7 @@ export function stationPointForTime(station, timestamp) {
 }
 export function withConfiguredEurostarCheckIn(journey, eurostarMinutes, closeStations) {
     const legs = [...journey.legs];
-    const eurostarIndex = legs.findIndex(isEurostar);
+    const eurostarIndex = legs.findIndex(isCrossChannelEurostar);
     if (eurostarIndex < 0)
         return journey;
     const eurostar = legs[eurostarIndex];
@@ -1602,7 +1587,7 @@ export async function rebuildInitialEurostarViaFarringdon({ journey, query, requ
 }
 export async function rebuildEurostarApproach({ journey, query, activeVias, eurostarMinutes, closeStations, earliestDeparture, includeConnection, }) {
     const normalized = withConfiguredEurostarCheckIn(journey, eurostarMinutes, closeStations);
-    const eurostarIndex = normalized.legs.findIndex(isEurostar);
+    const eurostarIndex = normalized.legs.findIndex(isCrossChannelEurostar);
     if (eurostarIndex < 0)
         return { journey: normalized };
     const eurostar = normalized.legs[eurostarIndex];
@@ -1718,7 +1703,7 @@ export async function prepareEurostarJourneySet({ query, initialJourneys, active
             if (seenRaw.has(key) || !includeJourney(journey))
                 return false;
             seenRaw.add(key);
-            const eurostar = journey.legs.find(isEurostar);
+            const eurostar = journey.legs.find(isCrossChannelEurostar);
             if (rejectedEurostarDeparture
                 && eurostar
                 && wallClockMinutes(eurostar.start.dateTimeInISO) <= wallClockMinutes(rejectedEurostarDeparture))
@@ -1786,7 +1771,7 @@ export async function prepareEurostarJourneySet({ query, initialJourneys, active
 export function eurostarBufferIssue(journey, reserveMinutes, closeStations) {
     for (let index = 0; index < journey.legs.length; index += 1) {
         const leg = journey.legs[index];
-        if (!isEurostar(leg))
+        if (!isCrossChannelEurostar(leg))
             continue;
         const requiredAt = shiftWallClock(leg.start.dateTimeInISO, -reserveMinutes);
         const checkinIndex = journey.legs.slice(0, index).findLastIndex((candidate) => candidate.type === 'CHKI');

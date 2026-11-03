@@ -11,7 +11,7 @@ import { executeRailSearch, loadRailAlternatives, adjustRailTrain, savedJourneyS
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_SEED_TRIP_COUNT, } from '../lib/railPlanner/constants.js';
-import { checkSeatAvailabilityForLeg, compactRouteVias, dateHeading, deduplicateIdenticalJourneys, durationInMinutes, journeyFromLegs, nextJourneySearchBoundary, normalizedSeedTripCount, normalizedMaxChange, normalizedStopoverMinutes, sameStationLocation, stationName, toApiTimestamp, validDepartureTime, validWallClockDateTime, wallClockMinutes, withEditedTrainTime, withUpdatedSeatAvailability, } from '../lib/railPlanner/journey-planner.js';
+import { checkSeatAvailabilityForLeg, compactRouteVias, dateHeading, deduplicateIdenticalJourneys, nextJourneySearchBoundary, normalizedSeedTripCount, normalizedMaxChange, normalizedStopoverMinutes, sameStationLocation, stationName, validDepartureTime, withUpdatedSeatAvailability, } from '../lib/railPlanner/journey-planner.js';
 import { DebugRequestModal, DebugRequestTable } from '../components/rail/DebugPanel';
 import { JourneyCard, JourneyOverview } from '../components/rail/JourneyCard';
 import { TrainPickerModal } from '../components/rail/JourneyRows';
@@ -37,28 +37,6 @@ function currentLocalSearchTime() {
     const minutes = String(now.getMinutes()).padStart(2, '0');
     return { date: `${year}-${month}-${day}`, time: `${hours}:${minutes}` };
 }
-function timeInputValue(value) {
-    const cleaned = value.replace(/[^\d:]/g, '').slice(0, 5);
-    if (cleaned.includes(':')) {
-        const [hours, minutes = ''] = cleaned.split(':');
-        return `${hours.slice(0, 2)}:${minutes.slice(0, 2)}`;
-    }
-    return cleaned.slice(0, 4);
-}
-function normalizedTimeInput(value) {
-    const cleaned = timeInputValue(value);
-    if (cleaned.includes(':')) {
-        const [hours, minutes = ''] = cleaned.split(':');
-        return `${hours.padStart(2, '0').slice(-2)}:${minutes.padStart(2, '0').slice(-2)}`;
-    }
-    if (cleaned.length === 4)
-        return `${cleaned.slice(0, 2)}:${cleaned.slice(2)}`;
-    if (cleaned.length === 3)
-        return `0${cleaned.slice(0, 1)}:${cleaned.slice(1)}`;
-    if (cleaned.length > 0)
-        return `${cleaned.padStart(2, '0')}:00`;
-    return '';
-}
 export default function RailPlanner() {
   useLanguage();
     const [initialSearchTime] = useState(currentLocalSearchTime);
@@ -71,6 +49,7 @@ export default function RailPlanner() {
     const [time, setTime] = useState(initialSearchTime.time);
     const [arrivalMode, setArrivalMode] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false);
     const [seedTripCount, setSeedTripCount] = useState(5);
     const [minChangeTime, setMinChangeTime] = useState(1);
     const [maxChange, setMaxChange] = useState(undefined);
@@ -352,33 +331,7 @@ export default function RailPlanner() {
             : stationName(via.station))).join(' → ');
     }
     async function openTrainPicker(journey, trainIndex) { return loadRailAlternatives(journey, trainIndex, { lastSearch, setEditingJourney, setOriginalEditingJourney, setError, abortRef, setEditMessage, setActiveTrainAdjustment, setTrainPicker }); }
-    async function applyTrainAdjustment(journey, trainIndex, alternative, direction, editedTime) { return adjustRailTrain(journey, trainIndex, alternative, direction, editedTime, { eurostarMinutes, closeStations, lastSearch, setTrainPicker, setError, abortRef, setEditingJourney, setOriginalEditingJourney, setEditLoading, setEditMessage, setActiveTrainAdjustment }); }
-    async function editTrainTime(journey, trainIndex, endpoint, value) {
-        const selectedTrain = journey.legs[trainIndex];
-        if (selectedTrain?.type !== 'TRAIN_TRAVEL' || !lastSearch)
-            return false;
-        if (!validWallClockDateTime(value)) {
-            setError(t("請輸入此列車有效的車站當地日期與時間。"));
-            return false;
-        }
-        const timestamp = toApiTimestamp(value.slice(0, 10), value.slice(11));
-        const originalTime = endpoint === 'departure'
-            ? selectedTrain.start.dateTimeInISO
-            : selectedTrain.end.dateTimeInISO;
-        if (wallClockMinutes(timestamp) === wallClockMinutes(originalTime)) {
-            setError('');
-            return true;
-        }
-        const editedTrain = withEditedTrainTime(selectedTrain, endpoint, timestamp);
-        if (durationInMinutes(editedTrain.duration) <= 0) {
-            setError(t("到達時間必須晚於出發時間，請確認日期與時間。"));
-            return false;
-        }
-        const alternative = journeyFromLegs([editedTrain], `manual-${endpoint}-${selectedTrain.id}-${timestamp}`);
-        if (!alternative)
-            return false;
-        return applyTrainAdjustment(journey, trainIndex, alternative, endpoint === 'departure' ? 'earlier' : 'later', endpoint);
-    }
+    async function applyTrainAdjustment(journey, trainIndex, alternative, direction) { return adjustRailTrain(journey, trainIndex, alternative, direction, { eurostarMinutes, closeStations, lastSearch, setTrainPicker, setError, abortRef, setEditingJourney, setOriginalEditingJourney, setEditLoading, setEditMessage, setActiveTrainAdjustment }); }
     function closeTrainPicker() {
         if (trainPicker?.loading)
             abortRef.current?.abort();
@@ -590,13 +543,16 @@ export default function RailPlanner() {
         </div>)}</div> : <p>{t("選好起點、終點與途經站後，即可儲存常用路線。點擊常用路線會立即搜尋。")}</p>}
       </section>
       <section className="rail-favorites rail-history" aria-label={t("最近搜尋")}>
-        <div className="rail-favorites-heading"><h2>{t("最近搜尋")}</h2></div>
-        {searchHistory.length ? <div className="rail-favorite-list">{searchHistory.map(entry => <div className="rail-favorite" key={entry.searched_at}>
+        <div className="rail-favorites-heading"><h2><button className="rail-history-toggle" type="button" aria-expanded={historyOpen} aria-controls="rail-history-list" onClick={() => setHistoryOpen((open) => !open)}>
+          {t("最近搜尋")}{searchHistory.length > 0 && <span className="rail-history-count">{searchHistory.length}</span>}
+          <span className={`settings-chevron ${historyOpen ? 'open' : ''}`} aria-hidden="true">⌄</span>
+        </button></h2></div>
+        {!historyOpen ? null : searchHistory.length ? <div className="rail-favorite-list" id="rail-history-list">{searchHistory.map(entry => <div className="rail-favorite" key={entry.searched_at}>
           <button type="button" onClick={() => loadHistoryEntry(entry)} disabled={loading || storageLoading} title={viaRouteLabel(entry.vias)}>
             {stationName(entry.origin.station)} → {stationName(entry.destination.station)}
             <small>{entry.arrivalMode ? t("此時間前到達") : t("出發")} {entry.time}{entry.vias.length > 0 && <> · {t("經")} {viaRouteLabel(entry.vias)}</>}</small>
           </button><button type="button" onClick={() => removeHistoryEntry(entry)} aria-label={t("移除最近搜尋 {0} 至 {1}", { 0: entry.origin.station, 1: entry.destination.station })}>×</button>
-        </div>)}</div> : <p>{t("最近 10 次搜尋的路線會顯示在這裡，點擊即可再次搜尋。")}</p>}
+        </div>)}</div> : <p id="rail-history-list">{t("最近 10 次搜尋的路線會顯示在這裡，點擊即可再次搜尋。")}</p>}
       </section>
       {legacyTrip && <section className="rail-legacy" aria-label={t("確認原列車")}>
         <h2>{legacyTrip.service_name}{t("：確認原列車")}</h2><p>{t("請在下方確認兩端車站、出發日期與時間。此操作只調整這一班列車。")}</p>
@@ -621,7 +577,7 @@ export default function RailPlanner() {
           </label>
           <div className="field time-field">
             <label htmlFor="journey-time">{t("時間")}</label>
-            <input id="journey-time" type="text" inputMode="numeric" autoComplete="off" maxLength={5} placeholder="HH:mm" value={time} onChange={(event) => setTime(timeInputValue(event.target.value))} onBlur={(event) => setTime(normalizedTimeInput(event.target.value))} aria-label={arrivalMode ? t("到達時間（24 小時制）") : t("出發時間（24 小時制）")} required/>
+            <input id="journey-time" type="time" step="60" value={time} onChange={(event) => setTime(event.target.value)} aria-label={arrivalMode ? t("到達時間（24 小時制）") : t("出發時間（24 小時制）")} required/>
             <div className="time-mode" role="group" aria-label={t("以出發或到達時間搜尋")}>
               <button className={!arrivalMode ? 'active' : ''} type="button" onClick={() => chooseArrivalMode(false)}>{t("出發")}</button>
               <button className={arrivalMode ? 'active' : ''} type="button" onClick={() => chooseArrivalMode(true)}>{t("此時間前到達")}</button>
@@ -696,7 +652,7 @@ export default function RailPlanner() {
                             <em>{t("分鐘")}</em>
                           </label>) : (<label className="via-timing-value via-departure-value">
                             <span className="sr-only">{t("途經站出發時間")} {index + 1}</span>
-                            <input type="text" inputMode="numeric" autoComplete="off" maxLength={5} placeholder="HH:mm" value={via.departureTime} onChange={(event) => setVias((current) => current.map((item) => (item.key === via.key ? { ...item, departureTime: timeInputValue(event.target.value) } : item)))} onBlur={(event) => setVias((current) => current.map((item) => (item.key === via.key ? { ...item, departureTime: normalizedTimeInput(event.target.value) } : item)))} required/>
+                            <input type="time" step="60" value={via.departureTime} onChange={(event) => setVias((current) => current.map((item) => (item.key === via.key ? { ...item, departureTime: event.target.value } : item)))} required/>
                             <em>{t("當地")}</em>
                           </label>)}
                       </div>
@@ -781,7 +737,7 @@ export default function RailPlanner() {
         {debugMode && (loading || debugRequests.length > 0) && <DebugRequestTable requests={debugRequests} onOpen={setSelectedDebugRequestId}/>}
 
         {loading ? (<div className="journey-skeletons" aria-label={t("正在載入路線")}>{Array.from({ length: normalizedSeedTripCount(seedTripCount) }, (_, index) => <div className="journey-skeleton" key={index}><span /><span /><span /><span /></div>)}</div>) : visibleJourneys.length ? (<div className="journey-list">
-            {visibleJourneys.map((journey, index) => (<JourneyCard key={journey.id || `${journey.departure}-${journey.arrival}`} journey={journey} index={index} closeStations={resultCloseStations} eurostarMinutes={eurostarMinutes} searchDate={lastSearch?.date ?? date} focused={Boolean(editingJourney)} adjusting={editLoading || Boolean(trainPicker)} activeTrainAdjustment={activeTrainAdjustment} onAdjustTrain={(legIndex) => openTrainPicker(journey, legIndex)} onEditTrainTime={(legIndex, endpoint, value) => editTrainTime(journey, legIndex, endpoint, value)} onCheckSeatAvailability={(legIndex) => checkSeatForLeg(journey, legIndex)} saveAction={{
+            {visibleJourneys.map((journey, index) => (<JourneyCard key={journey.id || `${journey.departure}-${journey.arrival}`} journey={journey} index={index} closeStations={resultCloseStations} eurostarMinutes={eurostarMinutes} searchDate={lastSearch?.date ?? date} focused={Boolean(editingJourney)} adjusting={editLoading || Boolean(trainPicker)} activeTrainAdjustment={activeTrainAdjustment} onAdjustTrain={(legIndex) => openTrainPicker(journey, legIndex)} onCheckSeatAvailability={(legIndex) => checkSeatForLeg(journey, legIndex)} saveAction={{
                     label: loadedContext ? t("套用變更") : t("加入行程"),
                     onClick: () => openSaveTrip(journey),
                     disabled: savingJourney,

@@ -115,7 +115,7 @@ export default function RailTripAlternatives({ tripId, onClose, onSaved }) {
     setStage('adjusting');
     setError('');
     let adjusted;
-    const success = await adjustRailTrain(editor.payload.journey, editor.index, alternative, direction, undefined, {
+    const success = await adjustRailTrain(editor.payload.journey, editor.index, alternative, direction, {
       abortRef, lastSearch: editor.lastSearch, ...editor.payload.settings, setError,
       setEditingJourney: journey => { adjusted = journey; },
     });

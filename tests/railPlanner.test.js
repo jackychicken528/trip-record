@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchNativeTimetable, fetchJourneySet, nextJourneySearchBoundary, deduplicateIdenticalJourneys,
-  londonOptimizationForJourney, withConfiguredEurostarCheckIn, adjacentPublicTransport,
-  retimePublicTransportBlock, withEditedTrainTime, checkSeatAvailabilityForLeg } from '../src/lib/railPlanner/journey-planner.js';
+  londonOptimizationForJourney, withConfiguredEurostarCheckIn, adjacentPublicTransport, isCrossChannelEurostar,
+  alternativeReadyDeadline, eurostarBufferIssue,
+  retimePublicTransportBlock, checkSeatAvailabilityForLeg } from '../src/lib/railPlanner/journey-planner.js';
 import { executeRailSearch, loadRailAlternatives, adjustRailTrain } from '../src/lib/railPlanner/workflow.js';
 import { A, B, C, DAY, train, journey, searchSnapshot, workflowContext } from '../test-support/railFixtures.js';
 
@@ -77,10 +78,10 @@ test('earlier replacements rebuild the approach while later replacements rebuild
     ? [journey([train(A,B,'08:00','09:00','earlier-feeder')])]
     : [journey([train(B,C,'14:00','15:00','later-connection')])]);
   const { state, context } = workflowContext({ lastSearch: searchSnapshot({ destination: C }) });
-  assert.equal(await adjustRailTrain(original, 1, journey([train(B,C,'09:10','10:10','earlier')]), 'earlier', undefined, context), true);
+  assert.equal(await adjustRailTrain(original, 1, journey([train(B,C,'09:10','10:10','earlier')]), 'earlier', context), true);
   assert.equal(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL')[0].id, 'earlier-feeder');
   assert.equal(calls[0].url.searchParams.get('arrival'), 'true');
-  assert.equal(await adjustRailTrain(original, 0, journey([train(A,B,'12:00','13:00','later')]), 'later', undefined, context), true);
+  assert.equal(await adjustRailTrain(original, 0, journey([train(A,B,'12:00','13:00','later')]), 'later', context), true);
   assert.equal(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL').at(-1).id, 'later-connection');
   assert.deepEqual(original, before);
 });
@@ -89,9 +90,9 @@ test('replacements keep neighbouring trains without searching unless their times
   const original = journey([train(A, B, '10:00', '11:00', 'first'), train(B, C, '12:00', '13:00', 'second')]);
   const calls = mockFetch(t, () => { throw new Error('non-clashing neighbours must not be searched again'); });
   const { state, context } = workflowContext({ lastSearch: searchSnapshot({ destination: C, minChangeTime: 15 }) });
-  assert.equal(await adjustRailTrain(original, 1, journey([train(B, C, '11:05', '12:05', 'earlier')]), 'earlier', undefined, context), true);
+  assert.equal(await adjustRailTrain(original, 1, journey([train(B, C, '11:05', '12:05', 'earlier')]), 'earlier', context), true);
   assert.deepEqual(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL').map(leg => leg.id), ['first', 'earlier']);
-  assert.equal(await adjustRailTrain(original, 0, journey([train(A, B, '10:55', '11:58', 'later')]), 'later', undefined, context), true);
+  assert.equal(await adjustRailTrain(original, 0, journey([train(A, B, '10:55', '11:58', 'later')]), 'later', context), true);
   assert.deepEqual(state.EditingJourney.legs.filter(leg => leg.type === 'TRAIN_TRAVEL').map(leg => leg.id), ['later', 'second']);
   assert.equal(calls.length, 0);
 });
@@ -100,7 +101,7 @@ test('infeasible replacements and upstream failures retain the original journey'
   mockFetch(t, () => []);
   const original = journey([train(), train(B,C,'11:10','12:10','second')]);
   const { state, context } = workflowContext({ lastSearch: searchSnapshot({ destination: C }) });
-  assert.equal(await adjustRailTrain(original, 0, journey([train(A,B,'12:00','13:00','later')]), 'later', undefined, context), false);
+  assert.equal(await adjustRailTrain(original, 0, journey([train(A,B,'12:00','13:00','later')]), 'later', context), false);
   assert.equal(state.EditingJourney, original); assert.match(state.Error, /找不到可行/);
 });
 
@@ -110,6 +111,7 @@ test('London hub selection, public transfer retiming and Eurostar check-in keep 
   assert.equal(londonOptimizationForJourney(journey([transfer])).hub.id, '7005770');
   const original = journey([train(), transfer, train(pancras,C,'11:30','14:00','eurostar')]);
   original.legs[2].transport.operatorName = 'Eurostar';
+  original.legs[2].start.country = 'United Kingdom';
   const configured = withConfiguredEurostarCheckIn(original,60,true);
   assert.equal(configured.legs.find(leg=>leg.type==='CHKI').start.dateTimeInISO.slice(11,16),'10:30');
   assert.equal(adjacentPublicTransport(original,2,'before').legs[0].id,'transfer');
@@ -118,12 +120,38 @@ test('London hub selection, public transfer retiming and Eurostar check-in keep 
   assert.equal(retimed[0]._transferRetimed,true); assert.equal(transfer.start.dateTimeInISO.slice(11,16),'10:00');
 });
 
-test('manual time editing discards stale intermediate times and live offers; unavailable offers mean sold out', async t => {
-  const leg=train(); leg.stops={stops:[{station:'mid',arrTime:{hours:10,minutes:30}}]};
-  leg.reservationAvailability={status:'AVAILABLE',firstClass:true,secondClass:true};
-  const edited=withEditedTrainTime(leg,'arrival',`${DAY}T12:00:00Z`);
-  assert.equal(edited._manualTime.arrival,true); assert.equal(edited.reservationAvailability,undefined);
-  assert.equal(edited.stops?.stops?.[0]?.arrTime,undefined);
+test('Eurostar check-in applies only to cross-Channel trains', () => {
+  const eurostar = (origin, destination, originCountry, destinationCountry) => {
+    const leg = train(origin, destination, '11:30', '14:00', 'eurostar');
+    leg.transport.operatorName = 'Eurostar';
+    leg.start.country = originCountry; leg.end.country = destinationCountry;
+    return leg;
+  };
+  const paris = { id: 'P', station: 'Paris Nord (France)', geocoordinates: { lat: 48.880, lon: 2.355 } };
+  const brussels = { id: 'BR', station: 'Bruxelles Midi (Belgium)', geocoordinates: { lat: 50.836, lon: 4.336 } };
+  const london = { id: 'L', station: 'London St Pancras (United Kingdom)', geocoordinates: { lat: 51.531, lon: -0.126 } };
+  const feeder = train(A, paris, '10:00', '11:20', 'feeder');
+
+  const continental = journey([feeder, eurostar(paris, brussels, 'France', 'Belgium')]);
+  assert.equal(isCrossChannelEurostar(continental.legs[1]), false);
+  assert.equal(withConfiguredEurostarCheckIn(continental, 60, true), continental);
+  assert.equal(eurostarBufferIssue(continental, 60, true), 0);
+  assert.equal(alternativeReadyDeadline(journey([continental.legs[1]]), 3, 60).slice(11, 16), '11:27');
+
+  const outbound = journey([feeder, eurostar(london, paris, 'United Kingdom', 'France')]);
+  const inbound = journey([feeder, eurostar(paris, london, 'France', 'United Kingdom')]);
+  assert.equal(isCrossChannelEurostar(outbound.legs[1]), true);
+  assert.equal(isCrossChannelEurostar(inbound.legs[1]), true);
+  assert.equal(withConfiguredEurostarCheckIn(inbound, 60, true).legs.some(leg => leg.type === 'CHKI'), true);
+  assert.equal(eurostarBufferIssue(inbound, 60, true), 50);
+  // Without a country label, the station coordinates decide.
+  const bare = station => ({ ...station, station: station.station.replace(/ \(.*\)$/, '') });
+  assert.equal(isCrossChannelEurostar(eurostar(bare(paris), bare(london), '', '')), true);
+  assert.equal(isCrossChannelEurostar(eurostar(bare(paris), bare(brussels), '', '')), false);
+});
+
+test('unavailable seat offers mean sold out', async t => {
+  const leg=train();
   mockFetch(t,()=>({prices:[]}));
   const checked=await checkSeatAvailabilityForLeg({...leg,bookingInformation:{transparency:{checkSeatAvailability:true}}});
   assert.equal(checked.reservationAvailability.status,'SOLD_OUT');

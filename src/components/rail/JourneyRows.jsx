@@ -1,9 +1,9 @@
 import { t } from '@/lib/i18n.js';
 import { useLanguage } from '@/lib/LanguageContext';
 import ResponsiveTaskSurface from '../design/ResponsiveTaskSurface';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Footprints } from 'lucide-react';
-import { closeTransferEstimate, formatDuration, isEurostar, isReservationActionable, isOutsidePassNetwork, journeyKey, legReservationFee, reservationSiteUrlForLeg, shiftWallClock, stationName, statusClass, statusLabel, stopTime, trainBadgeClass, trainLegs, trainName, } from '../../lib/railPlanner/journey-planner.js';
+import { closeTransferEstimate, formatDuration, isCrossChannelEurostar, isReservationActionable, isOutsidePassNetwork, journeyKey, legReservationFee, reservationSiteUrlForLeg, shiftWallClock, stationName, statusClass, statusLabel, stopTime, trainBadgeClass, trainLegs, trainName, } from '../../lib/railPlanner/journey-planner.js';
 import { FACILITY_LABELS } from '../../lib/railPlanner/constants.js';
 import { ReservationFeePair } from './ReservationFees';
 import { TimeWithDateChange } from './TimeWithDateChange';
@@ -33,12 +33,9 @@ function SeatClassAvailability({ label, available, }) {
       <strong className="seat-class-state"><i aria-hidden="true">{icon}</i>{stateLabel}</strong>
     </div>);
 }
-export function TrainLegRow({ leg, searchDate, onAdjust, onEditTime, onCheckSeatAvailability, adjusting, activeAdjustment, }) {
+export function TrainLegRow({ leg, searchDate, onAdjust, onCheckSeatAvailability, adjusting, activeAdjustment, }) {
   useLanguage();
     const [checkingAvailability, setCheckingAvailability] = useState(false);
-    const timeInputId = useId();
-    const [timeEditor, setTimeEditor] = useState(null);
-    const [timeDraft, setTimeDraft] = useState('');
     const stops = leg.stops?.stops ?? [];
     const facilities = (leg.facilities ?? []).map((code) => FACILITY_LABELS[code]).filter(Boolean);
     const reservationStatus = leg.legReservationStatus ?? 'NO_RESERVATION';
@@ -94,17 +91,6 @@ export function TrainLegRow({ leg, searchDate, onAdjust, onEditTime, onCheckSeat
             setCheckingAvailability(false);
         }
     }
-    function openTimeEditor(endpoint) {
-        setTimeDraft((endpoint === 'departure' ? leg.start.dateTimeInISO : leg.end.dateTimeInISO).slice(0, 16));
-        setTimeEditor(endpoint);
-    }
-    async function submitTimeEdit(event) {
-        event.preventDefault();
-        if (!timeEditor || !onEditTime || adjusting)
-            return;
-        if (await onEditTime(timeEditor, timeDraft))
-            setTimeEditor(null);
-    }
     const showFees = !separateTicket && reservationStatus !== 'NO_RESERVATION';
     return (<details className="train-leg timeline-segment" style={cssVariables({ '--segment-color': `var(--mode-${trainBadgeClass(leg)})` })}>
       <summary className="timeline-row timeline-leg-summary">
@@ -112,7 +98,7 @@ export function TrainLegRow({ leg, searchDate, onAdjust, onEditTime, onCheckSeat
         <span className="timeline-track" aria-hidden="true"/>
         <span className="timeline-service">
           <TransportModeBadge leg={leg}/>
-          <span className="train-name"><strong>{trainName(leg)}</strong><small>{leg.transport?.operatorName ?? leg.transport?.type ?? t("列車服務")}{leg._manualTime ? t(" · 時間已手動修改") : ''}</small></span>
+          <span className="train-name"><strong>{trainName(leg)}</strong><small>{leg.transport?.operatorName ?? leg.transport?.type ?? t("列車服務")}</small></span>
         </span>
         <span className="timeline-meta">
           <span className={`reservation-status ${separateTicket ? 'separate-ticket' : statusClass(reservationStatus)}`}>{separateTicket ? t("需另購車票") : statusLabel(reservationStatus)}</span>
@@ -120,40 +106,20 @@ export function TrainLegRow({ leg, searchDate, onAdjust, onEditTime, onCheckSeat
         </span>
         <span className="row-chevron" aria-hidden="true">⌄</span>
       </summary>
+      {stops.length > 0 && (<ol className="timeline-stops" aria-label={t("停靠站")}>
+          {stops.map((stop, index) => (<li className="timeline-row timeline-stop" key={`${stop.stationId ?? stop.station}-${index}`}>
+              <time className="timeline-stop-time">{stopTime(stop)}</time>
+              <span className="timeline-track" aria-hidden="true"><i className="timeline-stop-node"/></span>
+              <span className="timeline-stop-name">{stationName(stop.station)}</span>
+            </li>))}
+        </ol>)}
       <div className="leg-detail-grid">
-        {(onAdjust || onEditTime) && (<div className="train-adjust-bar">
-            <span><strong>{t("調整此列車")}</strong><small>{t("修改時間或選擇替代班次，受影響的連接將重新搜尋。")}</small></span>
-            <div className="train-adjust-actions">
-              {onEditTime && <button type="button" disabled={adjusting} onClick={() => openTimeEditor('departure')} aria-label={t("修改出發時間 ：{0}", { 0: trainName(leg) })}>{t("修改出發時間")}</button>}
-              {onEditTime && <button type="button" disabled={adjusting} onClick={() => openTimeEditor('arrival')} aria-label={t("修改到達時間 ：{0}", { 0: trainName(leg) })}>{t("修改到達時間")}</button>}
-              {onAdjust && <button type="button" disabled={adjusting} onClick={onAdjust} aria-label={t("為 {0} 選擇替代列車", { 0: trainName(leg) })}>
-                {activeAdjustment ? t("更新中…") : t("較早／較晚列車")} <span aria-hidden="true">→</span>
-              </button>}
-            </div>
+        {onAdjust && (<div className="train-adjust-bar">
+            <span><strong>{t("調整此列車")}</strong><small>{t("選擇替代班次，受影響的連接將重新搜尋。")}</small></span>
+            <button type="button" disabled={adjusting} onClick={onAdjust} aria-label={t("為 {0} 選擇替代列車", { 0: trainName(leg) })}>
+              {activeAdjustment ? t("更新中…") : t("較早／較晚列車")} <span aria-hidden="true">→</span>
+            </button>
           </div>)}
-        {timeEditor && onEditTime && (<form className="train-time-editor" onSubmit={submitTimeEdit}>
-            <label htmlFor={timeInputId}>
-              <strong>{timeEditor === 'departure' ? t("出發") : t("到達")} {t("日期與時間")}</strong>
-              <small>{t("車站當地時間；實際班次請向營運商確認。")}</small>
-            </label>
-            <input id={timeInputId} type="datetime-local" step="60" required value={timeDraft} onChange={(event) => setTimeDraft(event.target.value)} disabled={adjusting}/>
-            <div className="train-time-editor-actions">
-              <button type="button" onClick={() => setTimeEditor(null)} disabled={adjusting}>{t("取消")}</button>
-              <button type="submit" disabled={adjusting}>{adjusting ? t("更新中…") : t("更新時間")}</button>
-            </div>
-          </form>)}
-        <section className="detail-section stops-section">
-          <h4>{t("停靠站")}</h4>
-          <ol className="stop-list">
-            <li><span /><strong>{stationName(leg.start.station)}</strong><time><TimeWithDateChange value={leg.start.dateTimeInISO} searchDate={searchDate}/></time></li>
-            {stops.map((stop, index) => (<li key={`${stop.stationId ?? stop.station}-${index}`}><span /><strong>{stationName(stop.station)}</strong><time>{stopTime(stop)}</time></li>))}
-            <li><span /><strong>{stationName(leg.end.station)}</strong><time><TimeWithDateChange value={leg.end.dateTimeInISO} searchDate={searchDate}/></time></li>
-          </ol>
-        </section>
-        <section className="detail-section">
-          <h4>{t("車內設施")}</h4>
-          {facilities.length ? <div className="facility-list">{facilities.map((facility) => <span key={facility}>{facility}</span>)}</div> : <p>{t("此列車未提供資料。")}</p>}
-        </section>
         <section className="detail-section reservation-detail">
           <h4>{t("訂位費用")}</h4>
           <p className="reservation-status-line">
@@ -180,12 +146,16 @@ export function TrainLegRow({ leg, searchDate, onAdjust, onEditTime, onCheckSeat
               {t("預訂座位")} <span aria-hidden="true">↗</span>
             </a>)}
         </section>
+        <section className="detail-section facility-detail">
+          <h4>{t("車內設施")}</h4>
+          {facilities.length ? <div className="facility-list">{facilities.map((facility) => <span key={facility}>{facility}</span>)}</div> : <p>{t("此列車未提供資料。")}</p>}
+        </section>
       </div>
     </details>);
 }
 export function TrainChoiceRow({ journey = null, train, label, current = false, eurostarMinutes, searchDate, onSelect = null, }) {
   useLanguage();
-    const checkInTimestamp = isEurostar(train)
+    const checkInTimestamp = isCrossChannelEurostar(train)
         ? shiftWallClock(train.start.dateTimeInISO, -eurostarMinutes)
         : null;
     const content = (<>

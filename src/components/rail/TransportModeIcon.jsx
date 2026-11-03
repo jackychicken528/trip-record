@@ -25,17 +25,17 @@ export function TransportModeBadge({ leg, responsive = false }) {
       <span className="mode-badge-label">{label}</span>
     </span>);
 }
-// One badge per distinct service type, in travel order.
+// One badge per leg in travel order; back-to-back legs of the same service type share a badge.
 export function TransportModeList({ legs }) {
-    const seen = new Set();
-    const unique = legs.filter((leg) => {
+    let previousKey = null;
+    const sequence = legs.filter((leg) => {
         if (leg.type !== 'TRAIN_TRAVEL')
             return false;
         const key = `${trainBadgeClass(leg)}:${leg.transport?.mode ?? ''}`;
-        if (seen.has(key))
+        if (key === previousKey)
             return false;
-        seen.add(key);
+        previousKey = key;
         return true;
     });
-    return (<span className="mode-list">{unique.map((leg) => <TransportModeBadge leg={leg} responsive key={`${trainBadgeClass(leg)}:${leg.transport?.mode ?? ''}`}/>)}</span>);
+    return (<span className="mode-list">{sequence.map((leg, index) => <TransportModeBadge leg={leg} responsive key={`${index}:${trainBadgeClass(leg)}:${leg.transport?.mode ?? ''}`}/>)}</span>);
 }

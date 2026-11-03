@@ -142,6 +142,8 @@ export default function Home() {
   }, [user.id]);
   if (!autoSaverRef.current) {
     autoSaverRef.current = createTripAutoSaver((id, updates) => db.entities.Trip.update(id, updates), {
+      // Wait for a pause in typing so each keystroke does not save and redraw the list/map.
+      delay: 1000,
       onSaved: applySavedTrip,
       onError: (error, id) => {
         toast.error(error.message || t("行程修改未能儲存，請重試。"), {

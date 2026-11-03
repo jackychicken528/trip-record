@@ -73,12 +73,12 @@ test('search results keep the gap and train adjustments only rebuild inside thei
   assert.deepEqual(found.legs.map(leg => leg.type), ['TRAIN_TRAVEL', 'SELF_TRANSFER', 'TRAIN_TRAVEL']);
 
   const calls = mockFetch(t, () => { throw new Error('a single-train section must not search again'); });
-  assert.equal(await adjustRailTrain(found, 2, journey([train(D, C, '13:00', '15:30', 'later')]), 'later', undefined, context), true);
+  assert.equal(await adjustRailTrain(found, 2, journey([train(D, C, '13:00', '15:30', 'later')]), 'later', context), true);
   assert.equal(calls.length, 0);
   assert.deepEqual(state.EditingJourney.legs.map(leg => leg.id).filter(id => !id.startsWith('self')), ['first', 'later']);
   assert.equal(clock(state.EditingJourney.legs[1].end.dateTimeInISO), '13:00');
 
-  assert.equal(await adjustRailTrain(found, 0, journey([train(A, B, '11:30', '12:30', 'too-late')]), 'later', undefined, context), false);
+  assert.equal(await adjustRailTrain(found, 0, journey([train(A, B, '11:30', '12:30', 'too-late')]), 'later', context), false);
   assert.match(state.Error, /自行安排交通/);
 });
 

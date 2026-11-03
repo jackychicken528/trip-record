@@ -4,7 +4,7 @@ import { cleanStationName, convertRailJourney } from '../src/lib/railJourney.js'
 import { railLegKey } from '../src/lib/railMetadata.js';
 import { tripScheduleKey } from '../src/lib/railMetadata.js';
 import { prepareRailSave } from '../src/lib/railSave.js';
-import { generateRailRouteFiles, legRouteMode, legRouteRequest } from '../src/lib/railTripRoutes.js';
+import { findPreviousRoute, generateRailRouteFiles, legRouteMode, legRouteRequest } from '../src/lib/railTripRoutes.js';
 import { A, B, C, train, journey, request } from '../test-support/railFixtures.js';
 
 const user = { id: 'alice', email: 'alice@example.test' };
@@ -80,6 +80,33 @@ test('route files are generated for the requested legs only and a failed route i
     assert.equal(files[railLegKey(bus)].distance_km, 12.3);
     assert.equal(files[railLegKey(bus)].kml_stored_file_name, 'stored');
   } finally { console.warn = warn; }
+});
+
+test('a previous trip route between the same stops is reused before generating a new one', async () => {
+  const leg = train(A, B, '10:00', '11:00', 'reuse');
+  const unrouted = train(B, C, '11:30', '12:30', 'fresh');
+  const previous = { id: 'old', main_category_id: 'main-rail', kml_url: '/files/old.geojson', kml_file_name: 'old.geojson',
+    kml_stored_file_name: 'old-stored', distance_km: '280', departure_station: cleanStationName(A.station), arrival_station: 'Somewhere',
+    arrival_station_id: B.id, departure_lat: '', departure_lng: '', updated_date: '2026-10-01T00:00:00Z' };
+  const trips = [previous, { ...previous, id: 'trashed', kml_url: '/files/trashed.geojson', trashed_at: '2026-10-02', updated_date: '2026-10-03' },
+    { ...previous, id: 'shared', kml_url: '/files/shared.geojson', _shared: true, updated_date: '2026-10-03' },
+    { ...previous, id: 'bus', kml_url: '/files/bus.geojson', main_category_id: 'main-bus', updated_date: '2026-10-03' }];
+  const calls = [];
+  const files = await generateRailRouteFiles(journey([leg, unrouted]), [leg, unrouted].map(railLegKey), {
+    previousTrips: trips,
+    fetchRoute: async (mode, start, end) => { calls.push(mode); return { coordinates: [[start[1], start[0]], [end[1], end[0]]], distanceKm: 5, durationSeconds: 60 }; },
+    uploadFile: async file => ({ file_url: `/files/${file.name}`, file_name: file.name }),
+  });
+  assert.deepEqual(files[railLegKey(leg)], { kml_url: '/files/old.geojson', kml_file_name: 'old.geojson', kml_stored_file_name: 'old-stored', distance_km: 280 });
+  assert.deepEqual(calls, ['train']);
+  assert.match(files[railLegKey(unrouted)].kml_url, /\.geojson$/);
+
+  const request = legRouteRequest(leg);
+  const reversed = { ...previous, id: 'reversed', departure_station: B.station, arrival_station: A.station, arrival_station_id: '' };
+  assert.equal(findPreviousRoute(leg, request, [reversed]).id, 'reversed');
+  assert.equal(findPreviousRoute(leg, request, [reversed, { ...previous, updated_date: '2020-01-01' }]).id, 'old');
+  const far = { ...previous, departure_lat: 40.0, departure_lng: -3.7 };
+  assert.equal(findPreviousRoute(leg, request, [far]), null);
 });
 
 test('saving a journey stores route files on new trips without moving their stations', () => {

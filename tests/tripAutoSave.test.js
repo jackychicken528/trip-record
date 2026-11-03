@@ -89,3 +89,42 @@ test('pending newer edits also recover fields from a failed in-flight request', 
   await failed;
   assert.deepEqual(await next, { id: 'a', notes: 'new', fare: '20' });
 });
+
+test('delayed autosave waits for a pause and merges edits into one request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const calls = [];
+  const saver = createTripAutoSaver(async (id, updates) => {
+    calls.push(updates);
+    return { id, ...updates };
+  }, { delay: 1000, maxWait: 3000 });
+  const first = saver.enqueue('a', { notes: 'T' });
+  t.mock.timers.tick(600);
+  const second = saver.enqueue('a', { notes: 'To', fare: '5' });
+  t.mock.timers.tick(600);
+  assert.equal(calls.length, 0);
+  assert.equal(saver.isPending(), true);
+  t.mock.timers.tick(400);
+  const results = await Promise.all([first, second]);
+  assert.deepEqual(calls, [{ notes: 'To', fare: '5' }]);
+  assert.equal(results[0].notes, 'To');
+  assert.equal(saver.isPending(), false);
+});
+
+test('delayed autosave still saves during continuous typing after maxWait', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const calls = [];
+  const saver = createTripAutoSaver(async (id, updates) => {
+    calls.push(updates);
+    return { id, ...updates };
+  }, { delay: 1000, maxWait: 3000 });
+  const pending = [];
+  for (let i = 1; i <= 6; i += 1) {
+    pending.push(saver.enqueue('a', { notes: 'x'.repeat(i) }));
+    t.mock.timers.tick(500);
+  }
+  await Promise.resolve();
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1000);
+  await Promise.all(pending);
+  assert.equal(calls.at(-1).notes, 'xxxxxx');
+});

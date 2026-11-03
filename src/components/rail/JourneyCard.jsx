@@ -57,7 +57,7 @@ export function JourneyOverview({ journeys, searchDate, }) {
         })}
     </nav>);
 }
-export function JourneyCard({ journey, index, closeStations, eurostarMinutes, searchDate, onAdjustTrain = null, onEditTrainTime = null, onCheckSeatAvailability = null, adjusting = false, activeTrainAdjustment = null, focused = false, idPrefix = 'journey-card', expandedByDefault = false, saveAction = null, }) {
+export function JourneyCard({ journey, index, closeStations, eurostarMinutes, searchDate, onAdjustTrain = null, onCheckSeatAvailability = null, adjusting = false, activeTrainAdjustment = null, focused = false, idPrefix = 'journey-card', expandedByDefault = false, saveAction = null, }) {
   useLanguage();
     const [copyStatus, setCopyStatus] = useState('idle');
     const first = journey.legs[0]?.start;
@@ -126,7 +126,7 @@ export function JourneyCard({ journey, index, closeStations, eurostarMinutes, se
             ? <TimelineStation node={item} closeStations={closeStations} searchDate={searchDate} key={`station-${itemIndex}`}/>
             : item.kind === 'self-transfer'
               ? <SelfTransferSegment leg={item.leg} searchDate={searchDate} key={item.leg.id || `self-${item.legIndex}`}/>
-              : (<TrainLegRow leg={item.leg} searchDate={searchDate} key={item.leg.id || item.legIndex} onAdjust={onAdjustTrain ? () => onAdjustTrain(item.legIndex) : undefined} onEditTime={onEditTrainTime ? (endpoint, value) => onEditTrainTime(item.legIndex, endpoint, value) : undefined} onCheckSeatAvailability={onCheckSeatAvailability && canCheckSeatAvailability(item.leg)
+              : (<TrainLegRow leg={item.leg} searchDate={searchDate} key={item.leg.id || item.legIndex} onAdjust={onAdjustTrain ? () => onAdjustTrain(item.legIndex) : undefined} onCheckSeatAvailability={onCheckSeatAvailability && canCheckSeatAvailability(item.leg)
                     ? () => onCheckSeatAvailability(item.legIndex)
                     : undefined} adjusting={adjusting} activeAdjustment={activeTrainAdjustment?.legIndex === item.legIndex ? activeTrainAdjustment.direction : null}/>)))}
         </div>

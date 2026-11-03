@@ -41,10 +41,11 @@ export default function RailSaveDialog({ payload, context, trips, settings, onCl
     setSaving(true);
     setError('');
     if (!requestRef.current) {
-      // New trips are saved with a road or rail route; retained trips keep their own route file.
+      // New trips reuse a previous trip's route between the same stops, else get
+      // a generated road or rail route; retained trips keep their own route file.
       setRouting(true);
       const routeFiles = await generateRailRouteFiles(payload.journey, preview.entries.filter(entry => !isRetained(entry)).map(entry => entry.legKey), {
-        uploadFile: file => db.integrations.Core.UploadFile({ file }),
+        uploadFile: file => db.integrations.Core.UploadFile({ file }), previousTrips: trips,
       }).finally(() => setRouting(false));
       requestRef.current = {
         operationId: crypto.randomUUID(), payload, tripName: title, timezoneOverrides: overrides, allowDuplicates, routeFiles,

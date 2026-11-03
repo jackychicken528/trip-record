@@ -1,6 +1,6 @@
 import { t } from '../i18n.js';
 import { FARRINGDON, MAX_TIMETABLE_BACKFILL_PAGES, } from './constants.js';
-import { adjacentPublicTransport, keptNeighbourLegs, alternativeReadyDeadline, anchorContextStart, approachTransferBefore, approachTransferMinutes, closeTransferEstimate, compactRouteVias, composeJourneys, deduplicateIdenticalJourneys, fetchJourneySet, findMatchingJourney, findMatchingJourneys, initialEurostarNeedsFarringdonFeeder, insertAutomaticLondonHub, isEurostar, journeyDebugSources, journeyFromLegs, journeyHasRailEdgeAtStation, journeyHasOutOfPassService, journeyScheduleKey, journeyVisitsStationsInOrder, journeysWithoutDebugLineage, londonOptimizationForJourney, londonPublicTransfers, nextJourneySearchBoundary, normalizedSeedTripCount, prepareCloseStationJourneySet, prepareEurostarJourneySet, rebuildInitialEurostarViaFarringdon, retimePublicTransportBlock, retimeSelfTransfers, routeViasBetween, sameStationLocation, selfTransferSections, shiftWallClock, stPancrasEurostarIndex, stationFromPoint, stationName, timedApproachTransfer, timeOnly, toApiTimestamp, trainLegs, trainName, wallClockMinutes, withConfiguredEurostarCheckIn, } from './journey-planner.js';
+import { adjacentPublicTransport, keptNeighbourLegs, alternativeReadyDeadline, anchorContextStart, approachTransferBefore, approachTransferMinutes, closeTransferEstimate, compactRouteVias, composeJourneys, deduplicateIdenticalJourneys, fetchJourneySet, findMatchingJourney, findMatchingJourneys, initialEurostarNeedsFarringdonFeeder, insertAutomaticLondonHub, isCrossChannelEurostar, journeyDebugSources, journeyFromLegs, journeyHasRailEdgeAtStation, journeyHasOutOfPassService, journeyScheduleKey, journeyVisitsStationsInOrder, journeysWithoutDebugLineage, londonOptimizationForJourney, londonPublicTransfers, nextJourneySearchBoundary, normalizedSeedTripCount, prepareCloseStationJourneySet, prepareEurostarJourneySet, rebuildInitialEurostarViaFarringdon, retimePublicTransportBlock, retimeSelfTransfers, routeViasBetween, sameStationLocation, selfTransferSections, shiftWallClock, stPancrasEurostarIndex, stationFromPoint, stationName, timedApproachTransfer, timeOnly, toApiTimestamp, trainLegs, trainName, wallClockMinutes, withConfiguredEurostarCheckIn, } from './journey-planner.js';
 
 // Timetable source and Transitous mode/routing preferences travel with every
 // query built from a search, including later train adjustments.
@@ -275,7 +275,7 @@ export async function executeRailSearch(snapshot, options, context) {
                     seedJourney._activeVias = baseVias;
                     let nextJourneys = [seedJourney];
                     let activeVias = baseVias;
-                    const initialEurostar = seedJourney.legs.find(isEurostar);
+                    const initialEurostar = seedJourney.legs.find(isCrossChannelEurostar);
                     const outboundStPancrasEurostar = seedJourney.legs[stPancrasEurostarIndex(seedJourney)];
                     const initialEurostarNeedsFeeder = initialEurostarNeedsFarringdonFeeder(seedJourney, snapshot.origin);
                     let eurostarPrepared = false;
@@ -636,7 +636,7 @@ export async function loadRailAlternatives(journey, trainIndex, context) {
     }
 }
 
-export async function adjustRailTrain(journey, trainIndex, alternative, direction, editedTime, context) {
+export async function adjustRailTrain(journey, trainIndex, alternative, direction, context) {
     let controller;
     const { eurostarMinutes, lastSearch, abortRef } = context;
     const closeStations = eurailOnlyOption(lastSearch, context.closeStations);
@@ -778,7 +778,7 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
             if (needsApproach) {
                 const approach = await findApproach();
                 if (!approach) {
-                    throw new Error(isEurostar(replacementTrain)
+                    throw new Error(isCrossChannelEurostar(replacementTrain)
                         ? t("找不到能在 {0} 報到截止前趕上此 Eurostar 的接駁。", { 0: timeOnly(approachDeadline) })
                         : t("找不到能趕上此列車的接駁。"));
                 }
@@ -855,9 +855,7 @@ export async function adjustRailTrain(journey, trainIndex, alternative, directio
         edited._appliedLondonOptimization = journey._appliedLondonOptimization;
         edited._activeVias = journey._activeVias;
         setEditingJourney(edited);
-        setEditMessage(editedTime
-            ? `已更新 ${trainName(selectedTrain)} 的${editedTime === 'departure' ? t("出發") : t("到達")}時間，並重新搜尋受影響的連接。`
-            : rebuilt.length
+        setEditMessage(rebuilt.length
                 ? t("已將 {0} 替換為 {1}，並重建{2}路線。", { 0: trainName(selectedTrain), 1: trainName(replacementTrain), 2: rebuilt.join("/") })
                 : t("已將 {0} 替換為 {1}。", { 0: trainName(selectedTrain), 1: trainName(replacementTrain) }));
 

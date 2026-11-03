@@ -2272,33 +2272,13 @@ export default {
     "en": "Train service",
     "ja": "列車サービス"
   },
-  "· 時間已手動修改": {
-    "en": "· Times edited manually",
-    "ja": "・時刻は手動変更済み"
-  },
   "調整此列車": {
     "en": "Adjust this train",
     "ja": "この列車を調整"
   },
-  "修改時間或選擇替代班次，受影響的連接將重新搜尋。": {
-    "en": "Change times or select another service. Affected connections will be searched again.",
-    "ja": "時刻を変更するか別の列車を選択します。影響する接続を再検索します。"
-  },
-  "修改出發時間 ：{0}": {
-    "en": "Change departure time: {0}",
-    "ja": "出発時刻を変更：{0}"
-  },
-  "修改出發時間": {
-    "en": "Change departure time",
-    "ja": "出発時刻を変更"
-  },
-  "修改到達時間 ：{0}": {
-    "en": "Change arrival time: {0}",
-    "ja": "到着時刻を変更：{0}"
-  },
-  "修改到達時間": {
-    "en": "Change arrival time",
-    "ja": "到着時刻を変更"
+  "選擇替代班次，受影響的連接將重新搜尋。": {
+    "en": "Select another service. Affected connections will be searched again.",
+    "ja": "別の列車を選択します。影響する接続を再検索します。"
   },
   "為 {0} 選擇替代列車": {
     "en": "Choose an alternative train for {0}",
@@ -2307,18 +2287,6 @@ export default {
   "更新中…": {
     "en": "Updating…",
     "ja": "更新中…"
-  },
-  "日期與時間": {
-    "en": "Date and time",
-    "ja": "日時"
-  },
-  "車站當地時間；實際班次請向營運商確認。": {
-    "en": "Station local time. Confirm actual services with the operator.",
-    "ja": "駅の現地時刻です。実際の運行は運行会社に確認してください。"
-  },
-  "更新時間": {
-    "en": "Update times",
-    "ja": "時刻を更新"
   },
   "停靠站": {
     "en": "Stops",
@@ -3967,14 +3935,6 @@ export default {
   "出發站與到達站相同，請加入至少一個不同的途經站。": {
     "en": "Departure and arrival are the same. Add a different via station.",
     "ja": "出発駅と到着駅が同じです。異なる経由駅を追加してください。"
-  },
-  "請輸入此列車有效的車站當地日期與時間。": {
-    "en": "Enter valid station-local dates and times for this train.",
-    "ja": "駅の現地日時を正しく入力してください。"
-  },
-  "到達時間必須晚於出發時間，請確認日期與時間。": {
-    "en": "Arrival must be after departure. Check the dates and times.",
-    "ja": "到着は出発より後にしてください。日時を確認してください。"
   },
   "已還原路線變更。": {
     "en": "Route changes reverted.",
