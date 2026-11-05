@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchNativeTimetable, fetchJourneySet, nextJourneySearchBoundary, deduplicateIdenticalJourneys,
   londonOptimizationForJourney, withConfiguredEurostarCheckIn, adjacentPublicTransport, isCrossChannelEurostar,
-  alternativeReadyDeadline, eurostarBufferIssue,
+  alternativeReadyDeadline, eurostarBufferIssue, prepareEurostarJourneySet,
   retimePublicTransportBlock, checkSeatAvailabilityForLeg } from '../src/lib/railPlanner/journey-planner.js';
 import { executeRailSearch, loadRailAlternatives, adjustRailTrain } from '../src/lib/railPlanner/workflow.js';
 import { A, B, C, DAY, train, journey, searchSnapshot, workflowContext } from '../test-support/railFixtures.js';
@@ -148,6 +148,26 @@ test('Eurostar check-in applies only to cross-Channel trains', () => {
   const bare = station => ({ ...station, station: station.station.replace(/ \(.*\)$/, '') });
   assert.equal(isCrossChannelEurostar(eurostar(bare(paris), bare(london), '', '')), true);
   assert.equal(isCrossChannelEurostar(eurostar(bare(paris), bare(brussels), '', '')), false);
+});
+
+test('a seed boarding its Eurostar at the origin keeps it when the feed names the station differently', async t => {
+  // Transitous: origin "Brussel-Zuid" (SNCB), Eurostar's own feed boards at "Bruxelles-Midi".
+  const origin = { id: 'be-sncb_S8814001', station: 'Brussel-Zuid (Belgium)', provider: 'transitous', geocoordinates: { lat: 50.8357, lon: 4.3365 } };
+  const midi = { id: 'fr-eurostar_bruxelles_midi_1', station: 'Bruxelles-Midi (Belgium)', geocoordinates: { lat: 50.8354, lon: 4.3357 } };
+  const london = { id: 'L', station: 'St Pancras International (United Kingdom)', geocoordinates: { lat: 51.531, lon: -0.126 } };
+  const eurostar = train(midi, london, '20:56', '21:57', 'est-9165');
+  eurostar.transport.operatorName = 'Eurostar';
+  eurostar.start.country = 'Belgium'; eurostar.end.country = 'United Kingdom';
+  const calls = mockFetch(t, () => { throw new Error('no feeder search expected'); });
+  const prepared = await prepareEurostarJourneySet({
+    query: { source: 'transitous', origin, destination: london, vias: [], timestamp: `${DAY}T15:30`, arrival: false, minChangeTime: 3 },
+    initialJourneys: [journey([eurostar], 'late-eurostar')], activeVias: [], eurostarMinutes: 60, closeStations: true,
+    includeJourney: () => true, includeConnection: () => true, targetCount: 1, maxAdditionalPages: 0,
+  });
+  assert.equal(calls.length, 0);
+  assert.equal(prepared.length, 1);
+  assert.deepEqual(prepared[0].legs.map(leg => leg.type), ['CHKI', 'TRAIN_TRAVEL']);
+  assert.equal(prepared[0].departure.slice(11, 16), '19:56');
 });
 
 test('unavailable seat offers mean sold out', async t => {

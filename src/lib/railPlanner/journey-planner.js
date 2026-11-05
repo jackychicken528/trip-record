@@ -1617,7 +1617,12 @@ export async function rebuildEurostarApproach({ journey, query, activeVias, euro
     // Eurail's location search and timetable can use different IDs for the same
     // station (for example 7015550 and 7015400 for London St Pancras). Treat the
     // aliases as the same origin instead of asking Hacon for a zero-length feeder.
-    if (sameStationLocation(query.origin, feederStation)) {
+    // Transitous merges feeds that name one station differently ("Brussel-Zuid"
+    // and Eurostar's "Bruxelles-Midi"); when nothing precedes the approach, the
+    // timetable already boards at the origin, so no feeder has to be searched.
+    const approachStart = transferTemplate ? contextStart - 1 : contextStart;
+    const boardsAtOrigin = approachStart === 0;
+    if (boardsAtOrigin || sameStationLocation(query.origin, feederStation)) {
         const walkingOptimized = Boolean(transferTemplate?._walkingOptimized
             || (transferTemplate && closeTransferEstimate(transferTemplate, true)));
         const transfer = transferTemplate ? {
