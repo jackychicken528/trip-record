@@ -6,6 +6,13 @@ import { isRealtimeRailTrip, railRealtimeProvider, railTripKey, railEnquiryStart
 
 export function useUkRailRealtime(trips, settings) {
   const [results, setResults] = useState({});
+  // Minute clock so live results disappear once their window has passed,
+  // even when no new lookup changes `results`.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const cache = useRef(new Map());
   const warned = useRef(new Set());
   const requestRunning = useRef(false);
@@ -94,12 +101,9 @@ export function useUkRailRealtime(trips, settings) {
     }
   }, [eligible, results]);
 
+  // Live data is shown only from 4 hours before departure until 6 hours after
+  // the (expected) arrival; afterwards the trip falls back to planned times.
   return useMemo(() => Object.fromEntries(eligible
-    .filter(trip => {
-      const startsAt = railEnquiryStartsAt(trip);
-      const item = results[railTripKey(trip)];
-      return startsAt != null && Date.now() >= startsAt
-        && (item?.status === 'matched' || isRailEnquiryInWindow(trip, item));
-    })
-    .map(trip => [trip.id, results[railTripKey(trip)] || { status: 'loading' }])), [eligible, results]);
+    .filter(trip => isRailEnquiryInWindow(trip, results[railTripKey(trip)], Math.max(clock, Date.now())))
+    .map(trip => [trip.id, results[railTripKey(trip)] || { status: 'loading' }])), [eligible, results, clock]);
 }

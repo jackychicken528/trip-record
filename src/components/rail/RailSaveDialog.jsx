@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import db from '@/api/localDb';
 import ResponsiveTaskSurface from '../design/ResponsiveTaskSurface';
 import { Button as LegacyButton } from '../ui/button';
-import { convertRailJourney, tripScheduleKey } from '../../lib/railJourney.js';
+import { convertRailJourney, tripScheduleKey, withExistingStationNames } from '../../lib/railJourney.js';
 import { findDuplicateTrips } from '../../lib/importDuplicate.js';
 import { generateRailRouteFiles } from '../../lib/railTripRoutes.js';
 import { eurailOnlyOption } from '../../lib/railPlanner/workflow.js';
@@ -24,9 +24,9 @@ export default function RailSaveDialog({ payload, context, trips, settings, onCl
   const [locked, setLocked] = useState(false);
   const requestRef = useRef(null);
   const preview = useMemo(() => {
-    try { return { entries: convertRailJourney(payload.journey, settings, overrides), error: '' }; }
+    try { return { entries: withExistingStationNames(convertRailJourney(payload.journey, settings, overrides), trips, context?.record, settings), error: '' }; }
     catch (conversionError) { return { entries: [], error: conversionError.message }; }
-  }, [payload, settings, overrides]);
+  }, [payload, settings, overrides, trips, context]);
   const [offsetFields] = useState(() => preview.entries.flatMap(entry => entry.issues));
   const originals = context?.originalTrips || [];
   const originalIds = new Set(originals.map(trip => trip.id));
@@ -44,8 +44,11 @@ export default function RailSaveDialog({ payload, context, trips, settings, onCl
       // New trips reuse a previous trip's route between the same stops, else get
       // a generated road or rail route; retained trips keep their own route file.
       setRouting(true);
-      const routeFiles = await generateRailRouteFiles(payload.journey, preview.entries.filter(entry => !isRetained(entry)).map(entry => entry.legKey), {
-        uploadFile: file => db.integrations.Core.UploadFile({ file }), previousTrips: trips,
+      const newEntries = preview.entries.filter(entry => !isRetained(entry));
+      const routeFiles = await generateRailRouteFiles(payload.journey, newEntries.map(entry => entry.legKey), {
+        uploadFile: file => db.integrations.Core.UploadFile({ file }), previousTrips: trips, settings,
+        stationNames: Object.fromEntries(newEntries.map(entry => [entry.legKey,
+          { departure: entry.trip.departure_station, arrival: entry.trip.arrival_station }])),
       }).finally(() => setRouting(false));
       requestRef.current = {
         operationId: crypto.randomUUID(), payload, tripName: title, timezoneOverrides: overrides, allowDuplicates, routeFiles,

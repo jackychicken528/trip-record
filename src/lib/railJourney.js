@@ -3,7 +3,10 @@ import { railLegKey } from './railMetadata.js';
 export { RAIL_TRIP_FIELDS, tripScheduleKey, railLegKey, linkedJourneyIsCurrent, isRailTrip, favoriteRouteKey } from './railMetadata.js';
 import tzlookup from '@photostructure/tz-lookup';
 import { parseEurailTripJson } from './textImport.js';
-import { getTransportTypes } from './tripHelpers.js';
+import { cleanStationName, stationGroup, stationNameResolver } from './stationNames.js';
+import { currencyForCountry } from './countryCurrency.js';
+import { countryCodeAt } from './railPlanner/passCoverage.js';
+import { getTransportTypes, getTripTransportType } from './tripHelpers.js';
 import { trainBadgeClass, trainTripCategory } from './railPlanner/journey-planner.js';
 
 
@@ -55,10 +58,23 @@ const MODE_CATEGORIES = {
   COACH: ['main-bus', '巴士'], FERRY: ['main-water', '渡輪'], AIRPLANE: ['main-air', '航空'], OTHER: ['main-other', '其他'],
 };
 
-// Saved station names keep only letters, numbers and spaces; hyphens become spaces.
-export function cleanStationName(name) {
-  return String(name ?? '').replace(/[-‐-―−]/g, ' ').replace(/[^\p{L}\p{M}\p{N}\s]/gu, '')
-    .replace(/\s+/g, ' ').trim();
+export { cleanStationName };
+
+// New trips take the name earlier trips already use for the same station.
+// A leg kept from the journey being edited keeps its saved names, so its
+// schedule key (and the trip's identity) does not change.
+export function withExistingStationNames(entries, trips = [], record = null, settings = null) {
+  const resolve = stationNameResolver(trips.filter(trip => !trip?._shared),
+    { groupOf: trip => stationGroup(trip, getTripTransportType(trip, settings).main?.icon) });
+  return entries.map(entry => {
+    const previous = record?.entries?.find(item => item.leg_key === entry.legKey);
+    const original = previous && trips.find(trip => trip.id === previous.trip_id && !trip.trashed_at);
+    const trip = { ...entry.trip };
+    for (const side of ['departure', 'arrival']) {
+      trip[`${side}_station`] = original?.[`${side}_station`] || resolve(trip, side) || trip[`${side}_station`];
+    }
+    return { ...entry, trip };
+  });
 }
 
 export function convertRailJourney(journey, settings, overrides = {}) {
@@ -84,6 +100,10 @@ export function convertRailJourney(journey, settings, overrides = {}) {
       || types.find(type => type.id === (highSpeed ? 'main-high-speed-rail' : 'main-rail'))
       || types.find(type => type.icon === (highSpeed ? 'train-fast' : 'train'));
     for (const field of ['departure_station', 'arrival_station']) trip[field] = cleanStationName(trip[field]) || trip[field];
+    // The fare is in the departure country's currency. Eurail quotes reservation
+    // fees in EUR; the amount is kept as it is and only the currency changes.
+    const localCurrency = currencyForCountry(trip.departure_country) || currencyForCountry(countryCodeAt(leg.start?.geocoordinates));
+    if (localCurrency) trip.fare_currency = localCurrency;
     Object.assign(trip, { category, category_id: subtype?.id || null, main_category_id: main?.id || 'main-rail',
       departure_station_id: leg.start.id || null, arrival_station_id: leg.end.id || null });
     const issues = [];

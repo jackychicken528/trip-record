@@ -119,9 +119,10 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     expect(routeFile.features[0].geometry.coordinates).toHaveLength(3);
     await page.getByRole('button', { name: '返回行程列表', exact: true }).click();
     await page.getByRole('button', { name: /Berlin.*Hamburg/ }).first().click();
-    await page.getByRole('button', { name: '編輯', exact: true }).click();
+    await page.getByRole('button', { name: '編輯基本資料', exact: true }).click();
     await expect(page.getByRole('combobox', { name: '類型' })).toContainText('Intercity');
     await page.getByRole('button', { name: '完成', exact: true }).click();
+    await page.getByRole('button', { name: '關閉', exact: true }).click();
     await page.getByRole('button', { name: /Berlin.*Hamburg/ }).first().click();
     await page.getByRole('button', { name: '較早／較晚列車', exact: true }).click();
     dialog = page.getByRole('dialog', { name: '較早／較晚列車', exact: true });

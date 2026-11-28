@@ -16,9 +16,11 @@ import {
   Share2,
   Trash2,
   UserRound,
+  X,
 } from 'lucide-react';
 import { getCategoryColor, getCategoryIcon, isSpecialCategory, isAccommodationCategory, formatDuration, formatFare } from '../lib/tripHelpers';
 import { exportGroupedTripPdf } from '../lib/groupTripPdfExport';
+import { renameTripGroup } from '../lib/renameTripGroup';
 import BookingViewer from './BookingViewer';
 import CategoryIcon from './CategoryIcon';
 import ResponsiveTaskSurface from './design/ResponsiveTaskSurface';
@@ -101,7 +103,7 @@ function TripCategory({ trip, settings }) {
   );
 }
 
-export default function TripGroupModal({ groupName, trips, settings, onClose }) {
+export default function TripGroupModal({ groupName, trips, settings, onClose, onRenamed }) {
   useLanguage();
   const [tab, setTab] = useState('itinerary');
   const [group, setGroup] = useState(null);
@@ -124,6 +126,9 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
   const [newLuggage, setNewLuggage] = useState({ item: '', qty: 1 });
   const [newTodo, setNewTodo] = useState('');
   const [error, setError] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(groupName);
+  const [savingName, setSavingName] = useState(false);
 
   const groupTrips = useMemo(() => trips
     .filter(trip => trip.trip_name === groupName)
@@ -186,6 +191,30 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       setError(saveError.message || t("儲存行程分組失敗。"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const startRename = () => {
+    setNameDraft(groupName);
+    setError('');
+    setRenaming(true);
+  };
+  const submitRename = async event => {
+    event?.preventDefault();
+    if (isShared || savingName) return;
+    const nextName = nameDraft.trim();
+    if (!nextName || nextName === groupName) { setRenaming(false); return; }
+    setSavingName(true);
+    setError('');
+    try {
+      const result = await renameTripGroup(db.entities, groupName, nextName);
+      setRenaming(false);
+      onRenamed?.(result);
+    } catch (renameError) {
+      console.error('Failed to rename trip group:', renameError);
+      setError(renameError.message || t("重新命名行程失敗。"));
+    } finally {
+      setSavingName(false);
     }
   };
 
@@ -282,13 +311,32 @@ export default function TripGroupModal({ groupName, trips, settings, onClose }) 
       description={startDate ? `${startDate} → ${endDate} · ${totalDays} 天 · ${groupTrips.length} 個項目${isShared ? t(" · 共享唯讀") : ''}` : t("尚未加入行程項目")}
       onClose={onClose}
       size="wide"
-      busy={saving || sharing || exportingPdf}
+      busy={saving || sharing || exportingPdf || savingName}
       bodyScrollable={false}
       bodyClassName="p-4 sm:p-5"
       footer={<Button variant="outline" onClick={onClose} className="w-full">{t("關閉")}</Button>}
     >
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
+        {renaming && !isShared && (
+          <form onSubmit={submitRename} className="flex flex-none flex-wrap items-end gap-2">
+            <div className="min-w-[200px] flex-1 space-y-1.5">
+              <Label htmlFor="trip-group-name">{t("行程名稱")}</Label>
+              <Input
+                id="trip-group-name"
+                autoFocus
+                value={nameDraft}
+                onChange={event => setNameDraft(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setRenaming(false); } }}
+                disabled={savingName}
+              />
+            </div>
+            <Button type="submit" disabled={savingName || !nameDraft.trim()}><Check aria-hidden="true" />{savingName ? t("儲存中…") : t("儲存")}</Button>
+            <Button type="button" variant="outline" onClick={() => setRenaming(false)} disabled={savingName}><X aria-hidden="true" />{t("取消")}</Button>
+            <p className="w-full text-[12px] text-app-secondary">{t("會同時更新此行程內所有項目的行程名稱。")}</p>
+          </form>
+        )}
         <div className="flex flex-none flex-wrap items-center gap-2">
+          {!isShared && !renaming && <Button type="button" variant="outline" onClick={startRename}><Edit2 aria-hidden="true" />{t("重新命名")}</Button>}
           <Button type="button" variant="outline" onClick={handleExportPdf} disabled={exportingPdf}><Download aria-hidden="true" />{exportingPdf ? t("匯出中…") : t("匯出 PDF")}</Button>
           {isShared
             ? <span className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-app-fg/[0.055] px-3 text-[13px] text-app-secondary"><Share2 className="h-4 w-4" aria-hidden="true" />{t("共享行程")}</span>

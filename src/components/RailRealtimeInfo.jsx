@@ -2,7 +2,7 @@ import { t, translate } from '@/lib/i18n.js';
 import { useLanguage } from '@/lib/LanguageContext';
 import { formatRailTime, railTimeDayLabel } from '../lib/ukRailRealtime';
 
-function getRailTimePresentation({ event, activity, date, plannedTime = '', dayOffset = 0 }) {
+export function getRailTimePresentation({ event, activity, date, plannedTime = '', dayOffset = 0 }) {
   // Each event is shown in its own station's zone (e.g. London → Paris).
   const zone = event?.timeZone ?? undefined;
   const planned = plannedTime || (event?.scheduled ? formatRailTime(event.scheduled, zone) : '—');
@@ -21,7 +21,7 @@ function getRailTimePresentation({ event, activity, date, plannedTime = '', dayO
   const description = `原定${t(label)} ${planned}${plannedDay}；${event?.actual ? t("實際") : t("預計")}${t(label)} ${live}${liveDay}；${status}`;
   const platform = event?.platform != null && event.platform !== '' ? String(event.platform) : null;
   const platformDescription = platform ? `月台 ${platform}${event.platformConfirmed ? '' : t("（暫定）")}` : '';
-  return { planned, plannedDay, live, liveDay, changed, cancelled, color, label, description, platform, platformDescription };
+  return { planned, plannedDay, live, liveDay, changed, cancelled, color, label, status, description, platform, platformConfirmed: Boolean(event?.platformConfirmed), platformDescription };
 }
 
 export function RailRealtimeEvent({ event, activity, date, plannedTime = '', dayOffset = 0 }) {

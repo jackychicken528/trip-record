@@ -11,6 +11,10 @@ const MODE_CHIPS = [
     { label: '渡輪', modes: ['FERRY'] },
     { label: '纜車', modes: ['FUNICULAR', 'AERIAL_LIFT'] },
 ];
+// "Kernow / Cornwall · United Kingdom" tells same-named stops apart.
+function stationPlace(station) {
+    return [station?.area, stationCountry(station?.station ?? '')].filter(Boolean).join(' · ');
+}
 function stationModeChips(station) {
     const modes = station.modes ?? [];
     return MODE_CHIPS.filter((chip) => chip.modes.some((mode) => modes.includes(mode))).map((chip) => chip.label);
@@ -96,11 +100,11 @@ export function StationField({ label, selected, onSelect, inputId, placeholder =
         }} onFocus={() => options.length && setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 140)} onKeyDown={handleKeyDown}/>
         {loading && <span className="input-loader" aria-label={t("正在搜尋車站")}/>}
       </span>
-      <small id={`${inputId}-help`}>{selected ? stationCountry(selected.station) || t("車站或站點") : t("請選取車站搜尋結果")}</small>
+      <small id={`${inputId}-help`}>{selected ? stationPlace(selected) || t("車站或站點") : t("請選取車站搜尋結果")}</small>
       {open && (<ul className="station-options" id={`${inputId}-options`} role="listbox">
           {options.length ? options.map((station, index) => (<li key={`${station.id}-${index}`} id={`${inputId}-option-${index}`} role="option" aria-selected={activeIndex === index} className={activeIndex === index ? 'active' : ''} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(station)}>
               <span className="station-dot" aria-hidden="true"/>
-              <span><strong>{stationName(station.station)}</strong><small>{stationCountry(station.station)}</small></span>
+              <span><strong>{stationName(station.station)}</strong><small>{stationPlace(station)}</small></span>
               <span className="station-modes">{stationModeChips(station).map((label) => <span key={label}>{t(label)}</span>)}</span>
             </li>)) : <li className="no-options">{searchError || t("找不到車站或站點")}</li>}
         </ul>)}

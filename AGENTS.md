@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project Overview
 
-Vite + React 18 SPA for recording trips. Traditional Chinese, English, and Japanese UI (Traditional Chinese by default). Map-first trip list at `/` with future/past tabs, category/date filtering, trip details, inline add/edit forms, batch editing, and a recoverable trash bin. KML/GeoJSON route rendering and an interactive road/rail/custom route generator use Leaflet maps. Grouped itineraries include travellers, luggage, todos, booking PDF viewing, full-itinerary PDF export, and synced read-only public share links. CSV and multiple tab-separated itinerary formats can be imported, while the Recharts dashboard reports trip, distance, duration, fare, route, place, country, and continent statistics.
+Vite + React 18 SPA for recording trips. Traditional Chinese, English, and Japanese UI (Traditional Chinese by default). Map-first trip list at `/` with future/past tabs, category/date filtering, a card-based trip detail page that also handles adding and editing, batch editing, and a recoverable trash bin. KML/GeoJSON route rendering and an interactive road/rail/custom route generator use Leaflet maps. Grouped itineraries include travellers, luggage, todos, booking PDF viewing, full-itinerary PDF export, and synced read-only public share links. CSV and multiple tab-separated itinerary formats can be imported, while the Recharts dashboard reports trip, distance, duration, fare, route, place, country, and continent statistics.
 
 The app no longer uses Base44 SDK calls. Data access goes through `src/api/localDb.js`, which chooses between built-in server storage, optional Supabase storage, and browser IndexedDB fallback. Built-in server storage includes local email/password accounts and HTTP-only sessions.
 
@@ -54,7 +54,7 @@ All three modes expose the same shape: `db.auth`, `db.entities.{Trip,TripSetting
 - Holds a mutation lock across the whole read–merge–write for POST/PATCH/DELETE on `auth`, `rail-journeys`, and entity stores, not only the file write, because trip editors autosave concurrently. New mutating routes belong inside that lock
 - Uses `parseFirstJsonObject` for crash recovery (salvages partial JSON if the file is truncated)
 
-Auth routes are `/api/trip-record/auth/{me,register,login,logout}`. Entity routes are `/api/trip-record/{storeName}[/{id}]` with standard REST verbs (GET list/item, POST, PATCH, DELETE). All entity operations filter by the session user's `user_id`. Other routes: `rail-journeys` (journey saves), `notifications/{config,status,subscribe,unsubscribe,test}` (Web Push), `realtime/rail` (RTT/Transitous live trains; `realtime/uk-rail` alias), `routing/rail/brouter` (rail routing relay), and `routing/transit/{plan,geocode}` (train-planner Transitous relay, `server/transitousRouting.js`: whitelisted params, policy User-Agent, cache and rate limits; tested in `tests/transitousRouting.test.js`).
+Auth routes are `/api/trip-record/auth/{me,register,login,logout}`. Entity routes are `/api/trip-record/{storeName}[/{id}]` with standard REST verbs (GET list/item, POST, PATCH, DELETE). All entity operations filter by the session user's `user_id`. Other routes: `rail-journeys` (journey saves), `notifications/{config,status,subscribe,unsubscribe,test}` (Web Push), `realtime/rail` (RTT/Transitous live trains; `realtime/uk-rail` alias), `routing/rail/brouter` (rail routing relay), `rail/eurostar-pass` (B-Europe Eurostar pass-seat sweep, `server/bEuropePassAvailability.js`), and `routing/transit/{plan,geocode}` (train-planner Transitous relay, `server/transitousRouting.js`: whitelisted params, policy User-Agent, cache and rate limits; tested in `tests/transitousRouting.test.js`).
 
 `vite.config.js` `server.fs.deny` blocks `.env*`, certificates, `.server-data/`, and `web-push*.json` from the dev server. Keep it when editing the config.
 
@@ -100,7 +100,7 @@ Seven public entity stores, with records containing `user_id` for server-mode mu
 
 ### Route Generator
 
-- `RouteBuilderModal.jsx`, opened from the KML/GeoJSON section of `TripForm.jsx`, builds **road**, **rail**, or **custom** routes. The form's existing manual KML/GeoJSON upload remains available.
+- `RouteBuilderModal.jsx`, opened from the location-and-route card of `TripDetail.jsx`, builds **road**, **rail**, or **custom** routes. The form's existing manual KML/GeoJSON upload remains available.
 - Road routing defaults to the OSRM driving service at `router.project-osrm.org`; rail routing defaults to `brouter.de/brouter` with BRouter's `rail` profile, requested through the validated same-origin relay `/api/trip-record/routing/rail/brouter` with a direct BRouter fallback (`tests/railRoutingRelay.test.js`). Override them with `VITE_ROAD_ROUTING_URL` and `VITE_RAIL_ROUTING_URL` in `.env.local` for approved/self-hosted deployments; rail overrides must support the BRouter API and `rail` profile.
 - Place search uses Nominatim via `VITE_NOMINATIM_URL` and `searchOsmPlaces()` in `src/lib/routeBuilder.js`. Searches are explicit and throttled to at most one request per second for the default public service.
 - Road/rail endpoints can be set by search, numeric coordinates, or map click. After route generation, users can drag the start/end markers, drag existing via markers, or drag the route line to insert a via point; each change requests a new route. Custom mode records map clicks as a point-by-point line and supports undo/clear.
@@ -143,6 +143,10 @@ Timezone-aware: `calcDurationMinutes(depTime, depTzOffset, arrTime, arrDayOffset
 
 Future/past list and map filtering uses the trip's arrival time, arrival day offset, and explicit arrival UTC offset (or browser-local time when the offset is absent). Records without a valid arrival time stay future until the arrival day's end. `Home.jsx` checks the clock every second and on focus/visibility changes, updating the shared list/map clock only when a trip changes sections.
 
+### Trip Detail Page
+
+`TripDetail.jsx` is the single inspector for viewing, creating and editing a trip; there is no separate form. The top card shows the trip type icon and title, then a status banner (relative day or live delay, total time, distance), then departure and arrival stacked vertically (`StationStop` in `src/components/trip-detail/DetailCards.jsx`: station name and time share one font size, with live times and a platform badge). Ticket, seat, vehicle, route, location/route-file and notes are `EditableCard`s: pressing one swaps it for its editor fields, and `完成` closes it. New trips open with the basic, departure and arrival cards in edit mode; validation errors open the card that holds the field (`CARD_FIELDS`). Shared trips and read-only sessions cannot open cards. Route/coordinate reuse only runs once a card is open, so viewing a trip never writes.
+
 ### Autosave
 
 Existing trips and batch edits save valid field changes immediately through `createTripAutoSaver` (`src/lib/tripAutoSave.js`: one writer per trip, later edits merged while a save is in flight). Invalid fields stay in the form with an error, and failed saves offer a retry. `UnsavedChangesContext.jsx` guards navigation. Only new trips use an explicit create action.
@@ -165,6 +169,10 @@ Devices with `rail_updates` enabled (default) also get train change pushes: each
 ### European Rail Live Information (Transitous)
 
 `railRealtimeProvider()` in `src/lib/ukRailRealtime.js` routes domestic GB trains to RTT and other European trains (including Eurostar from London) to Transitous; `/api/trip-record/realtime/rail` dispatches by provider (`uk-rail` is the old alias). `server/transitousRailRealtime.js` queries the public MOTIS API (`TRANSITOUS_API_URL`, default `https://api.transitous.org`) with its own rate limits and `.server-data/transitous-cache.json`. Its usage policy requires a User-Agent with app name, version and contact (`TRANSITOUS_CONTACT`, else `WEB_PUSH_SUBJECT`) and a visible link to `https://transitous.org/sources/` (shown in trip details); pure matching lives in `src/lib/transitousRail.js` (`tests/transitousRail.test.js`). Both providers return the same result shape, and Transitous events carry their station's IANA `timeZone`, so format times with `formatRailTime(time, event.timeZone)` rather than assuming London. Non-RTT trip times resolve through `railStationTimeZone()` (explicit offset, then coordinates via `tz-lookup`, then country).
+
+### Eurostar Pass Seats (B-Europe)
+
+The `/rail` header button opens `EurostarPassModal.jsx`: London St Pancras to/from Paris Nord, Bruxelles-Midi and Amsterdam Centraal for one date and class, one column per terminal and one row per train number (Brussels and Amsterdam share trains). `server/bEuropePassAvailability.js` opens a B-Europe session per sweep (dossier ID from the Pass page plus cookies) and pages `ShowTrainSelectionOutbound` by departure hour with an Interrail card (`IR1`/`IR2`, residence `GB`), caching results 10 minutes under its own rate limits. B-Europe omits trains whose pass quota is sold out, so `src/lib/eurostarPassAvailability.js` merges its answer with the full-day Transitous timetable and marks missing trains as having no pass seats. Built-in server mode only; tests in `tests/eurostarPassAvailability.test.js`.
 
 ### Code Shared with the Server
 
@@ -197,9 +205,9 @@ React Router v6 routes defined in `src/App.jsx`, all `lazy()`-loaded:
 
 **When changing trip data fields:**
 1. Check `entities/Trip` for the schema.
-2. Update `TripForm.jsx` (form fields).
+2. Update `TripDetail.jsx` (its cards hold both the display and the editor fields).
 3. Update `BatchTripEditModal.jsx` if the field should support bulk changes.
-4. Update `TripCard.jsx`, `TripDetail.jsx`, `TripGroupModal.jsx`, and grouped PDF export (display).
+4. Update `TripCard.jsx`, `TripGroupModal.jsx`, and grouped PDF export (display).
 5. Update dashboard aggregation if the field affects statistics.
 6. Update CSV/text import/export if the field should be portable.
 7. Confirm map/route-generator behavior in `TripMap.jsx`, `RouteBuilderModal.jsx`, and `routeBuilder.js` if it touches coordinates, KML/GeoJSON, distance, categories, or route styling.
@@ -224,7 +232,7 @@ React Router v6 routes defined in `src/App.jsx`, all `lazy()`-loaded:
 
 **When changing route generation:**
 1. Update `src/lib/routeBuilder.js` for service/data transformations and `RouteBuilderModal.jsx` for interactions.
-2. Check `TripForm.jsx` upload integration and `TripMap.jsx` rendering.
+2. Check `TripDetail.jsx` upload integration and `TripMap.jsx` rendering.
 3. Keep `[lat, lng]` versus `[lng, lat]` conversions explicit and test URL, distance, via-point, and GeoJSON helpers in `tests/routeBuilder.test.js`.
 4. Document any new external endpoint or environment variable in `.env.example` and `README.md`.
 

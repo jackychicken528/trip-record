@@ -29,7 +29,7 @@ test('Eurail Z remains station-local and conversion applies DST-aware endpoint o
   assert.equal(trip.departure_tz_offset, 1); assert.equal(trip.arrival_tz_offset, 2);
   assert.equal(trip.duration_minutes, 140); assert.equal(trip.main_category_id, 'main-high-speed-rail');
   assert.equal(trip.departure_country, 'GB'); assert.equal(trip.arrival_country, 'FR');
-  assert.equal(trip.fare, '38'); assert.equal(trip.fare_currency, 'EUR');
+  assert.equal(trip.fare, '38'); assert.equal(trip.fare_currency, 'GBP');
 });
 
 test('overnight dates, ambiguous/nonexistent DST and missing coordinates require valid explicit offsets', () => {

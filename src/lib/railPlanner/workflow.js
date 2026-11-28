@@ -1,6 +1,7 @@
 import { t } from '../i18n.js';
+import { TRANSIT_MODE_OPTIONS, stationModesOutsideSelection } from './transitous.js';
 import { FARRINGDON, MAX_TIMETABLE_BACKFILL_PAGES, } from './constants.js';
-import { adjacentPublicTransport, keptNeighbourLegs, alternativeReadyDeadline, anchorContextStart, approachTransferBefore, approachTransferMinutes, closeTransferEstimate, compactRouteVias, composeJourneys, deduplicateIdenticalJourneys, fetchJourneySet, findMatchingJourney, findMatchingJourneys, initialEurostarNeedsFarringdonFeeder, insertAutomaticLondonHub, isCrossChannelEurostar, journeyDebugSources, journeyFromLegs, journeyHasRailEdgeAtStation, journeyHasOutOfPassService, journeyScheduleKey, journeyVisitsStationsInOrder, journeysWithoutDebugLineage, londonOptimizationForJourney, londonPublicTransfers, nextJourneySearchBoundary, normalizedSeedTripCount, prepareCloseStationJourneySet, prepareEurostarJourneySet, rebuildInitialEurostarViaFarringdon, retimePublicTransportBlock, retimeSelfTransfers, routeViasBetween, sameStationLocation, selfTransferSections, shiftWallClock, stPancrasEurostarIndex, stationFromPoint, stationName, timedApproachTransfer, timeOnly, toApiTimestamp, trainLegs, trainName, wallClockMinutes, withConfiguredEurostarCheckIn, } from './journey-planner.js';
+import { adjacentPublicTransport, keptNeighbourLegs, alternativeReadyDeadline, anchorContextStart, approachTransferBefore, approachTransferMinutes, closeTransferEstimate, compactRouteVias, composeJourneys, deduplicateIdenticalJourneys, fetchJourneySet, findMatchingJourney, findMatchingJourneys, initialEurostarNeedsFarringdonFeeder, insertAutomaticLondonHub, isCrossChannelEurostar, journeyDebugSources, journeyFromLegs, journeyHasRailEdgeAtStation, journeyHasOutOfPassService, journeyScheduleKey, journeyVisitsStationsInOrder, journeysWithoutDebugLineage, londonOptimizationForJourney, londonPublicTransfers, nextJourneySearchBoundary, normalizedSeedTripCount, prepareCloseStationJourneySet, prepareEurostarJourneySet, rebuildInitialEurostarViaFarringdon, retimePublicTransportBlock, retimeSelfTransfers, routeViasBetween, sameStationLocation, selfTransferSections, shiftWallClock, stPancrasEurostarIndex, stationCountry, stationFromPoint, stationName, timedApproachTransfer, timeOnly, toApiTimestamp, trainLegs, trainName, wallClockMinutes, withConfiguredEurostarCheckIn, } from './journey-planner.js';
 
 // Timetable source and Transitous mode/routing preferences travel with every
 // query built from a search, including later train adjustments.
@@ -23,6 +24,27 @@ export function savedJourneySource(settings, journey) {
     if (settings?.source === 'eurail' || settings?.source === 'transitous')
         return settings.source;
     return journey?._source === 'transitous' ? 'transitous' : 'eurail';
+}
+
+// A same-named stop abroad (the Penzance bus stop in Brittany rather than
+// Penzance station in Cornwall) only serves modes the search leaves out, so
+// name it instead of reporting a bare empty result.
+export function emptySearchMessage(snapshot) {
+    const stations = [snapshot?.origin, ...(snapshot?.vias ?? []).flatMap((via) => [via, via?.resumeStation]), snapshot?.destination]
+        .filter(Boolean);
+    for (const station of stations) {
+        const modes = stationModesOutsideSelection(station, snapshot?.transitModes);
+        if (!modes.length)
+            continue;
+        const labels = TRANSIT_MODE_OPTIONS.filter((option) => option.modes.some((mode) => modes.includes(mode))).map((option) => t(option.label));
+        const place = [station.area, stationCountry(station.station)].filter(Boolean).join(', ');
+        return t("{0}（{1}）只有{2}服務，不在所選的交通方式內。請確認車站是否正確，或在設定中加入該交通方式。", {
+            0: stationName(station.station),
+            1: place,
+            2: labels.join(' / ') || t("其他"),
+        });
+    }
+    return t("找不到符合搜尋條件的路線。");
 }
 
 // The bar runs 8–SEED_STAGE_START% for the seed search, then across seeds to 98%.
@@ -516,7 +538,7 @@ export async function executeRailSearch(snapshot, options, context) {
             appliedLondonOptimization,
         });
         if (!chronological.length)
-            setError(t("找不到符合搜尋條件的路線。"));
+            setError(emptySearchMessage(snapshot));
     }
     catch (searchError) {
         debug?.finalize([], `Rejected because the route search stopped: ${searchError.message || 'Unknown timetable error'}.`);

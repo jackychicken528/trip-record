@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { convertRailJourney, linkedJourneyIsCurrent, RAIL_TRIP_FIELDS, tripScheduleKey } from './railJourney.js';
+import { convertRailJourney, linkedJourneyIsCurrent, RAIL_TRIP_FIELDS, tripScheduleKey, withExistingStationNames } from './railJourney.js';
 import { findDuplicateTrips } from './importDuplicate.js';
 
 function fail(message, statusCode = 400) { throw Object.assign(new Error(message), { statusCode, status: statusCode }); }
@@ -50,7 +50,7 @@ export function prepareRailSave(stores, request, user, { now = new Date().toISOS
   });
   const settings = (stores.TripSettings || []).filter(item => item.user_id === user.id).sort((a, b) => String(b.created_date).localeCompare(String(a.created_date)))[0];
   let converted;
-  try { converted = convertRailJourney(payload.journey, settings, timezoneOverrides); }
+  try { converted = withExistingStationNames(convertRailJourney(payload.journey, settings, timezoneOverrides), owned, previous, settings); }
   catch (error) { fail(error.message); }
   if (!converted.length || converted.some(entry => entry.issues.length)) fail(t("請確認每一班列車的時區後再儲存。"));
   if (!previous && !replaceTripId && !request.allowDuplicates

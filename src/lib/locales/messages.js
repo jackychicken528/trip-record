@@ -1720,6 +1720,30 @@ export default {
     "en": "Copy share link",
     "ja": "共有リンクをコピー"
   },
+  "儲存": {
+    "en": "Save",
+    "ja": "保存"
+  },
+  "重新命名": {
+    "en": "Rename",
+    "ja": "名前を変更"
+  },
+  "重新命名行程失敗。": {
+    "en": "Could not rename the trip.",
+    "ja": "旅行の名前を変更できませんでした。"
+  },
+  "會同時更新此行程內所有項目的行程名稱。": {
+    "en": "Every item in this trip will be moved to the new name.",
+    "ja": "この旅行のすべての項目の旅行名も更新されます。"
+  },
+  "行程名稱不可為空白。": {
+    "en": "The trip name cannot be empty.",
+    "ja": "旅行名を入力してください。"
+  },
+  "已有同名的行程，請使用其他名稱。": {
+    "en": "A trip with this name already exists. Choose another name.",
+    "ja": "同じ名前の旅行が既にあります。別の名前を使用してください。"
+  },
   "行程分組內容": {
     "en": "Trip group contents",
     "ja": "旅行グループの内容"
@@ -2859,6 +2883,10 @@ export default {
   "找不到符合搜尋條件的路線。": {
     "en": "No routes match your search.",
     "ja": "条件に一致するルートはありません。"
+  },
+  "{0}（{1}）只有{2}服務，不在所選的交通方式內。請確認車站是否正確，或在設定中加入該交通方式。": {
+    "en": "{0} ({1}) is only served by {2}, which is not among the selected transport modes. Check that this is the right station, or add that mode in the settings.",
+    "ja": "{0}（{1}）は{2}のみが発着し、選択した交通手段に含まれていません。駅が正しいか確認するか、設定でその交通手段を追加してください。"
   },
   "時刻表服務暫時無法使用，請重試。": {
     "en": "Timetable service is temporarily unavailable. Please retry.",
@@ -5111,5 +5139,209 @@ export default {
   "Eurostar 報到截止": {
     "en": "Eurostar check-in closes",
     "ja": "Eurostar チェックイン締切"
+  },
+  "Eurostar 通行證座位": {
+    "en": "Eurostar pass seats",
+    "ja": "Eurostar パス座席"
+  },
+  "一次查詢倫敦聖潘克拉斯往返巴黎、布魯塞爾及阿姆斯特丹全日的 Interrail 通行證座位。": {
+    "en": "Check a whole day of Interrail pass-holder seats between London St Pancras and Paris, Brussels and Amsterdam at once.",
+    "ja": "ロンドン・セント・パンクラスとパリ、ブリュッセル、アムステルダム間の Interrail パス座席を 1 日分まとめて確認します。"
+  },
+  "方向": {
+    "en": "Direction",
+    "ja": "方向"
+  },
+  "由 {0} 出發": {
+    "en": "From {0}",
+    "ja": "{0} 発"
+  },
+  "前往 {0}": {
+    "en": "To {0}",
+    "ja": "{0} 行き"
+  },
+  "車廂等級": {
+    "en": "Class",
+    "ja": "クラス"
+  },
+  "頭等": {
+    "en": "1st class",
+    "ja": "1等"
+  },
+  "查詢座位": {
+    "en": "Check seats",
+    "ja": "座席を確認"
+  },
+  "查詢中…": {
+    "en": "Checking…",
+    "ja": "確認中…"
+  },
+  "請選擇日期。": {
+    "en": "Choose a date.",
+    "ja": "日付を選択してください。"
+  },
+  "日期無效。": {
+    "en": "Invalid date.",
+    "ja": "日付が無効です。"
+  },
+  "前往倫敦": {
+    "en": "To London",
+    "ja": "ロンドン行き"
+  },
+  "由倫敦出發": {
+    "en": "From London",
+    "ja": "ロンドン発"
+  },
+  "巴黎": {
+    "en": "Paris",
+    "ja": "パリ"
+  },
+  "布魯塞爾": {
+    "en": "Brussels",
+    "ja": "ブリュッセル"
+  },
+  "阿姆斯特丹": {
+    "en": "Amsterdam",
+    "ja": "アムステルダム"
+  },
+  "不經此站": {
+    "en": "Does not serve this station",
+    "ja": "この駅には停車しません"
+  },
+  "有通行證座位": {
+    "en": "Pass seats available",
+    "ja": "パス座席あり"
+  },
+  "座位緊張": {
+    "en": "Few pass seats left",
+    "ja": "パス座席残りわずか"
+  },
+  "已售完": {
+    "en": "Sold out",
+    "ja": "売り切れ"
+  },
+  "沒有通行證座位": {
+    "en": "No pass seats",
+    "ja": "パス座席なし"
+  },
+  "尚未開售": {
+    "en": "Not on sale yet",
+    "ja": "未発売"
+  },
+  "這天沒有找到 Eurostar 班次。": {
+    "en": "No Eurostar trains found on this day.",
+    "ja": "この日の Eurostar は見つかりませんでした。"
+  },
+  "座位及通行證訂位費來自 B-Europe；未列出通行證票價的班次顯示為沒有通行證座位。時刻表來自 Transitous。": {
+    "en": "Seats and pass reservation fares come from B-Europe; trains without a pass fare are shown as having no pass seats. Timetable from Transitous.",
+    "ja": "座席とパス予約料金は B-Europe から取得しています。パス料金のない列車はパス座席なしと表示されます。時刻表は Transitous から取得しています。"
+  },
+  "在 B-Europe 訂位": {
+    "en": "Book on B-Europe",
+    "ja": "B-Europe で予約"
+  },
+  "Transitous 資料來源": {
+    "en": "Transitous data sources",
+    "ja": "Transitous データソース"
+  },
+  "暫時無法取得 Eurostar 時刻表。": {
+    "en": "Cannot load the Eurostar timetable right now.",
+    "ja": "Eurostar の時刻表を取得できません。"
+  },
+  "暫時無法連接伺服器，請稍後再試。": {
+    "en": "Cannot reach the server right now. Please try again later.",
+    "ja": "サーバーに接続できません。しばらくしてから再試行してください。"
+  },
+  "Eurostar 通行證座位查詢需要內建伺服器模式。": {
+    "en": "Eurostar pass seat search requires built-in server storage.",
+    "ja": "Eurostar パス座席の検索には内蔵サーバーモードが必要です。"
+  },
+  "B-Europe 暫時無法提供班次，請稍後再試。": {
+    "en": "B-Europe cannot provide trains right now. Please try again later.",
+    "ja": "B-Europe から列車を取得できません。しばらくしてから再試行してください。"
+  },
+  "B-Europe 查詢次數已達上限，請稍後再試。": {
+    "en": "The B-Europe search limit has been reached. Please try again later.",
+    "ja": "B-Europe の検索上限に達しました。しばらくしてから再試行してください。"
+  },
+  "暫時無法連接 B-Europe，請稍後再試。": {
+    "en": "Cannot reach B-Europe right now. Please try again later.",
+    "ja": "B-Europe に接続できません。しばらくしてから再試行してください。"
+  },
+  "B-Europe 訂位頁面格式已變更，暫時無法查詢。": {
+    "en": "The B-Europe booking page has changed, so seats cannot be checked right now.",
+    "ja": "B-Europe の予約ページが変更されたため、現在確認できません。"
+  },
+  "編輯基本資料": {
+    "en": "Edit basic details",
+    "ja": "基本情報を編集"
+  },
+  "已到達": {
+    "en": "Arrived",
+    "ja": "到着済み"
+  },
+  "已出發": {
+    "en": "Departed",
+    "ja": "出発済み"
+  },
+  "總時間 {0}": {
+    "en": "Total {0}",
+    "ja": "合計 {0}"
+  },
+  "出發與到達": {
+    "en": "Departure and arrival",
+    "ja": "出発と到着"
+  },
+  "編輯出發資料": {
+    "en": "Edit departure",
+    "ja": "出発情報を編集"
+  },
+  "編輯到達資料": {
+    "en": "Edit arrival",
+    "ja": "到着情報を編集"
+  },
+  "票券": {
+    "en": "Ticket",
+    "ja": "チケット"
+  },
+  "編輯票券": {
+    "en": "Edit ticket",
+    "ja": "チケットを編集"
+  },
+  "編輯{0}": {
+    "en": "Edit {0}",
+    "ja": "{0}を編集"
+  },
+  "已設定起點及終點座標": {
+    "en": "Start and end coordinates set",
+    "ja": "出発地と到着地の座標を設定済み"
+  },
+  "點按卡片即可編輯": {
+    "en": "Tap a card to edit it",
+    "ja": "カードをタップして編集"
+  },
+  "點按卡片即可編輯；必填欄位以＊標示": {
+    "en": "Tap a card to edit it; required fields are marked ＊",
+    "ja": "カードをタップして編集します。必須項目は＊で示しています"
+  },
+  "有無效欄位，尚未儲存": {
+    "en": "Some fields are invalid and not saved",
+    "ja": "無効な項目があり、保存されていません"
+  },
+  "月台": {
+    "en": "Platform",
+    "ja": "番線"
+  },
+  "正在載入行程…": {
+    "en": "Loading trip…",
+    "ja": "旅程を読み込み中…"
+  },
+  "已設定位置": {
+    "en": "Location set",
+    "ja": "位置を設定済み"
+  },
+  "國家": {
+    "en": "Country",
+    "ja": "国"
   }
 };

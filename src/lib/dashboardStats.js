@@ -2,6 +2,7 @@ import { t, getLocale, getLanguage } from './i18n.js';
 import { getTripCountryCodes } from './countryCodes.js';
 import { getTransportTypes, getTripTransportType } from './tripHelpers.js';
 import { filterActiveTrips } from './trashTrips.js';
+import { stationGroup, unifyStationNames } from './stationNames.js';
 
 export const CONTINENTS = {
   Asia: ['JP','CN','KR','TW','HK','MO','SG','TH','VN','MY','ID','PH','IN','PK','BD','LK','NP','MM','KH','LA','BN','MV','MN','KZ','UZ','TJ','TM','KG','AZ','GE','AM','AF','IR','IQ','SA','AE','QA','KW','BH','OM','YE','JO','LB','SY','IL','PS','CY','TR'],
@@ -163,11 +164,15 @@ export function buildTransportHighlights(trips = [], { mainCategoryId = 'all', s
     shortestDistance: null, longestDistance: null, shortestTime: null, longestTime: null,
   };
 
-  filterActiveTrips(trips).forEach(trip => {
+  // Station variants from different timetable feeds count as one place.
+  unifyStationNames(filterActiveTrips(trips).map(trip => {
     const main = trip._dashboardMain
       || types.find(type => type.id === trip.main_category_id)
       || getTripTransportType(trip, settings).main;
-    const resolvedTrip = { ...trip, main_category_id: main.id };
+    return { ...trip, main_category_id: main.id, _dashboardMain: main };
+  }), { groupOf: trip => stationGroup(trip, trip._dashboardMain?.icon) }).forEach(trip => {
+    const main = trip._dashboardMain;
+    const resolvedTrip = trip;
     if (isSpecialTrip(resolvedTrip) || (mainCategoryId !== 'all' && main.id !== mainCategoryId)) return;
 
     const km = Math.max(0, numberValue(trip.distance_km));
@@ -218,11 +223,13 @@ export function buildDashboardStats(trips = [], options = {}) {
   const dateFrom = String(options.dateFrom || '').slice(0, 10);
   const dateTo = String(options.dateTo || '').slice(0, 10);
   const types = getTransportTypes(options.settings);
-  const historicalTrips = filterActiveTrips(trips).filter(trip => isHistoricalTrip(trip, today) && isTripInDateRange(trip, dateFrom, dateTo)).map(trip => {
+  // Types are resolved first so station variants merge within the same kind
+  // of transport; variants from different timetable feeds count as one place.
+  const historicalTrips = unifyStationNames(filterActiveTrips(trips).map(trip => {
     const type = getTripTransportType(trip, options.settings);
     const main = types.find(row => row.id === trip.main_category_id) || type.main;
     return { ...trip, main_category_id: main.id, _dashboardMain: main };
-  });
+  }), { groupOf: trip => stationGroup(trip, trip._dashboardMain?.icon) }).filter(trip => isHistoricalTrip(trip, today) && isTripInDateRange(trip, dateFrom, dateTo));
   const totalTrips = historicalTrips.length;
   const totalKm = Math.round(historicalTrips.reduce((sum, trip) => sum + numberValue(trip.distance_km), 0));
   const totalMinutes = historicalTrips.reduce((sum, trip) => sum + numberValue(trip.duration_minutes), 0);

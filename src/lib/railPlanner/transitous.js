@@ -487,6 +487,14 @@ function distanceKm(first, second) {
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(first.lat)) * Math.cos(radians(second.lat)) * Math.sin(dLon / 2) ** 2;
     return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+// The geocoder's default area is the town or county that tells namesakes
+// apart, such as Penzance in Cornwall and the Penzance bus stop in Concarneau.
+function matchArea(match, name) {
+    const areas = Array.isArray(match?.areas) ? match.areas : [];
+    const area = areas.find((candidate) => candidate?.default) ?? areas.find((candidate) => candidate?.unique);
+    const areaName = String(area?.name ?? '').trim();
+    return areaName && normalizedName(areaName) !== normalizedName(name) && Number(area?.adminLevel) > 2 ? areaName : '';
+}
 export function stationFromTransitousMatch(match) {
     const geocoordinates = placeCoordinates(match);
     const code = match.country || countryCodeAt(geocoordinates);
@@ -494,6 +502,7 @@ export function stationFromTransitousMatch(match) {
     const modes = Array.isArray(match.modes) ? match.modes : [];
     // Bus stops keep their own names, such as "Paddington Station".
     const name = modes.some(isRailMode) ? placeName(match) : match.name;
+    const area = matchArea(match, name);
     return {
         station: country ? `${name} (${country})` : name,
         id: match.id,
@@ -501,11 +510,25 @@ export function stationFromTransitousMatch(match) {
         trainStation: modes.some(isRailMode),
         provider: 'transitous',
         modes,
+        ...(area ? { area } : {}),
         ...(validZone(match.tz) ? { timeZone: match.tz } : {}),
     };
 }
+// Modes a station serves that the selected transit modes leave out entirely.
+// MOTIS can still walk to a nearby stop, so this only explains an empty search.
+export function stationModesOutsideSelection(station, transitModeIds) {
+    const modes = Array.isArray(station?.modes) ? station.modes : [];
+    if (station?.provider !== 'transitous' || !modes.length)
+        return [];
+    const selected = new Set(transitModesParam(transitModeIds).split(','));
+    const railSelected = [...selected].some(isRailMode);
+    const covered = (mode) => selected.has(mode) || (railSelected && isRailMode(mode)) || (mode === 'METRO' && selected.has('SUBWAY'));
+    return modes.some(covered) ? [] : [...new Set(modes)];
+}
 // Feeds often publish the same station separately; keep the first (best
-// ranked) match and merge the modes of nearby namesakes into it.
+// ranked) match and merge the modes of nearby namesakes into it. A rail
+// station is listed before a same-named stop that only has buses, so the
+// row the name first appears on stays the station.
 export function transitousStationsFromMatches(matches, limit = 8) {
     const stations = [];
     for (const match of Array.isArray(matches) ? matches : []) {
@@ -521,7 +544,14 @@ export function transitousStationsFromMatches(matches, limit = 8) {
         }
         stations.push({ ...station, _name: match.name });
     }
-    return stations.slice(0, limit).map(({ _name, ...station }) => station);
+    const groupStart = (station) => stations.findIndex((candidate) => normalizedName(candidate._name) === normalizedName(station._name));
+    const ranked = stations
+        .map((station, index) => ({ station, index, group: groupStart(station) }))
+        .sort((first, second) => first.group - second.group
+        || Number(second.station.trainStation) - Number(first.station.trainStation)
+        || first.index - second.index)
+        .map(({ station }) => station);
+    return ranked.slice(0, limit).map(({ _name, ...station }) => station);
 }
 /**
  * @param {string} text
@@ -537,11 +567,12 @@ export async function searchTransitousStations(text, { signal, fetchImpl, langua
 
 const placeCache = new Map();
 // Transitous stations are addressed by stop ID; Eurail or saved stations by
-// their coordinates (MOTIS walks to every stop around them).
+// their coordinates (MOTIS walks to every stop around them, so stations that
+// several feeds publish separately, such as St Pancras, keep all their trains).
 /**
  * @param {any} station
  * @param {{ signal?: AbortSignal, fetchImpl?: typeof fetch }} [options]
- * @returns {Promise<{ place: string, zone: string }>}
+ * @returns {Promise<{ place: string, zone: string, coordinates?: boolean }>}
  */
 export async function resolveTransitousPlace(station, { signal, fetchImpl } = {}) {
     const coordinates = station?.geocoordinates;
@@ -549,7 +580,7 @@ export async function resolveTransitousPlace(station, { signal, fetchImpl } = {}
         return { place: station.id, zone: validZone(station.timeZone) ?? timeZoneAt(coordinates) ?? 'UTC' };
     }
     if (typeof coordinates?.lat === 'number' && typeof coordinates?.lon === 'number') {
-        return { place: `${coordinates.lat},${coordinates.lon}`, zone: timeZoneAt(coordinates) ?? 'UTC' };
+        return { place: `${coordinates.lat},${coordinates.lon}`, zone: timeZoneAt(coordinates) ?? 'UTC', coordinates: true };
     }
     const name = String(station?.station ?? '').replace(/\s*\([^()]*\)\s*$/, '').trim();
     if (!name)
@@ -568,6 +599,9 @@ export async function resolveTransitousPlace(station, { signal, fetchImpl } = {}
     return resolveTransitousPlace(match, { signal, fetchImpl });
 }
 
+const COORDINATE_ACCESS_MINUTES = 15;
+// Trains inside the widened window but before the requested time are dropped.
+const COORDINATE_ACCESS_EXTRA_TRIPS = 3;
 export function transitousPlanParams({ from, to, time, arrival, tripCount, minChangeTime, maxChange, transitModes, routingOptions }) {
     const options = normalizedRoutingOptions(routingOptions);
     const params = {
@@ -604,8 +638,16 @@ export async function fetchTransitousItineraries({ origin, destination, timestam
         resolveTransitousPlace(origin, { signal, fetchImpl }),
         resolveTransitousPlace(destination, { signal, fetchImpl }),
     ]);
-    const time = stationWallClockToUtc(timestamp, arrival ? to.zone : from.zone);
-    const params = transitousPlanParams({ from: from.place, to: to.place, time, arrival, tripCount, minChangeTime, maxChange, transitModes, routingOptions });
+    // From bare coordinates MOTIS first walks to the platform (about six
+    // minutes at Reading), so trains leaving just after the requested time
+    // were unreachable. The search window opens earlier (or, by arrival,
+    // closes later) by that access time; the walk is dropped from the result
+    // and the caller keeps only trains on the requested side of the time.
+    const access = arrival ? to.coordinates : from.coordinates;
+    const requested = stationWallClockToUtc(timestamp, arrival ? to.zone : from.zone);
+    const time = access ? new Date(Date.parse(requested) + (arrival ? 1 : -1) * COORDINATE_ACCESS_MINUTES * 60000).toISOString() : requested;
+    const params = transitousPlanParams({ from: from.place, to: to.place, time, arrival,
+        tripCount: tripCount + (access ? COORDINATE_ACCESS_EXTRA_TRIPS : 0), minChangeTime, maxChange, transitModes, routingOptions });
     const response = await transitousGet('plan', params, { signal, fetchImpl });
     const payload = await readJson(response, '時刻表服務未能完成搜尋，請稍後重試。');
     const itineraries = Array.isArray(payload?.itineraries) ? payload.itineraries : [];

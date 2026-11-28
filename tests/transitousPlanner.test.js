@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchJourneySet, fetchNativeTimetable, londonOptimizationForJourney, checkSeatAvailabilityForLeg, trainName, trainBadgeClass, journeyHasOutOfPassService, isEurostar, trainTypeLabel } from '../src/lib/railPlanner/journey-planner.js';
 import { journeyFromTransitousItinerary, stationWallClockToUtc, utcToStationWallClock, transitModesParam, normalizedTransitModeIds, normalizedRoutingOptions,
-  transitousStationsFromMatches, splitServiceName, transitousGet, DEFAULT_TRANSIT_MODE_IDS } from '../src/lib/railPlanner/transitous.js';
+  transitousStationsFromMatches, splitServiceName, transitousGet, DEFAULT_TRANSIT_MODE_IDS, stationModesOutsideSelection } from '../src/lib/railPlanner/transitous.js';
 import { assessPassCoverage } from '../src/lib/railPlanner/passCoverage.js';
 import { enrichJourneysWithEurail, matchEurailLeg } from '../src/lib/railPlanner/eurailEnrichment.js';
 import { eurailNameQueries } from '../src/lib/railPlanner/eurailStations.js';
 import { convertRailJourney } from '../src/lib/railJourney.js';
-import { eurailOnlyOption, routeSearchOptions, savedJourneySource } from '../src/lib/railPlanner/workflow.js';
+import { eurailOnlyOption, routeSearchOptions, savedJourneySource, emptySearchMessage } from '../src/lib/railPlanner/workflow.js';
 import { A, B, DAY, train, journey } from '../test-support/railFixtures.js';
 
 const FRANKFURT = { name: 'Frankfurt (Main) Hauptbahnhof', stopId: 'de-DELFI_de:06412:10_G', lat: 50.10668, lon: 8.662828, tz: 'Europe/Berlin', vertexType: 'TRANSIT' };
@@ -137,6 +137,29 @@ test('mode choices map to MOTIS transit modes and geocoder duplicates merge', ()
   assert.equal(savedJourneySource({}, { _source: 'transitous' }), 'transitous');
 });
 
+test('same-named stops show their area, the rail station comes first, and a bus-only stop explains an empty search', () => {
+  const area = (name, adminLevel, flags = {}) => ({ name, adminLevel, ...flags });
+  const [cornwall, brittany] = transitousStationsFromMatches([
+    { type: 'STOP', id: 'fr_penzance', name: 'Penzance', lat: 47.8776, lon: -3.9033, country: 'FR', tz: 'Europe/Paris', modes: ['BUS'],
+      areas: [area('France', 2), area('Bretagne', 4), area('Concarneau', 8, { default: true, unique: true })] },
+    { type: 'STOP', id: 'gb_penzance', name: 'Penzance', lat: 50.1217, lon: -5.5326, country: 'GB', tz: 'Europe/London', modes: ['LONG_DISTANCE', 'BUS'],
+      areas: [area('United Kingdom', 2), area('Kernow / Cornwall', 6, { default: true, unique: true }), area('Penzance', 10)] },
+  ]);
+  assert.deepEqual([cornwall.id, cornwall.area, brittany.id, brittany.area], ['gb_penzance', 'Kernow / Cornwall', 'fr_penzance', 'Concarneau']);
+  const [reading] = transitousStationsFromMatches([{ type: 'STOP', id: 'gb_rdg', name: 'Reading', lat: 51.4588, lon: -0.9718, country: 'GB',
+    modes: ['LONG_DISTANCE'], areas: [area('United Kingdom', 2), area('Reading', 6, { default: true })] }]);
+  assert.equal(reading.area, undefined);
+
+  assert.deepEqual(stationModesOutsideSelection(brittany, undefined), ['BUS']);
+  assert.deepEqual(stationModesOutsideSelection(brittany, ['regional', 'bus']), []);
+  assert.deepEqual(stationModesOutsideSelection(cornwall, undefined), []);
+  assert.deepEqual(stationModesOutsideSelection({ ...brittany, modes: ['RAIL'] }, ['highspeed']), []);
+  assert.deepEqual(stationModesOutsideSelection(A, undefined), []);
+  assert.equal(emptySearchMessage({ origin: reading, destination: brittany, vias: [] }),
+    'Penzance（Concarneau, France）只有巴士服務，不在所選的交通方式內。請確認車站是否正確，或在設定中加入該交通方式。');
+  assert.equal(emptySearchMessage({ origin: reading, destination: cornwall, vias: [] }), '找不到符合搜尋條件的路線。');
+});
+
 test('Transitous is the default timetable source and receives local times, modes and routing options', async t => {
   const paris = { station: 'Paris-Nord (France)', id: 'fr_nord', provider: 'transitous', timeZone: 'Europe/Paris', geocoordinates: { lat: 48.8809, lon: 2.3553 } };
   const itinerary = (start, end) => ({ legs: [transit(FRANKFURT, MUNICH, start, end)] });
@@ -152,13 +175,17 @@ test('Transitous is the default timetable source and receives local times, modes
   assert.equal(calls[0].url.origin + calls[0].url.pathname, 'https://api.transitous.org/api/v5/plan');
   assert.equal(params.get('fromPlace'), '52.525,13.369');
   assert.equal(params.get('toPlace'), 'fr_nord');
-  assert.equal(params.get('time'), '2026-11-02T08:00:00.000Z');
+  // A is a coordinate place: the window opens 15 minutes early to cover the
+  // walk to the platform, with extra itineraries for the dropped early trains.
+  assert.equal(params.get('time'), '2026-11-02T07:45:00.000Z');
+  assert.equal(params.get('numItineraries'), '4');
   assert.equal(params.get('arriveBy'), 'false');
   assert.equal(params.get('transitModes'), 'HIGHSPEED_RAIL,BUS');
   assert.deepEqual([params.get('minTransferTime'), params.get('maxTransfers'), params.get('additionalTransferTime'), params.get('transferTimeFactor')], ['4', '1', '5', '6']);
   assert.deepEqual([params.get('pedestrianProfile'), params.get('noCompulsoryReservation'), params.has('requireBikeTransport')], ['WHEELCHAIR', 'true', false]);
   assert.deepEqual(results.map(result => result.departure), ['2026-11-02T09:30:00.000Z']);
   const earlier = await fetchNativeTimetable({ origin: A, destination: paris, vias: [], timestamp: `${DAY}T12:30`, arrival: true, minChangeTime: 0, tripsNumber: 2 });
+  // Paris Nord is a Transitous stop, so the arrival time is sent as it is.
   assert.equal(calls[1].url.searchParams.get('time'), '2026-11-02T11:30:00.000Z');
   assert.equal(calls[1].url.searchParams.get('transferTimeFactor'), '4');
   assert.deepEqual(earlier.map(result => result.arrival), ['2026-11-02T11:00:00.000Z', '2026-11-02T12:00:00.000Z']);
@@ -273,4 +300,19 @@ test('London, close-station and pass options apply to Eurail searches only', () 
   assert.equal(eurailOnlyOption({ source: 'eurail' }, false), false);
   assert.equal(eurailOnlyOption({ source: 'transitous' }, true), false);
   assert.equal(eurailOnlyOption({}, true), false);
+});
+
+test('a coordinate origin still returns the first train after the requested time', async t => {
+  const reading = { station: 'Reading (United Kingdom)', id: '7031490', geocoordinates: { lat: 51.459209, lon: -0.972321 } };
+  const paddington = { station: 'London Paddington (United Kingdom)', id: 'gb_pad', provider: 'transitous', timeZone: 'Europe/London', geocoordinates: { lat: 51.5165, lon: -0.1767 } };
+  const READING = { name: 'Reading', stopId: 'gb_rdg', lat: 51.4592, lon: -0.9723, tz: 'Europe/London', vertexType: 'TRANSIT' };
+  const PADDINGTON = { name: 'London Paddington', stopId: 'gb_pad', lat: 51.5165, lon: -0.1767, tz: 'Europe/London', vertexType: 'TRANSIT' };
+  const origin = { name: 'START', lat: 51.459209, lon: -0.972321, vertexType: 'NORMAL' };
+  const itinerary = (start, end) => ({ legs: [
+    { mode: 'WALK', from: origin, to: READING, startTime: `2026-11-17T${start}:00Z`, endTime: `2026-11-17T${start}:00Z` },
+    transit(READING, PADDINGTON, `2026-11-17T${start}:00Z`, `2026-11-17T${end}:00Z`)] });
+  const calls = mockFetch(t, () => ({ itineraries: [itinerary('11:36', '11:59'), itinerary('11:42', '12:06'), itinerary('11:45', '12:09'), itinerary('11:47', '12:11')] }));
+  const results = await fetchNativeTimetable({ origin: reading, destination: paddington, vias: [], timestamp: '2026-11-17T11:43', arrival: false, minChangeTime: 0, tripsNumber: 2 });
+  assert.equal(calls[0].url.searchParams.get('time'), '2026-11-17T11:28:00.000Z');
+  assert.deepEqual(results.map(result => result.departure), ['2026-11-17T11:45:00.000Z', '2026-11-17T11:47:00.000Z']);
 });

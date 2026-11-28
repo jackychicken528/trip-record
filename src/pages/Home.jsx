@@ -11,7 +11,6 @@ import TripMap from '../components/TripMap';
 import MapStylePicker from '../components/MapStylePicker';
 import { getTripTransportType, isFutureTrip, isTripVisibleByListFilters, calcDurationMinutes, MAP_STYLES, resolveDefaultMapStyle } from '../lib/tripHelpers';
 import { filterActiveTrips, filterTrashedTrips, isTripTrashed } from '../lib/trashTrips';
-import TripDetail from '../components/TripDetail';
 import { setTheme } from '../lib/theme';
 import { useTheme } from '../lib/ThemeContext';
 import { useAuth } from '../lib/AuthContext';
@@ -27,7 +26,7 @@ import { createTripAutoSaver } from '../lib/tripAutoSave';
 import { useUnsavedChanges } from '../lib/UnsavedChangesContext';
 import { useUkRailRealtime } from '../lib/useUkRailRealtime';
 
-const TripForm = lazy(() => import('../components/TripForm'));
+const TripDetail = lazy(() => import('../components/TripDetail'));
 const TextImportModal = lazy(() => import('../components/TextImportModal'));
 const DataPortalModal = lazy(() => import('../components/DataPortalModal'));
 const TripGroupModal = lazy(() => import('../components/TripGroupModal'));
@@ -112,11 +111,10 @@ export default function Home() {
     ? { ...trip, _railRealtime: railRealtime[trip.id] } : trip), [trips, railRealtime]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [editTrip, setEditTrip] = useState(null);
   const [detailTrip, setDetailTrip] = useState(null);
-  const [showForm, setShowForm] = useState(false);
+  const [creatingTrip, setCreatingTrip] = useState(false);
   const inspectorSelectionRef = useRef(null);
-  inspectorSelectionRef.current = { detailTrip, showForm };
+  inspectorSelectionRef.current = { detailTrip, creatingTrip };
   const dataRevisionRef = useRef(0);
   const autoSaverRef = useRef(null);
   const applySavedTrip = useCallback(savedTrip => {
@@ -138,7 +136,6 @@ export default function Home() {
       ? previous.map(trip => trip.id === savedTrip.id ? { ...trip, ...savedTrip } : trip)
       : [...previous, savedTrip]);
     setDetailTrip(previous => previous?.id === savedTrip.id ? { ...previous, ...savedTrip } : previous);
-    setEditTrip(previous => previous?.id === savedTrip.id ? { ...previous, ...savedTrip } : previous);
   }, [user.id]);
   if (!autoSaverRef.current) {
     autoSaverRef.current = createTripAutoSaver((id, updates) => db.entities.Trip.update(id, updates), {
@@ -277,16 +274,6 @@ export default function Home() {
         if (!prev) return prev;
         if (part === 'shares' && !prev._shared) return prev;
         return nextTrips.find(t => t.id === prev.id) || null;
-      });
-      setEditTrip(prev => {
-        if (!prev) return prev;
-        if (part === 'shares') return prev;
-        const synced = nextTrips.find(t => t.id === prev.id);
-        if (!synced) {
-          setShowForm(false);
-          return null;
-        }
-        return synced;
       });
     }
     if (part !== 'shares' && nextTrashedVersion !== trashedVersionRef.current) {
@@ -489,18 +476,19 @@ export default function Home() {
     setMobilePanelDragHeight(null);
   }, []);
 
-  const handleSave = useCallback((savedTrip) => {
-    if (savedTrip?.id) applySavedTrip(savedTrip);
-    setShowForm(false);
-    setEditTrip(null);
+  // A newly created trip stays open as its detail page, in the list it belongs to.
+  const handleCreated = useCallback((savedTrip) => {
+    setCreatingTrip(false);
+    if (savedTrip?.id) {
+      applySavedTrip(savedTrip);
+      setShowFuture(isFutureTrip(savedTrip));
+      setDetailTrip(savedTrip);
+    }
     loadData();
-    // If a past trip was saved while viewing future list, switch to past
-    if (savedTrip && !isFutureTrip(savedTrip)) setShowFuture(false);
   }, [applySavedTrip, loadData]);
 
   const handleTripClick = useCallback((trip) => {
-    setShowForm(false);
-    setEditTrip(null);
+    setCreatingTrip(false);
     setDetailTrip(trip);
   }, []);
 
@@ -519,16 +507,14 @@ export default function Home() {
   }, [loading, loadError, trips, searchParams, setSearchParams, handleTripClick, isMobile]);
 
   const handleMapTripClick = useCallback((trip) => {
-    setShowForm(false);
-    setEditTrip(null);
+    setCreatingTrip(false);
     setDetailTrip(trip);
     if (isMobile) setMobilePanelMode('half');
   }, [isMobile]);
 
   const handleAddTrip = useCallback(() => {
     setDetailTrip(null);
-    setEditTrip(null);
-    setShowForm(true);
+    setCreatingTrip(true);
   }, []);
 
   const handleFitAllTrips = useCallback(() => {
@@ -543,25 +529,21 @@ export default function Home() {
   const closeDataPortal = useCallback(() => setShowDataPortal(false), []);
   const closeTrashBin = useCallback(() => setShowTrashBin(false), []);
   const closeGroupModal = useCallback(() => setActiveGroupName(null), []);
+  const renamedGroup = useCallback(result => {
+    result.trips.forEach(applySavedTrip);
+    setActiveGroupName(result.name);
+  }, [applySavedTrip]);
   const closeInspector = useCallback(() => {
-    setShowForm(false);
-    setEditTrip(null);
+    setCreatingTrip(false);
     setDetailTrip(null);
-  }, []);
-  const editDetailTrip = useCallback((trip) => {
-    if (trip._shared) return;
-    setEditTrip(trip);
-    setShowForm(true);
   }, []);
   const copiedDetailTrip = useCallback((copiedTrip, sourceId) => {
     applySavedTrip(copiedTrip);
     toast.success(t("已複製行程，可直接修改副本。"));
     const selection = inspectorSelectionRef.current;
-    if (selection.showForm || selection.detailTrip?.id !== sourceId) return;
+    if (selection.creatingTrip || selection.detailTrip?.id !== sourceId) return;
     setShowFuture(isFutureTrip(copiedTrip));
-    setDetailTrip(null);
-    setEditTrip(copiedTrip);
-    setShowForm(true);
+    setDetailTrip(copiedTrip);
   }, [applySavedTrip]);
   const deleteDetailTrip = useCallback(() => {
     setDetailTrip(null);
@@ -595,8 +577,8 @@ export default function Home() {
   const mapTrips = useMemo(() => displayTrips
     .filter(t => showFuture ? isFutureTrip(t, now) : !isFutureTrip(t, now))
     .filter(t => isTripVisibleByListFilters(t, tripFilters, settings)), [displayTrips, now, settings, showFuture, tripFilters]);
-  const inspectorOpen = Boolean(detailTrip || showForm);
-  const inspectorWidth = inspectorOpen ? (showForm ? 520 : 440) : 0;
+  const inspectorOpen = Boolean(detailTrip || creatingTrip);
+  const inspectorWidth = inspectorOpen ? 520 : 0;
   const inspectorAdjacent = !isMobile && inspectorOpen && viewportWidth >= 1280;
   const mapViewportInsets = useMemo(() => getMapViewportInsets({
     isMobile,
@@ -630,7 +612,7 @@ export default function Home() {
           trips={mapTrips}
           settings={settings}
           mapStyle={mapStyle}
-          focusedTrip={detailTrip || editTrip}
+          focusedTrip={detailTrip}
           resetSignal={mapResetSignal}
           onTripClick={handleMapTripClick}
           viewportInsets={mapViewportInsets}
@@ -707,7 +689,7 @@ export default function Home() {
             onOpenTrash={openTrashBin}
             onOpenTextImport={openTextImport}
             onOpenDataPortal={openDataPortal}
-            focusedTripId={detailTrip?.id || editTrip?.id || null}
+            focusedTripId={detailTrip?.id || null}
             syncError={loadError || (!online ? t("目前離線，顯示裝置儲存的資料。") : '')}
             dataStale={dataStale}
             lastSyncedAt={syncState.lastSyncedAt}
@@ -719,37 +701,27 @@ export default function Home() {
 
       {inspectorOpen && (
           <aside
-            key={showForm ? `form-${editTrip?.id || 'new'}` : `detail-${detailTrip?.id}`}
+            key={creatingTrip ? 'new-trip' : `trip-${detailTrip?.id}`}
             className="absolute inset-0 z-40 overflow-hidden bg-app-panel shadow-2xl md:bottom-0 md:left-[var(--trip-panel-width)] md:right-0 md:top-0 xl:bottom-3 xl:left-[calc(var(--trip-panel-width)+12px)] xl:right-auto xl:top-3 xl:w-[520px] xl:rounded-2xl xl:border xl:border-app-separator/35"
-            aria-label={showForm ? (editTrip ? t("編輯行程") : t("新增行程")) : t("行程詳情")}
+            aria-label={creatingTrip ? t("新增行程") : t("行程詳情")}
           >
-            {detailTrip && !showForm && (
+            <Suspense fallback={<LoadingState label={t("正在載入行程…")} />}>
               <TripDetail
-                trip={{ ...detailTrip, _railRealtime: railRealtime[detailTrip.id] }}
+                trip={creatingTrip ? null : detailTrip}
+                realtime={creatingTrip ? null : railRealtime[detailTrip?.id] || null}
                 settings={settings}
+                trips={trips}
                 onClose={closeInspector}
-                onEdit={editDetailTrip}
+                onCreated={handleCreated}
+                onAutoSave={autoSaveTrip}
+                onRetrySave={retryTripSave}
                 onDelete={deleteDetailTrip}
                 onCopied={copiedDetailTrip}
                 onRailSaved={savedRailTrips}
                 readOnly={readOnly}
                 inline
               />
-            )}
-            {showForm && (
-              <Suspense fallback={<LoadingState label={t("正在載入表單…")} />}>
-                <TripForm
-                  trip={editTrip}
-                  settings={settings}
-                  trips={trips}
-                  onClose={closeInspector}
-                  onSave={handleSave}
-                  onAutoSave={autoSaveTrip}
-                  onRetrySave={retryTripSave}
-                  inline
-                />
-              </Suspense>
-            )}
+            </Suspense>
           </aside>
         )}
 
@@ -783,6 +755,7 @@ export default function Home() {
             trips={displayTrips}
             settings={settings}
             onClose={closeGroupModal}
+            onRenamed={renamedGroup}
           />
         </Suspense>
       )}

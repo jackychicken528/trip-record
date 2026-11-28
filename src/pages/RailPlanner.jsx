@@ -5,6 +5,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useUnsavedChanges } from '@/lib/UnsavedChangesContext';
 import { linkedJourneyIsCurrent, standaloneJourney, favoriteRouteKey } from '../lib/railJourney.js';
 import RailSaveDialog from '../components/rail/RailSaveDialog';
+import EurostarPassModal from '../components/rail/EurostarPassModal';
+import { TicketCheck } from 'lucide-react';
 import PageHeader from '../components/design/PageHeader';
 import './RailPlanner.css';
 import { executeRailSearch, loadRailAlternatives, adjustRailTrain, savedJourneySource, eurailOnlyOption } from '../lib/railPlanner/workflow.js';
@@ -113,12 +115,16 @@ export default function RailPlanner() {
     const [favorites, setFavorites] = useState([]);
     const [searchHistory, setSearchHistory] = useState([]);
     const [favoriteBusy, setFavoriteBusy] = useState(false);
+    const [eurostarPassOpen, setEurostarPassOpen] = useState(false);
     const [loadedContext, setLoadedContext] = useState(null);
     const [legacyTrip, setLegacyTrip] = useState(null);
     const [storageLoading, setStorageLoading] = useState(true);
     const [reloadKey, setReloadKey] = useState(0);
     const pendingPickerRef = useRef(null);
     const skipPickerAfterSaveRef = useRef(null);
+    // True while the loaded journey is one this page just added from a search:
+    // the next search then adds new trips instead of replacing that journey.
+    const addedFromSearchRef = useRef(false);
     const availabilityControllers = useRef(new Set());
 
     function restoreSavedJourney(record) {
@@ -153,6 +159,7 @@ export default function RailPlanner() {
 
     useEffect(() => {
       let active = true;
+      if (skipPickerAfterSaveRef.current !== tripId) addedFromSearchRef.current = false;
       abortRef.current?.abort();
       setStorageLoading(true);
       pendingPickerRef.current = null;
@@ -235,7 +242,10 @@ export default function RailPlanner() {
       return () => controller.abort();
     }, [journeys, editingJourney]);
 
-    async function runSearch(snapshot, options) { availabilityControllers.current.forEach(controller => controller.abort()); return executeRailSearch(snapshot, options, { abortRef, setEditingJourney, setOriginalEditingJourney, setEditLoading, setEditMessage, setTrainPicker, setActiveTrainAdjustment, setLoading, setJourneys, setDebugRequests, setSelectedDebugRequestId, setSearchProgress, setSearchProgressLabel, setError, debugMode, debugRequestIdRef, londonOptimization, closeStations, eurostarMinutes, setSortMode, setLastSearch }); }
+    async function runSearch(snapshot, options) {
+      if (addedFromSearchRef.current) { addedFromSearchRef.current = false; setLoadedContext(null); }
+      availabilityControllers.current.forEach(controller => controller.abort()); return executeRailSearch(snapshot, options, { abortRef, setEditingJourney, setOriginalEditingJourney, setEditLoading, setEditMessage, setTrainPicker, setActiveTrainAdjustment, setLoading, setJourneys, setDebugRequests, setSelectedDebugRequestId, setSearchProgress, setSearchProgressLabel, setError, debugMode, debugRequestIdRef, londonOptimization, closeStations, eurostarMinutes, setSortMode, setLastSearch });
+    }
     async function submitSearch(event, route) {
         event?.preventDefault();
         const searchOrigin = route?.origin ?? origin;
@@ -512,6 +522,7 @@ export default function RailPlanner() {
       setSaveJourney(journey);
     }
     function savedJourney(result) {
+      addedFromSearchRef.current = !loadedContext || addedFromSearchRef.current;
       setStoredTrips(previous => [...previous.filter(trip => !result.trips.some(saved => saved.id === trip.id))
         .map(trip => result.trashedTripIds.includes(trip.id) ? { ...trip, trashed_at: result.journey.updated_date } : trip), ...result.trips]);
       setLoadedContext({ record: result.journey, originalTrips: result.trips });
@@ -532,7 +543,10 @@ export default function RailPlanner() {
     }
 
     return (<div className="app-page rail-planner-page site-shell" id="rail-top">
-      <div className="rail-page-header"><PageHeader title={t("交通搜尋")} subtitle={t("搜尋列車、巴士等交通班次，收藏常用路線，並直接加入你的行程。")} backTo="/" /></div>
+      <div className="rail-page-header"><PageHeader title={t("交通搜尋")} subtitle={t("搜尋列車、巴士等交通班次，收藏常用路線，並直接加入你的行程。")} backTo="/"
+        action={<button type="button" className="rail-eurostar-pass-button" aria-label={t("Eurostar 通行證座位")} onClick={() => setEurostarPassOpen(true)}>
+          <TicketCheck className="h-4 w-4" aria-hidden="true" /><span>{t("Eurostar 通行證座位")}</span>
+        </button>} /></div>
       <section className="rail-favorites" aria-label={t("常用路線")}>
         <div className="rail-favorites-heading"><h2>{t("常用路線")}</h2><button type="button" onClick={saveFavorite} disabled={!origin || !destination || favoriteBusy || storageLoading}>{t("☆ 儲存目前路線")}</button></div>
         {favorites.length ? <div className="rail-favorite-list">{favorites.map(favorite => <div className="rail-favorite" key={favorite.id}>
@@ -767,6 +781,7 @@ export default function RailPlanner() {
           source: lastSearch.source, transitModes: lastSearch.transitModes, routingOptions: lastSearch.routingOptions } }}
         context={loadedContext} trips={storedTrips} settings={settings} onClose={() => setSaveJourney(null)}
         onSaved={savedJourney} onReload={() => { setSaveJourney(null); setReloadKey(previous => previous + 1); }} />}
+      {eurostarPassOpen && <EurostarPassModal onClose={() => setEurostarPassOpen(false)} />}
       {loadedContext && <div className="rail-return"><button type="button" onClick={() => { setDirty(false); navigate('/'); }}>{t("返回行程列表")}</button></div>}
     </div>);
 }

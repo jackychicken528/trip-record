@@ -22,17 +22,19 @@ test('saved trips use the category of their result badge', () => {
   assert.equal(tube.main_category_id, 'main-city-rail');
 });
 
-test('saved station names drop special characters and turn hyphens into spaces', () => {
+test('saved station names drop special characters, keep hyphens and name St Pancras consistently', () => {
   assert.equal(cleanStationName('Frankfurt (Main) Hbf'), 'Frankfurt Main Hbf');
   assert.equal(cleanStationName("London King's Cross"), 'London Kings Cross');
-  assert.equal(cleanStationName('St. Pancras – Int’l'), 'St Pancras Intl');
-  assert.equal(cleanStationName('Aix-en-Provence TGV'), 'Aix en Provence TGV');
+  assert.equal(cleanStationName('St. Pancras – Int’l'), 'London St Pancras Intl');
+  assert.equal(cleanStationName('St-Pancras-International'), 'London St Pancras Intl');
+  assert.equal(cleanStationName('Kings Cross St Pancras'), 'Kings Cross St Pancras');
+  assert.equal(cleanStationName('Aix-en-Provence TGV'), 'Aix-en-Provence TGV');
   assert.equal(cleanStationName('Zürich HB / 東京駅'), 'Zürich HB 東京駅');
   const leg = withMode('REGIONAL_RAIL');
   leg.start = { ...leg.start, station: 'Baden-Baden (Germany)' };
   leg.end = { ...leg.end, station: 'St. Gallen' };
   const [{ trip }] = convertRailJourney(journey([leg]));
-  assert.equal(trip.departure_station, 'Baden Baden Germany');
+  assert.equal(trip.departure_station, 'Baden-Baden Germany');
   assert.equal(trip.arrival_station, 'St Gallen');
 });
 
@@ -58,6 +60,8 @@ test('route files are generated for the requested legs only and a failed route i
   const ferry = withMode('FERRY', {}, 'ferry');
   const kept = withMode('REGIONAL_RAIL', {}, 'kept');
   const failing = withMode('REGIONAL_RAIL', {}, 'failing');
+  failing.start = { ...failing.start, ...B };
+  failing.end = { ...failing.end, ...C };
   const result = journey([train(), bus, ferry, kept, failing]);
   const calls = [];
   const warn = console.warn; console.warn = () => {};
@@ -107,6 +111,32 @@ test('a previous trip route between the same stops is reused before generating a
   assert.equal(findPreviousRoute(leg, request, [reversed, { ...previous, updated_date: '2020-01-01' }]).id, 'old');
   const far = { ...previous, departure_lat: 40.0, departure_lng: -3.7 };
   assert.equal(findPreviousRoute(leg, request, [far]), null);
+});
+
+test('route reuse matches older hyphen-less names, saved names, custom rail types and earlier legs of the same save', async () => {
+  const leg = train(A, B, '10:00', '11:00', 'names');
+  const request = legRouteRequest(leg);
+  const base = { id: 'old', kml_url: '/files/old.geojson', main_category_id: 'main-rail', departure_lat: '', departure_lng: '', arrival_lat: '', arrival_lng: '' };
+  const hyphenless = { ...base, departure_station: 'Berlin Germany', arrival_station: 'Hamburg' };
+  assert.equal(findPreviousRoute({ ...leg, start: { ...leg.start, station: 'Berlin-(Germany)', id: 'x' }, end: { ...leg.end, id: 'y' } }, request, [hyphenless])?.id, 'old');
+  const renamed = { ...base, departure_station: 'Berlin Hbf', arrival_station: 'Hamburg Hbf' };
+  const unnamed = { ...leg, start: { ...leg.start, id: 'x' }, end: { ...leg.end, id: 'y' } };
+  assert.equal(findPreviousRoute(unnamed, request, [renamed]), null);
+  assert.equal(findPreviousRoute(unnamed, request, [renamed], { names: { departure: 'Berlin Hbf', arrival: 'Hamburg Hbf' } })?.id, 'old');
+  const settings = { transport_types: [{ id: 'main-custom-tram', name: 'Tram', icon: 'metro', subtypes: [{ id: 'sub-tram', name: 'Tram' }] }] };
+  const custom = { ...renamed, main_category_id: 'main-custom-tram', category: 'Tram', category_id: 'sub-tram' };
+  const found = findPreviousRoute(unnamed, request, [custom], { names: { departure: 'Berlin Hbf', arrival: 'Hamburg Hbf' }, settings });
+  assert.equal(found?.id, 'old');
+
+  const outbound = train(A, B, '10:00', '11:00', 'out');
+  const back = train(B, A, '15:00', '16:00', 'back');
+  const calls = [];
+  const files = await generateRailRouteFiles(journey([outbound, back]), [outbound, back].map(railLegKey), {
+    fetchRoute: async (mode, start, end) => { calls.push(mode); return { coordinates: [[start[1], start[0]], [end[1], end[0]]], distanceKm: 5, durationSeconds: 60 }; },
+    uploadFile: async file => ({ file_url: `/files/${file.name}`, file_name: file.name }),
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(files[railLegKey(back)].kml_url, files[railLegKey(outbound)].kml_url);
 });
 
 test('saving a journey stores route files on new trips without moving their stations', () => {
